@@ -1,0 +1,1544 @@
+import { useState } from 'react';
+import { Activity, BarChart3, Database, Link2, Pin, Plus, Power, RefreshCw, Save, Send, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
+import { useAmphoreus } from '../context/AmphoreusContext';
+import { GOD_HIERARCHY } from '../data/seedData';
+import AmphoreusLogo from '../components/AmphoreusLogo';
+import CustomSelect from '../components/CustomSelect';
+import { GuildReputationAdminPanel, TitleAtelierPanel } from '../components/GuildGovernancePanel';
+import { AnimatedNumber } from '../components/MotionPrimitives';
+import RealtimeStatsPanel from '../components/RealtimeStatsPanel';
+import TierBadge from '../components/TierBadge';
+import ToggleSwitch from '../components/ToggleSwitch';
+import { formatVoiceDuration, getDayKey, getIsoWeekKey } from '../utils/activityStatsHelpers';
+
+const TABS = [
+  { id: 'overview', label: 'Bridge & Telemetry' },
+  { id: 'analytics', label: 'Statistik Realtime' },
+  { id: 'bot-settings', label: 'Setting Bot' },
+  { id: 'titles', label: 'Title Atelier' },
+  { id: 'reputation', label: 'Guild & Reputasi' },
+  { id: 'annocement', label: 'Annocement' },
+  { id: 'event', label: 'Event' },
+  { id: 'agenda', label: 'Agenda' },
+  { id: 'galery', label: 'Galery' },
+  { id: 'god', label: 'GOD Roster' },
+  { id: 'leaderboard', label: 'Leaderboard XP' },
+];
+
+function LatencySparkline({ history, currentPing }) {
+  const points = history && history.length > 1 ? history : [currentPing || 32, currentPing || 32];
+  const width = 220;
+  const height = 44;
+  const maxVal = Math.max(80, ...points);
+  const minVal = 0;
+
+  const coords = points.map((val, idx) => {
+    const x = (idx / Math.max(1, points.length - 1)) * (width - 8) + 4;
+    const y = height - 6 - ((val - minVal) / (maxVal - minVal)) * (height - 12);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+
+  const last = coords[coords.length - 1].split(',');
+  const pingColor =
+    currentPing < 80 ? 'var(--accent-laurel)' : currentPing < 160 ? 'var(--accent-bronze)' : 'var(--accent-terracotta)';
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-label="Realtime Bot Latency">
+        <polyline
+          fill="none"
+          stroke={pingColor}
+          strokeWidth="2"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          points={coords.join(' ')}
+        />
+        <circle cx={last[0]} cy={last[1]} r="4" fill={pingColor} />
+      </svg>
+      <div>
+        <div className="mono" style={{ fontSize: '1.35rem', fontWeight: 700, color: pingColor, lineHeight: 1 }}>
+          {currentPing} ms
+        </div>
+        <div className="mono" style={{ fontSize: '0.68rem', color: 'var(--ink-muted)', marginTop: '3px' }}>
+          LIVE LATENCY
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, triggerBotAction }) {
+  const [cfg, setCfg] = useState(() => ({
+    ...botConfig,
+    channels: { ...(botConfig.channels || {}) },
+    roles: { ...(botConfig.roles || {}) },
+  }));
+
+  const handleChannelChange = (key, value) => {
+    setCfg((prev) => ({
+      ...prev,
+      channels: { ...prev.channels, [key]: value },
+    }));
+  };
+
+  const handleRoleChange = (tier, value) => {
+    setCfg((prev) => ({
+      ...prev,
+      roles: { ...prev.roles, [tier]: value },
+    }));
+  };
+
+  const saveAll = async (e) => {
+    e.preventDefault();
+    await updateBotConfig({
+      activeGuildId: cfg.activeGuildId,
+      activeGuildName: cfg.activeGuildName,
+      websiteUrl: cfg.websiteUrl,
+      botPresenceText: cfg.botPresenceText,
+      xpEnabled: cfg.xpEnabled,
+      xpMultiplier: Number(cfg.xpMultiplier) || 1,
+      chatXpMin: Number(cfg.chatXpMin) || 15,
+      chatXpMax: Number(cfg.chatXpMax) || 25,
+      chatCooldownSeconds: Number(cfg.chatCooldownSeconds) || 45,
+      voiceXpPerMinute: Number(cfg.voiceXpPerMinute) || 12,
+      autoSyncAvatars: cfg.autoSyncAvatars,
+      autoPostOutbox: cfg.autoPostOutbox,
+      welcomeMessageEnabled: cfg.welcomeMessageEnabled,
+      welcomeBotMode: cfg.welcomeBotMode,
+      welcomeMessageTemplate: cfg.welcomeMessageTemplate,
+      goodbyeMessageEnabled: cfg.goodbyeMessageEnabled,
+      goodbyeBotMode: cfg.goodbyeBotMode,
+      goodbyeMessageTemplate: cfg.goodbyeMessageTemplate,
+      boostHighlightEnabled: cfg.boostHighlightEnabled,
+      boostTagGodStaff: cfg.boostTagGodStaff,
+      boostBonusXp: Number(cfg.boostBonusXp) || 0,
+      boostMessageTemplate: cfg.boostMessageTemplate,
+      autoRoleMemberId: cfg.autoRoleMemberId,
+      channels: cfg.channels,
+      roles: cfg.roles,
+    });
+  };
+
+  const availableChannels = botConfig.availableChannels || [];
+  const availableRoles = botConfig.availableRoles || [];
+
+  return (
+    <form onSubmit={saveAll}>
+      {/* Live Status, Connected Server & Realtime Latency Banner */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '20px', marginBottom: '22px' }}>
+        <div>
+          <span className="kicker">Live Discord Control Plane</span>
+          <h2 style={{ fontSize: '2.35rem', marginTop: '4px' }}>Setting Bot</h2>
+          <p style={{ color: 'var(--ink-secondary)', marginTop: '4px', maxWidth: '58ch' }}>
+            Kelola koneksi server, pantau status & latency realtime, atur Welcome Chat, Goodbye Chat (dengan
+            deteksi Bot/Manusia), serta Server Boost Highlight secara langsung.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button type="button" className="action-outline" onClick={() => triggerBotAction('SYNC_GUILD')}>
+            <RefreshCw size={14} />
+            <span>Sync Avatars & Server</span>
+          </button>
+          {botConfig.connected ? (
+            <button
+              type="button"
+              className="action-outline"
+              style={{ color: 'var(--accent-terracotta)', borderBottomColor: 'var(--accent-terracotta)' }}
+              onClick={() => triggerBotAction('DISCONNECT_GUILD')}
+            >
+              <Power size={14} />
+              <span>Disconnect</span>
+            </button>
+          ) : (
+            <button type="button" className="action-primary" onClick={() => triggerBotAction('CONNECT_GUILD')}>
+              <Link2 size={14} />
+              <span>Connect Server</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 1. Server Terkoneksi, 2. Status Bot, 3. Latency Bot Realtime */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+          gap: '24px',
+          padding: '20px 0',
+          borderTop: '1.5px solid var(--rule-strong)',
+          borderBottom: '1px solid var(--rule-hairline)',
+          alignItems: 'center',
+        }}
+      >
+        <div>
+          <span className="field-label">Server Terkoneksi</span>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.7rem', lineHeight: 1.1, marginTop: '4px' }}>
+            {botStatus.guildName || cfg.activeGuildName || 'Unbound'}
+          </div>
+          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
+            ID: {cfg.activeGuildId || botStatus.guildId || 'Run /connect'} | {botStatus.memberCount} Members
+          </div>
+        </div>
+
+        <div>
+          <span className="field-label">Status Bot</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+            <span className={`pulse-beacon ${botStatus.online && botConfig.connected ? '' : 'offline'}`} />
+            <strong className="mono" style={{ fontSize: '1rem', color: botStatus.online && botConfig.connected ? 'var(--accent-laurel)' : 'var(--accent-terracotta)' }}>
+              {botStatus.online && botConfig.connected ? 'ONLINE & SYNCED' : botConfig.connected ? 'OFFLINE' : 'DISCONNECTED'}
+            </strong>
+          </div>
+          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
+            {botStatus.botTag} | {botStatus.onlineCount} Online | {botStatus.voiceActiveCount} Voice
+          </div>
+        </div>
+
+        <div>
+          <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <Activity size={12} /> Latency Bot Realtime
+          </span>
+          <div style={{ marginTop: '6px' }}>
+            <LatencySparkline history={pingHistory} currentPing={botStatus.pingMs} />
+          </div>
+        </div>
+      </div>
+
+      {/* Shared autocomplete datalists */}
+      {availableChannels.length > 0 && (
+        <datalist id="discord-channel-list">
+          {availableChannels.map((ch) => (
+            <option key={ch.id} value={ch.id}>
+              #{ch.name}
+            </option>
+          ))}
+        </datalist>
+      )}
+      {availableRoles.length > 0 && (
+        <datalist id="discord-role-list">
+          {availableRoles.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </datalist>
+      )}
+
+      {/* 4. Welcome Chat (Member Baru Join + Deteksi Bot) */}
+      <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <span className="kicker">Member Join Automation</span>
+            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Welcome Chat</h3>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+            <ToggleSwitch
+              checked={Boolean(cfg.welcomeMessageEnabled)}
+              onChange={(val) => setCfg({ ...cfg, welcomeMessageEnabled: val })}
+              label="Aktifkan Welcome Chat"
+            />
+            <button
+              type="button"
+              className="action-outline"
+              style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+              onClick={() => triggerBotAction('TEST_WELCOME', { channelId: cfg.channels?.welcome })}
+            >
+              <Send size={13} />
+              <span>Test Welcome</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="inline-form-grid">
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-ch-welcome">Channel Welcome ID</label>
+            <input
+              id="bs-ch-welcome"
+              list={availableChannels.length > 0 ? 'discord-channel-list' : undefined}
+              className="field-line mono"
+              value={cfg.channels?.welcome || ''}
+              onChange={(e) => handleChannelChange('welcome', e.target.value)}
+              placeholder="Channel ID untuk welcome"
+            />
+          </div>
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-wel-botmode">Deteksi Bot / Manusia</label>
+            <CustomSelect
+              id="bs-wel-botmode"
+              value={cfg.welcomeBotMode || 'detect_and_tag'}
+              onChange={(val) => setCfg({ ...cfg, welcomeBotMode: val })}
+              options={[
+                { value: 'detect_and_tag', label: 'Deteksi & Tandai (Bot vs Manusia)', hint: 'Tandai otomatis [BOT ACCOUNT] vs [HUMAN CITIZEN]' },
+                { value: 'ignore_bots', label: 'Abaikan Bot (Hanya Member Manusia)', hint: 'Skip akun bot saat join' },
+                { value: 'allow_all', label: 'Kirim Semua Tanpa Label Deteksi', hint: 'Sama untuk seluruh akun' },
+              ]}
+            />
+          </div>
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-autorole">Auto-Role Member Baru (Skip Bot)</label>
+            <input
+              id="bs-autorole"
+              list={availableRoles.length > 0 ? 'discord-role-list' : undefined}
+              className="field-line mono"
+              value={cfg.autoRoleMemberId || ''}
+              onChange={(e) => setCfg({ ...cfg, autoRoleMemberId: e.target.value })}
+              placeholder="Role ID otomatis saat join"
+            />
+          </div>
+        </div>
+
+        <div className="field-stack">
+          <label className="field-label" htmlFor="bs-wel-tpl">
+            Template Pesan Welcome ({'{user}'}, {'{username}'}, {'{server}'}, {'{memberCount}'}, {'{accountType}'})
+          </label>
+          <textarea
+            id="bs-wel-tpl"
+            rows={2}
+            className="field-line"
+            value={cfg.welcomeMessageTemplate || ''}
+            onChange={(e) => setCfg({ ...cfg, welcomeMessageTemplate: e.target.value })}
+          />
+        </div>
+      </div>
+
+      {/* 5. Goodbye Chat (Member Leave + Deteksi Bot) */}
+      <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <span className="kicker">Member Leave Automation</span>
+            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Goodbye Chat</h3>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+            <ToggleSwitch
+              checked={Boolean(cfg.goodbyeMessageEnabled)}
+              onChange={(val) => setCfg({ ...cfg, goodbyeMessageEnabled: val })}
+              label="Aktifkan Goodbye Chat"
+            />
+            <button
+              type="button"
+              className="action-outline"
+              style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+              onClick={() => triggerBotAction('TEST_GOODBYE', { channelId: cfg.channels?.goodbye })}
+            >
+              <Send size={13} />
+              <span>Test Goodbye</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="inline-form-grid">
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-ch-goodbye">Channel Goodbye ID</label>
+            <input
+              id="bs-ch-goodbye"
+              list={availableChannels.length > 0 ? 'discord-channel-list' : undefined}
+              className="field-line mono"
+              value={cfg.channels?.goodbye || ''}
+              onChange={(e) => handleChannelChange('goodbye', e.target.value)}
+              placeholder="Channel ID untuk goodbye"
+            />
+          </div>
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-bye-botmode">Deteksi Bot / Manusia</label>
+            <CustomSelect
+              id="bs-bye-botmode"
+              value={cfg.goodbyeBotMode || 'ignore_bots'}
+              onChange={(val) => setCfg({ ...cfg, goodbyeBotMode: val })}
+              options={[
+                { value: 'ignore_bots', label: 'Abaikan Bot (Hanya Member Manusia)', hint: 'Skip akun bot saat leave' },
+                { value: 'detect_and_tag', label: 'Deteksi & Tandai (Bot vs Manusia)', hint: 'Tandai otomatis [BOT ACCOUNT] vs [HUMAN CITIZEN]' },
+                { value: 'allow_all', label: 'Kirim Semua Tanpa Label Deteksi', hint: 'Sama untuk seluruh akun' },
+              ]}
+            />
+          </div>
+        </div>
+
+        <div className="field-stack">
+          <label className="field-label" htmlFor="bs-bye-tpl">
+            Template Pesan Goodbye ({'{username}'}, {'{server}'}, {'{memberCount}'}, {'{accountType}'})
+          </label>
+          <textarea
+            id="bs-bye-tpl"
+            rows={2}
+            className="field-line"
+            value={cfg.goodbyeMessageTemplate || ''}
+            onChange={(e) => setCfg({ ...cfg, goodbyeMessageTemplate: e.target.value })}
+          />
+        </div>
+      </div>
+
+      {/* 6. Highlight Chat (Server Boosting oleh Member / Staff GOD) */}
+      <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Sparkles size={13} /> Server Booster Celebration
+            </span>
+            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Highlight Chat (Server Boost)</h3>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+            <ToggleSwitch
+              checked={Boolean(cfg.boostHighlightEnabled)}
+              onChange={(val) => setCfg({ ...cfg, boostHighlightEnabled: val })}
+              label="Aktifkan Boost Highlight"
+            />
+            <button
+              type="button"
+              className="action-outline"
+              style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+              onClick={() => triggerBotAction('TEST_BOOST', { channelId: cfg.channels?.boostHighlight })}
+            >
+              <Send size={13} />
+              <span>Test Boost Highlight</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="inline-form-grid">
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-ch-boost">Channel Boost Highlight ID</label>
+            <input
+              id="bs-ch-boost"
+              list={availableChannels.length > 0 ? 'discord-channel-list' : undefined}
+              className="field-line mono"
+              value={cfg.channels?.boostHighlight || ''}
+              onChange={(e) => handleChannelChange('boostHighlight', e.target.value)}
+              placeholder="Channel ID untuk highlight booster"
+            />
+          </div>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-boost-xp">Bonus XP Booster (Otomatis)</label>
+            <input
+              id="bs-boost-xp"
+              type="number"
+              className="field-line mono"
+              value={cfg.boostBonusXp ?? 500}
+              onChange={(e) => setCfg({ ...cfg, boostBonusXp: e.target.value })}
+            />
+          </div>
+        </div>
+
+        <div style={{ marginBottom: '14px' }}>
+          <ToggleSwitch
+            checked={Boolean(cfg.boostTagGodStaff)}
+            onChange={(val) => setCfg({ ...cfg, boostTagGodStaff: val })}
+            label="Bedakan Highlight saat Staff GOD (Primodial / Titan / Olimpus / Demigod) melakukan Boost"
+          />
+        </div>
+
+        <div className="field-stack">
+          <label className="field-label" htmlFor="bs-boost-tpl">
+            Template Highlight Boost ({'{user}'}, {'{server}'}, {'{boostCount}'}, {'{boostTier}'}, {'{roleOrder}'})
+          </label>
+          <textarea
+            id="bs-boost-tpl"
+            rows={2}
+            className="field-line"
+            value={cfg.boostMessageTemplate || ''}
+            onChange={(e) => setCfg({ ...cfg, boostMessageTemplate: e.target.value })}
+          />
+        </div>
+      </div>
+
+      {/* 7. Channel Dispatch, GOD Role Mapping, Presence & XP Engine */}
+      <div style={{ padding: '24px 0' }}>
+        <span className="kicker">Server Binding, Channel Dispatch & XP Engine</span>
+        <div className="inline-form-grid">
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-guild-name">Nama Server</label>
+            <input
+              id="bs-guild-name"
+              className="field-line"
+              value={cfg.activeGuildName || ''}
+              onChange={(e) => setCfg({ ...cfg, activeGuildName: e.target.value })}
+            />
+          </div>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-guild-id">Discord Guild ID</label>
+            <input
+              id="bs-guild-id"
+              className="field-line mono"
+              value={cfg.activeGuildId || ''}
+              onChange={(e) => setCfg({ ...cfg, activeGuildId: e.target.value })}
+              placeholder="Otomatis terisi oleh /connect"
+            />
+          </div>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-web-url">Website Public URL (/web)</label>
+            <input
+              id="bs-web-url"
+              className="field-line mono"
+              value={cfg.websiteUrl || ''}
+              onChange={(e) => setCfg({ ...cfg, websiteUrl: e.target.value })}
+            />
+          </div>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-presence">Bot Custom Status Text</label>
+            <input
+              id="bs-presence"
+              className="field-line"
+              value={cfg.botPresenceText || ''}
+              onChange={(e) => setCfg({ ...cfg, botPresenceText: e.target.value })}
+            />
+          </div>
+        </div>
+
+        <div className="inline-form-grid" style={{ paddingTop: '6px' }}>
+          {[
+            ['announcements', 'Annocement Channel ID'],
+            ['events', 'Event Channel ID'],
+            ['agenda', 'Agenda Channel ID'],
+            ['gallery', 'Galery Channel ID'],
+            ['botLogs', 'Bot Audit Log Channel ID'],
+          ].map(([key, label]) => (
+            <div key={key} className="field-stack">
+              <label className="field-label" htmlFor={`bs-ch-${key}`}>{label}</label>
+              <input
+                id={`bs-ch-${key}`}
+                list={availableChannels.length > 0 ? 'discord-channel-list' : undefined}
+                className="field-line mono"
+                value={cfg.channels?.[key] || ''}
+                onChange={(e) => handleChannelChange(key, e.target.value)}
+                placeholder="Channel ID"
+              />
+            </div>
+          ))}
+        </div>
+
+        <div className="inline-form-grid" style={{ paddingTop: '6px' }}>
+          {['Primodial', 'Titan', 'Olimpus', 'Demigod'].map((tier) => (
+            <div key={tier} className="field-stack">
+              <label className="field-label" htmlFor={`bs-role-${tier}`}>{tier} Role ID</label>
+              <input
+                id={`bs-role-${tier}`}
+                list={availableRoles.length > 0 ? 'discord-role-list' : undefined}
+                className="field-line mono"
+                value={cfg.roles?.[tier] || ''}
+                onChange={(e) => handleRoleChange(tier, e.target.value)}
+                placeholder={`Cocokkan nama "${tier}"`}
+              />
+            </div>
+          ))}
+        </div>
+
+        <div className="inline-form-grid" style={{ paddingTop: '6px' }}>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-mult">XP Multiplier</label>
+            <CustomSelect
+              id="bs-mult"
+              value={cfg.xpMultiplier}
+              onChange={(val) => setCfg({ ...cfg, xpMultiplier: Number(val) })}
+              options={[
+                { value: 1, label: '1x Standard', hint: 'Rate normal' },
+                { value: 1.5, label: '1.5x Boost', hint: 'Bonus +50% XP' },
+                { value: 2, label: '2x Weekend Event', hint: 'Double XP' },
+                { value: 3, label: '3x Realm Festival', hint: 'Triple XP' },
+              ]}
+            />
+          </div>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-cmin">Chat XP Min</label>
+            <input
+              id="bs-cmin"
+              type="number"
+              className="field-line mono"
+              value={cfg.chatXpMin}
+              onChange={(e) => setCfg({ ...cfg, chatXpMin: e.target.value })}
+            />
+          </div>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-cmax">Chat XP Max</label>
+            <input
+              id="bs-cmax"
+              type="number"
+              className="field-line mono"
+              value={cfg.chatXpMax}
+              onChange={(e) => setCfg({ ...cfg, chatXpMax: e.target.value })}
+            />
+          </div>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-cd">Chat Cooldown (sec)</label>
+            <input
+              id="bs-cd"
+              type="number"
+              className="field-line mono"
+              value={cfg.chatCooldownSeconds}
+              onChange={(e) => setCfg({ ...cfg, chatCooldownSeconds: e.target.value })}
+            />
+          </div>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-vxp">Voice XP / Minute</label>
+            <input
+              id="bs-vxp"
+              type="number"
+              className="field-line mono"
+              value={cfg.voiceXpPerMinute}
+              onChange={(e) => setCfg({ ...cfg, voiceXpPerMinute: e.target.value })}
+            />
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', paddingTop: '10px' }}>
+          <ToggleSwitch
+            checked={Boolean(cfg.xpEnabled)}
+            onChange={(val) => setCfg({ ...cfg, xpEnabled: val })}
+            label="XP Engine Active"
+          />
+          <ToggleSwitch
+            checked={Boolean(cfg.autoSyncAvatars)}
+            onChange={(val) => setCfg({ ...cfg, autoSyncAvatars: val })}
+            label="Auto-Sync Foto Profil Discord"
+          />
+          <ToggleSwitch
+            checked={Boolean(cfg.autoPostOutbox)}
+            onChange={(val) => setCfg({ ...cfg, autoPostOutbox: val })}
+            label="Auto-Post Konten Website ke Discord"
+          />
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', paddingTop: '18px', borderTop: '1px solid var(--rule-strong)' }}>
+        <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+          Updated by {botConfig.updatedBy || 'System'} | {botConfig.updatedAt ? new Date(botConfig.updatedAt).toLocaleTimeString() : 'Ready'}
+        </span>
+        <button type="submit" className="action-primary">
+          <Save size={15} />
+          <span>Save Setting Bot</span>
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export default function AdminDashboardPage() {
+  const {
+    currentUser,
+    canAccessAdmin,
+    setAuthModalOpen,
+    botStatus,
+    pingHistory,
+    botConfig,
+    activityStats,
+    adminTab,
+    setAdminTab,
+    liveSyncSource,
+    firebaseEnabled,
+    firebaseError,
+    staff,
+    leaderboard,
+    events,
+    agenda,
+    announcements,
+    gallery,
+    titles,
+    quests,
+    createAnnouncement,
+    togglePinAnnouncement,
+    deleteAnnouncement,
+    createEvent,
+    deleteEvent,
+    createAgenda,
+    deleteAgenda,
+    createGalleryItem,
+    deleteGalleryItem,
+    upsertStaffMember,
+    deleteStaffMember,
+    grantLeaderboardXp,
+    updateBotConfig,
+    triggerBotAction,
+    seedFirestoreFromPreview,
+    resetPreviewData,
+  } = useAmphoreus();
+
+  const tab = adminTab || 'overview';
+  const setTab = setAdminTab;
+  const [dispatchToBot, setDispatchToBot] = useState(true);
+
+  const [annForm, setAnnForm] = useState({ title: '', category: 'Decree', priority: 'normal', tags: '', body: '' });
+  const [evtForm, setEvtForm] = useState({
+    title: '',
+    game: 'Honkai: Star Rail',
+    category: 'Tournament',
+    startsAt: '2026-12-22T20:00',
+    channelName: '#colosseum-stage',
+    maxParticipants: 48,
+    reward: '',
+    imageUrl: '',
+    description: '',
+  });
+  const [agdForm, setAgdForm] = useState({
+    title: '',
+    dayLabel: 'Saturday',
+    dateISO: '2026-12-19',
+    timeRange: '20:00 to 22:00 WIB',
+    channelName: '#agora-voice',
+    category: 'Games Co-op',
+    status: 'upcoming',
+    description: '',
+  });
+  const [galForm, setGalForm] = useState({ title: '', category: 'Fanart', imageUrl: '', artistName: '', caption: '' });
+  const [godForm, setGodForm] = useState({
+    name: '',
+    handle: '',
+    tier: 'Demigod',
+    title: '',
+    domain: '',
+    loreQuote: '',
+    responsibilities: '',
+  });
+
+  if (!canAccessAdmin) {
+    return (
+      <div className="page-transition">
+        <section className="band-base">
+          <div className="wrap" style={{ maxWidth: '640px', padding: '48px 0' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--accent-terracotta)' }}>
+              <ShieldAlert size={20} />
+              <span className="kicker">Restricted to GOD Orders</span>
+            </div>
+            <h1 className="page-title" style={{ marginTop: '14px' }}>Council Sanctum Locked</h1>
+            <p style={{ color: 'var(--ink-secondary)', marginTop: '16px', lineHeight: 1.7 }}>
+              {currentUser
+                ? `Signed in as ${currentUser.displayName} (${currentUser.tier}). Only Primodial, Titan, Olimpus, or Demigod accounts may enter the Admin Dashboard.`
+                : 'Authenticate via Discord with a GOD role (Primodial, Titan, Olimpus, or Demigod) to manage community chronicles, events, and Firebase sync.'}
+            </p>
+            <button type="button" className="action-primary" style={{ marginTop: '24px' }} onClick={() => setAuthModalOpen(true)}>
+              Switch or Login Discord Account
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page-transition">
+      <section className="masthead-band">
+        <div className="wrap masthead-split">
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <AmphoreusLogo size={38} showText={false} />
+              <span className="kicker">GOD Control Console</span>
+            </div>
+            <h1 className="page-title">Admin Dashboard</h1>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-start' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <span style={{ fontWeight: 600 }}>{currentUser.displayName}</span>
+              <TierBadge tier={currentUser.tier} showRank />
+            </div>
+            <ToggleSwitch
+              checked={dispatchToBot}
+              onChange={setDispatchToBot}
+              label="Auto-post ke Discord Bot (botOutbox)"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="band-base" style={{ paddingTop: 0 }}>
+        <div className="wrap">
+          <div className="admin-layout">
+            <aside className="admin-nav" aria-label="Admin sections">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`admin-nav-btn ${tab === t.id ? 'active' : ''}`}
+                  onClick={() => setTab(t.id)}
+                >
+                  <span>{t.label}</span>
+                  <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                    {t.id === 'annocement'
+                      ? announcements.length
+                      : t.id === 'event'
+                        ? events.length
+                        : t.id === 'agenda'
+                          ? agenda.length
+                          : t.id === 'galery'
+                            ? gallery.length
+                            : t.id === 'god'
+                              ? staff.length
+                              : t.id === 'leaderboard'
+                                ? leaderboard.length
+                                : t.id === 'bot-settings'
+                                  ? (botConfig.connected ? 'ON' : 'OFF')
+                                  : t.id === 'analytics'
+                                    ? '24H/7D'
+                                    : t.id === 'titles'
+                                      ? titles.length
+                                      : t.id === 'reputation'
+                                        ? quests.length
+                                        : 'LIVE'}
+                  </span>
+                </button>
+              ))}
+            </aside>
+
+            <div key={tab} className="page-transition">
+              {tab === 'overview' && (
+                <div>
+                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Firebase & Discord Bot Bridge</h2>
+                  <p style={{ color: 'var(--ink-secondary)', maxWidth: '62ch', lineHeight: 1.65 }}>
+                    Website collections mirror the exact Firestore schema written by the Discord bot in{' '}
+                    <code>bot/src/</code>. When Firebase keys are configured in <code>.env</code>, every action
+                    here writes directly to Firestore and queues <code>botOutbox</code> dispatches.
+                  </p>
+
+                  {(() => {
+                    const todaySnap = activityStats?.daily?.[getDayKey()] || {};
+                    const weekSnap = activityStats?.weekly?.[getIsoWeekKey()] || {};
+                    return (
+                      <div className="stats-kpi-grid" style={{ marginTop: '24px' }}>
+                        <div className="stats-kpi-cell">
+                          <span className="field-label">Chat Hari Ini</span>
+                          <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-cobalt)' }}>
+                            <AnimatedNumber value={todaySnap.chatMessages || 0} />
+                          </div>
+                        </div>
+                        <div className="stats-kpi-cell">
+                          <span className="field-label">Voice Hari Ini</span>
+                          <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-laurel)' }}>
+                            <AnimatedNumber value={todaySnap.voiceMinutes || 0} suffix=" mnt" />
+                          </div>
+                          <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
+                            {formatVoiceDuration(todaySnap.voiceMinutes || 0)}
+                          </div>
+                        </div>
+                        <div className="stats-kpi-cell">
+                          <span className="field-label">Chat Minggu Ini</span>
+                          <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-cobalt)' }}>
+                            <AnimatedNumber value={weekSnap.chatMessages || 0} />
+                          </div>
+                        </div>
+                        <div className="stats-kpi-cell">
+                          <span className="field-label">Voice Minggu Ini</span>
+                          <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-laurel)' }}>
+                            <AnimatedNumber value={weekSnap.voiceMinutes || 0} suffix=" mnt" />
+                          </div>
+                          <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
+                            {formatVoiceDuration(weekSnap.voiceMinutes || 0)}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="stream-list" style={{ marginTop: '24px' }}>
+                    {[
+                      ['Sync Mode', liveSyncSource === 'firebase' ? 'Firebase Firestore Live' : 'Local Realtime Preview'],
+                      ['Bot Identity', `${botStatus.botTag} (${botStatus.online ? 'ONLINE' : 'OFFLINE'})`],
+                      ['Guild', `${botStatus.guildName} (${botStatus.memberCount} members)`],
+                      ['Latency', `${botStatus.pingMs} ms`],
+                      ['Last Heartbeat', new Date(botStatus.lastHeartbeat).toLocaleString()],
+                    ].map(([k, v]) => (
+                      <div key={k} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 0' }}>
+                        <span className="field-label">{k}</span>
+                        <span className="mono" style={{ fontSize: '0.88rem', fontWeight: 600 }}>{v}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {firebaseError && (
+                    <p className="mono" style={{ color: 'var(--accent-terracotta)', fontSize: '0.82rem', marginTop: '14px' }}>
+                      Firestore Notice: {firebaseError}
+                    </p>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '28px' }}>
+                    <button
+                      type="button"
+                      className="action-primary"
+                      onClick={() => setTab('analytics')}
+                    >
+                      <BarChart3 size={15} />
+                      <span>Lihat Statistik Chat &amp; Voice</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="action-outline"
+                      onClick={() => setTab('bot-settings')}
+                    >
+                      <Activity size={15} />
+                      <span>Buka Setting Bot</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="action-outline"
+                      onClick={seedFirestoreFromPreview}
+                      disabled={!firebaseEnabled}
+                      style={{ opacity: firebaseEnabled ? 1 : 0.55 }}
+                    >
+                      <Database size={15} />
+                      <span>Push Seed Collections to Firestore</span>
+                    </button>
+                    <button type="button" className="action-outline" onClick={resetPreviewData}>
+                      <RefreshCw size={15} />
+                      <span>Reset Preview Store</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {tab === 'analytics' && <RealtimeStatsPanel />}
+
+              {tab === 'titles' && <TitleAtelierPanel />}
+
+              {tab === 'reputation' && <GuildReputationAdminPanel />}
+
+              {tab === 'bot-settings' && (
+                <BotSettingsPanel
+                  key={botConfig.updatedAt || 'bot-cfg'}
+                  botConfig={botConfig}
+                  botStatus={botStatus}
+                  pingHistory={pingHistory}
+                  updateBotConfig={updateBotConfig}
+                  triggerBotAction={triggerBotAction}
+                />
+              )}
+
+              {tab === 'annocement' && (
+                <div>
+                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Publish Annocement</h2>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await createAnnouncement(annForm, dispatchToBot);
+                      setAnnForm({ title: '', category: 'Decree', priority: 'normal', tags: '', body: '' });
+                    }}
+                  >
+                    <div className="inline-form-grid">
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-ann-title">Headline</label>
+                        <input
+                          id="adm-ann-title"
+                          required
+                          className="field-line"
+                          value={annForm.title}
+                          onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })}
+                          placeholder="Decree headline"
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-ann-cat">Category</label>
+                        <CustomSelect
+                          id="adm-ann-cat"
+                          value={annForm.category}
+                          onChange={(val) => setAnnForm({ ...annForm, category: val })}
+                          options={['Decree', 'Community', 'Event', 'System']}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-ann-prio">Priority</label>
+                        <CustomSelect
+                          id="adm-ann-prio"
+                          value={annForm.priority}
+                          onChange={(val) => setAnnForm({ ...annForm, priority: val })}
+                          options={[
+                            { value: 'normal', label: 'Normal' },
+                            { value: 'pinned', label: 'Pinned', hint: 'Sematkan di atas broadsheet' },
+                          ]}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-ann-tags">Tags</label>
+                        <input
+                          id="adm-ann-tags"
+                          className="field-line"
+                          value={annForm.tags}
+                          onChange={(e) => setAnnForm({ ...annForm, tags: e.target.value })}
+                          placeholder="Bot, Patch, Council"
+                        />
+                      </div>
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="adm-ann-body">Dispatch Body</label>
+                      <textarea
+                        id="adm-ann-body"
+                        required
+                        rows={4}
+                        className="field-line"
+                        value={annForm.body}
+                        onChange={(e) => setAnnForm({ ...annForm, body: e.target.value })}
+                        placeholder="Write the official dispatch"
+                      />
+                    </div>
+                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }}>
+                      <Plus size={15} />
+                      <span>Publish Dispatch</span>
+                    </button>
+                  </form>
+
+                  <div className="stream-list" style={{ marginTop: '32px' }}>
+                    {announcements.map((item) => (
+                      <div key={item.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                        <div>
+                          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-terracotta)' }}>
+                            {item.priority === 'pinned' ? 'PINNED ' : ''}
+                            {item.category} by {item.authorName}
+                          </div>
+                          <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{item.title}</h3>
+                        </div>
+                        <div style={{ display: 'flex', gap: '12px' }}>
+                          <button type="button" className="action-outline" onClick={() => togglePinAnnouncement(item.id)}>
+                            <Pin size={13} />
+                            <span>{item.priority === 'pinned' ? 'Unpin' : 'Pin'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-action"
+                            style={{ color: 'var(--accent-terracotta)' }}
+                            onClick={() => deleteAnnouncement(item.id)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {tab === 'event' && (
+                <div>
+                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Create Community Event</h2>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await createEvent(evtForm, dispatchToBot);
+                      setEvtForm({
+                        title: '',
+                        game: 'Honkai: Star Rail',
+                        category: 'Tournament',
+                        startsAt: '2026-12-22T20:00',
+                        channelName: '#colosseum-stage',
+                        maxParticipants: 48,
+                        reward: '',
+                        imageUrl: '',
+                        description: '',
+                      });
+                    }}
+                  >
+                    <div className="inline-form-grid">
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-evt-title">Title</label>
+                        <input
+                          id="adm-evt-title"
+                          required
+                          className="field-line"
+                          value={evtForm.title}
+                          onChange={(e) => setEvtForm({ ...evtForm, title: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-evt-game">Game / Topic</label>
+                        <input
+                          id="adm-evt-game"
+                          className="field-line"
+                          value={evtForm.game}
+                          onChange={(e) => setEvtForm({ ...evtForm, game: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-evt-cat">Category</label>
+                        <CustomSelect
+                          id="adm-evt-cat"
+                          value={evtForm.category}
+                          onChange={(val) => setEvtForm({ ...evtForm, category: val })}
+                          options={['Tournament', 'Symposium', 'Exhibition']}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-evt-date">Starts At</label>
+                        <input
+                          id="adm-evt-date"
+                          type="datetime-local"
+                          className="field-line"
+                          value={evtForm.startsAt}
+                          onChange={(e) => setEvtForm({ ...evtForm, startsAt: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-evt-chan">Discord Channel</label>
+                        <input
+                          id="adm-evt-chan"
+                          className="field-line"
+                          value={evtForm.channelName}
+                          onChange={(e) => setEvtForm({ ...evtForm, channelName: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-evt-max">Max Slots</label>
+                        <input
+                          id="adm-evt-max"
+                          type="number"
+                          className="field-line"
+                          value={evtForm.maxParticipants}
+                          onChange={(e) => setEvtForm({ ...evtForm, maxParticipants: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-evt-rew">Reward</label>
+                        <input
+                          id="adm-evt-rew"
+                          className="field-line"
+                          value={evtForm.reward}
+                          onChange={(e) => setEvtForm({ ...evtForm, reward: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-evt-img">Banner URL</label>
+                        <input
+                          id="adm-evt-img"
+                          className="field-line"
+                          value={evtForm.imageUrl}
+                          onChange={(e) => setEvtForm({ ...evtForm, imageUrl: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="adm-evt-desc">Description</label>
+                      <textarea
+                        id="adm-evt-desc"
+                        required
+                        rows={3}
+                        className="field-line"
+                        value={evtForm.description}
+                        onChange={(e) => setEvtForm({ ...evtForm, description: e.target.value })}
+                      />
+                    </div>
+                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }}>
+                      <Plus size={15} />
+                      <span>Create Event</span>
+                    </button>
+                  </form>
+
+                  <div className="stream-list" style={{ marginTop: '32px' }}>
+                    {events.map((evt) => (
+                      <div key={evt.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                        <div>
+                          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
+                            {evt.category} | {evt.game} | {(evt.attendees || []).length}/{evt.maxParticipants} RSVPs
+                          </div>
+                          <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{evt.title}</h3>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-action"
+                          style={{ color: 'var(--accent-terracotta)' }}
+                          onClick={() => deleteEvent(evt.id)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {tab === 'agenda' && (
+                <div>
+                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Schedule Agenda Slot</h2>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await createAgenda(agdForm, dispatchToBot);
+                      setAgdForm({
+                        title: '',
+                        dayLabel: 'Saturday',
+                        dateISO: '2026-12-19',
+                        timeRange: '20:00 to 22:00 WIB',
+                        channelName: '#agora-voice',
+                        category: 'Games Co-op',
+                        status: 'upcoming',
+                        description: '',
+                      });
+                    }}
+                  >
+                    <div className="inline-form-grid">
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-agd-title">Session Title</label>
+                        <input
+                          id="adm-agd-title"
+                          required
+                          className="field-line"
+                          value={agdForm.title}
+                          onChange={(e) => setAgdForm({ ...agdForm, title: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-agd-day">Day Label</label>
+                        <input
+                          id="adm-agd-day"
+                          className="field-line"
+                          value={agdForm.dayLabel}
+                          onChange={(e) => setAgdForm({ ...agdForm, dayLabel: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-agd-date">Date</label>
+                        <input
+                          id="adm-agd-date"
+                          type="date"
+                          className="field-line"
+                          value={agdForm.dateISO}
+                          onChange={(e) => setAgdForm({ ...agdForm, dateISO: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-agd-time">Time Range</label>
+                        <input
+                          id="adm-agd-time"
+                          className="field-line"
+                          value={agdForm.timeRange}
+                          onChange={(e) => setAgdForm({ ...agdForm, timeRange: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-agd-chan">Channel</label>
+                        <input
+                          id="adm-agd-chan"
+                          className="field-line"
+                          value={agdForm.channelName}
+                          onChange={(e) => setAgdForm({ ...agdForm, channelName: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-agd-cat">Category</label>
+                        <CustomSelect
+                          id="adm-agd-cat"
+                          value={agdForm.category}
+                          onChange={(val) => setAgdForm({ ...agdForm, category: val })}
+                          options={['Voice & XP', 'Lore & Talk', 'Games Co-op', 'Council']}
+                        />
+                      </div>
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="adm-agd-desc">Notes</label>
+                      <input
+                        id="adm-agd-desc"
+                        className="field-line"
+                        value={agdForm.description}
+                        onChange={(e) => setAgdForm({ ...agdForm, description: e.target.value })}
+                      />
+                    </div>
+                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }}>
+                      <Plus size={15} />
+                      <span>Add Agenda Slot</span>
+                    </button>
+                  </form>
+
+                  <div className="stream-list" style={{ marginTop: '32px' }}>
+                    {agenda.map((slot) => (
+                      <div key={slot.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                        <div>
+                          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
+                            {slot.dateISO} | {slot.timeRange} | {slot.channelName}
+                          </div>
+                          <h3 style={{ fontSize: '1.35rem', marginTop: '4px' }}>{slot.title}</h3>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-action"
+                          style={{ color: 'var(--accent-terracotta)' }}
+                          onClick={() => deleteAgenda(slot.id)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {tab === 'galery' && (
+                <div>
+                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Curate Galery</h2>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await createGalleryItem(galForm, dispatchToBot);
+                      setGalForm({ title: '', category: 'Fanart', imageUrl: '', artistName: '', caption: '' });
+                    }}
+                  >
+                    <div className="inline-form-grid">
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-gal-title">Title</label>
+                        <input
+                          id="adm-gal-title"
+                          required
+                          className="field-line"
+                          value={galForm.title}
+                          onChange={(e) => setGalForm({ ...galForm, title: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-gal-cat">Category</label>
+                        <CustomSelect
+                          id="adm-gal-cat"
+                          value={galForm.category}
+                          onChange={(val) => setGalForm({ ...galForm, category: val })}
+                          options={['Fanart', 'In-Game', 'Lore', 'Community']}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-gal-url">Image URL</label>
+                        <input
+                          id="adm-gal-url"
+                          required
+                          type="url"
+                          className="field-line"
+                          value={galForm.imageUrl}
+                          onChange={(e) => setGalForm({ ...galForm, imageUrl: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-gal-artist">Artist Credit</label>
+                        <input
+                          id="adm-gal-artist"
+                          className="field-line"
+                          value={galForm.artistName}
+                          onChange={(e) => setGalForm({ ...galForm, artistName: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="adm-gal-cap">Caption</label>
+                      <input
+                        id="adm-gal-cap"
+                        className="field-line"
+                        value={galForm.caption}
+                        onChange={(e) => setGalForm({ ...galForm, caption: e.target.value })}
+                      />
+                    </div>
+                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }}>
+                      <Plus size={15} />
+                      <span>Add Plate</span>
+                    </button>
+                  </form>
+
+                  <div className="stream-list" style={{ marginTop: '32px' }}>
+                    {gallery.map((g) => (
+                      <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                          <img src={g.imageUrl} alt={g.title} style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px' }} />
+                          <div>
+                            <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                              {g.category} | {g.artistName} | {g.likes} likes
+                            </div>
+                            <h3 style={{ fontSize: '1.35rem' }}>{g.title}</h3>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-action"
+                          style={{ color: 'var(--accent-terracotta)' }}
+                          onClick={() => deleteGalleryItem(g.id)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {tab === 'god' && (
+                <div>
+                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Manage GOD Pantheon</h2>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await upsertStaffMember(godForm);
+                      setGodForm({
+                        name: '',
+                        handle: '',
+                        tier: 'Demigod',
+                        title: '',
+                        domain: '',
+                        loreQuote: '',
+                        responsibilities: '',
+                      });
+                    }}
+                  >
+                    <div className="inline-form-grid">
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-god-name">GOD Name</label>
+                        <input
+                          id="adm-god-name"
+                          required
+                          className="field-line"
+                          value={godForm.name}
+                          onChange={(e) => setGodForm({ ...godForm, name: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-god-handle">Discord Handle</label>
+                        <input
+                          id="adm-god-handle"
+                          required
+                          className="field-line"
+                          value={godForm.handle}
+                          onChange={(e) => setGodForm({ ...godForm, handle: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-god-tier">Hierarchy Tier</label>
+                        <CustomSelect
+                          id="adm-god-tier"
+                          value={godForm.tier}
+                          onChange={(val) => setGodForm({ ...godForm, tier: val })}
+                          options={GOD_HIERARCHY.map((t) => ({
+                            value: t.name,
+                            label: `${t.numeral}. ${t.name}`,
+                            hint: t.designation,
+                          }))}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-god-title">Epithet / Title</label>
+                        <input
+                          id="adm-god-title"
+                          className="field-line"
+                          value={godForm.title}
+                          onChange={(e) => setGodForm({ ...godForm, title: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-god-domain">Domain</label>
+                        <input
+                          id="adm-god-domain"
+                          className="field-line"
+                          value={godForm.domain}
+                          onChange={(e) => setGodForm({ ...godForm, domain: e.target.value })}
+                        />
+                      </div>
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-god-resp">Responsibilities</label>
+                        <input
+                          id="adm-god-resp"
+                          className="field-line"
+                          value={godForm.responsibilities}
+                          onChange={(e) => setGodForm({ ...godForm, responsibilities: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="adm-god-quote">Lore Quote</label>
+                      <input
+                        id="adm-god-quote"
+                        className="field-line"
+                        value={godForm.loreQuote}
+                        onChange={(e) => setGodForm({ ...godForm, loreQuote: e.target.value })}
+                      />
+                    </div>
+                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }}>
+                      <Plus size={15} />
+                      <span>Appoint GOD</span>
+                    </button>
+                  </form>
+
+                  <div className="stream-list" style={{ marginTop: '32px' }}>
+                    {staff.map((s) => (
+                      <div key={s.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <img src={s.avatar} alt={s.name} className="avatar-circle" />
+                          <div>
+                            <div style={{ fontWeight: 600 }}>{s.name}</div>
+                            <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                              {s.handle} | {s.title}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                          <TierBadge tier={s.tier} showRank />
+                          <button
+                            type="button"
+                            className="icon-action"
+                            style={{ color: 'var(--accent-terracotta)' }}
+                            onClick={() => deleteStaffMember(s.id)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {tab === 'leaderboard' && (
+                <div>
+                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Leaderboard XP Adjustments</h2>
+                  <p style={{ color: 'var(--ink-secondary)', marginBottom: '20px' }}>
+                    Grant bonus event XP or apply adjustments directly to Firebase <code>leaderboard</code> records.
+                  </p>
+
+                  <div className="ledger-table-wrap">
+                    <table className="ledger-table">
+                      <thead>
+                        <tr>
+                          <th>Rank</th>
+                          <th>Citizen</th>
+                          <th>Level</th>
+                          <th>Current XP</th>
+                          <th>Adjustments</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {leaderboard.map((m, idx) => (
+                          <tr key={m.id}>
+                            <td className="mono">{String(idx + 1).padStart(2, '0')}</td>
+                            <td>
+                              <div style={{ fontWeight: 600 }}>{m.displayName}</div>
+                              <TierBadge tier={m.tier} />
+                            </td>
+                            <td className="mono">LV {m.level}</td>
+                            <td className="mono" style={{ fontWeight: 600 }}>
+                              {m.xp.toLocaleString()} XP
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className="action-outline"
+                                  style={{ padding: '4px 8px', fontSize: '0.76rem' }}
+                                  onClick={() => grantLeaderboardXp(m.discordId, 100)}
+                                >
+                                  +100 XP
+                                </button>
+                                <button
+                                  type="button"
+                                  className="action-outline"
+                                  style={{ padding: '4px 8px', fontSize: '0.76rem' }}
+                                  onClick={() => grantLeaderboardXp(m.discordId, 500)}
+                                >
+                                  +500 XP
+                                </button>
+                                <button
+                                  type="button"
+                                  className="action-subtle"
+                                  style={{ padding: '4px 8px', fontSize: '0.76rem', color: 'var(--accent-terracotta)' }}
+                                  onClick={() => grantLeaderboardXp(m.discordId, -100)}
+                                >
+                                  -100
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

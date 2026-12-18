@@ -1,0 +1,339 @@
+import { db, FieldValue } from './firebase.js';
+
+const MAX_FEED_ITEMS = 16;
+const FLUSH_DELAY_MS = 1200;
+
+export function getDayKey(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getHourKey(date = new Date()) {
+  return String(date.getHours()).padStart(2, '0');
+}
+
+export function getIsoWeekKey(date = new Date()) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+const pending = {
+  daily: new Map(),
+  hourly: new Map(),
+  weekly: new Map(),
+  channels: new Map(),
+};
+
+const pulseBuffer = [];
+let flushTimer = null;
+let lastPruneAt = 0;
+
+function addCounter(bucketMap, key, field, amount) {
+  if (!amount) return;
+  let rec = bucketMap.get(key);
+  if (!rec) {
+    rec = {};
+    bucketMap.set(key, rec);
+  }
+  rec[field] = (rec[field] || 0) + amount;
+}
+
+/**
+ * Queues a realtime pulse entry kept in the bounded `liveFeed` array.
+ */
+export function pushActivityPulse(entry) {
+  if (!entry?.actor) return;
+  pulseBuffer.unshift({
+    id: `pulse-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    type: entry.type || 'chat',
+    actor: entry.actor,
+    tier: entry.tier || 'Mortal',
+    detail: entry.detail || '',
+    metric: entry.metric || '',
+    timestamp: new Date().toISOString(),
+  });
+  if (pulseBuffer.length > MAX_FEED_ITEMS) {
+    pulseBuffer.length = MAX_FEED_ITEMS;
+  }
+}
+
+/**
+ * Flushes batched realtime chat, voice, join/leave, boost, and command increments
+ * into Firestore `system/activityStats` using atomic FieldValue increments.
+ */
+export async function flushActivityStats() {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+
+  if (
+    pending.daily.size === 0 &&
+    pending.hourly.size === 0 &&
+    pending.weekly.size === 0 &&
+    pending.channels.size === 0
+  ) {
+    return;
+  }
+
+  const dailySnap = new Map(pending.daily);
+  const hourlySnap = new Map(pending.hourly);
+  const weeklySnap = new Map(pending.weekly);
+  const channelsSnap = new Map(pending.channels);
+
+  pending.daily.clear();
+  pending.hourly.clear();
+  pending.weekly.clear();
+  pending.channels.clear();
+
+  const dailyPayload = {};
+  for (const [dayKey, counters] of dailySnap.entries()) {
+    dailyPayload[dayKey] = { date: dayKey };
+    for (const [field, val] of Object.entries(counters)) {
+      dailyPayload[dayKey][field] = FieldValue.increment(val);
+    }
+  }
+
+  const hourlyByDatePayload = {};
+  for (const [composite, counters] of hourlySnap.entries()) {
+    const [dayKey, hourKey] = composite.split('|');
+    if (!hourlyByDatePayload[dayKey]) hourlyByDatePayload[dayKey] = {};
+    hourlyByDatePayload[dayKey][hourKey] = {};
+    for (const [field, val] of Object.entries(counters)) {
+      hourlyByDatePayload[dayKey][hourKey][field] = FieldValue.increment(val);
+    }
+  }
+
+  const weeklyPayload = {};
+  for (const [weekKey, counters] of weeklySnap.entries()) {
+    weeklyPayload[weekKey] = { weekKey, label: weekKey.split('-')[1] || weekKey };
+    for (const [field, val] of Object.entries(counters)) {
+      weeklyPayload[weekKey][field] = FieldValue.increment(val);
+    }
+  }
+
+  const channelsPayload = {};
+  for (const [channelId, info] of channelsSnap.entries()) {
+    channelsPayload[channelId] = {
+      id: channelId,
+      name: info.name,
+      type: info.type,
+      byDay: { [info.dayKey]: FieldValue.increment(info.delta) },
+      byWeek: { [info.weekKey]: FieldValue.increment(info.delta) },
+    };
+  }
+
+  const payload = {
+    daily: dailyPayload,
+    hourlyByDate: hourlyByDatePayload,
+    weekly: weeklyPayload,
+    channels: channelsPayload,
+    updatedAt: new Date().toISOString(),
+    _serverSyncedAt: FieldValue.serverTimestamp(),
+  };
+
+  if (pulseBuffer.length > 0) {
+    payload.liveFeed = pulseBuffer.slice(0, MAX_FEED_ITEMS);
+  }
+
+  try {
+    await db.collection('system').doc('activityStats').set(payload, { merge: true });
+  } catch (err) {
+    console.error('[ActivityTracker] Flush error:', err.message);
+  }
+}
+
+function scheduleFlush() {
+  if (!flushTimer) {
+    flushTimer = setTimeout(() => {
+      flushActivityStats().catch(() => {});
+    }, FLUSH_DELAY_MS);
+  }
+}
+
+/**
+ * Records realtime chat message activity into hourly, daily, weekly, and channel buckets.
+ */
+export function trackChatActivity({ channelId, channelName, actor, tier, xpGain = 0 }) {
+  const now = new Date();
+  const dayKey = getDayKey(now);
+  const hourKey = getHourKey(now);
+  const weekKey = getIsoWeekKey(now);
+
+  addCounter(pending.daily, dayKey, 'chatMessages', 1);
+  addCounter(pending.daily, dayKey, 'xpEarned', xpGain);
+  addCounter(pending.hourly, `${dayKey}|${hourKey}`, 'chatMessages', 1);
+  addCounter(pending.hourly, `${dayKey}|${hourKey}`, 'xpEarned', xpGain);
+  addCounter(pending.weekly, weekKey, 'chatMessages', 1);
+  addCounter(pending.weekly, weekKey, 'xpEarned', xpGain);
+
+  if (channelId) {
+    const prev = pending.channels.get(channelId);
+    pending.channels.set(channelId, {
+      name: channelName ? `#${channelName.replace(/^#/, '')}` : '#general',
+      type: 'text',
+      dayKey,
+      weekKey,
+      delta: (prev?.delta || 0) + 1,
+    });
+  }
+
+  if (xpGain > 0 || Math.random() < 0.25) {
+    pushActivityPulse({
+      type: 'chat',
+      actor: actor || 'Citizen',
+      tier: tier || 'Mortal',
+      detail: `${channelName ? `#${channelName.replace(/^#/, '')}` : '#chat'} mengirim pesan`,
+      metric: xpGain > 0 ? `+${xpGain} XP` : 'Chat',
+    });
+  }
+
+  scheduleFlush();
+}
+
+/**
+ * Records completed or checkpointed voice minutes into hourly, daily, weekly, and voice room buckets.
+ */
+export function trackVoiceActivity({ channelId, channelName, actor, tier, minutes = 1, xpGain = 0 }) {
+  const mins = Math.max(1, Number(minutes) || 1);
+  const now = new Date();
+  const dayKey = getDayKey(now);
+  const hourKey = getHourKey(now);
+  const weekKey = getIsoWeekKey(now);
+
+  addCounter(pending.daily, dayKey, 'voiceMinutes', mins);
+  addCounter(pending.daily, dayKey, 'xpEarned', xpGain);
+  addCounter(pending.hourly, `${dayKey}|${hourKey}`, 'voiceMinutes', mins);
+  addCounter(pending.hourly, `${dayKey}|${hourKey}`, 'xpEarned', xpGain);
+  addCounter(pending.weekly, weekKey, 'voiceMinutes', mins);
+  addCounter(pending.weekly, weekKey, 'xpEarned', xpGain);
+
+  if (channelId) {
+    const prev = pending.channels.get(channelId);
+    pending.channels.set(channelId, {
+      name: channelName || 'Voice Sanctuary',
+      type: 'voice',
+      dayKey,
+      weekKey,
+      delta: (prev?.delta || 0) + mins,
+    });
+  }
+
+  pushActivityPulse({
+    type: 'voice',
+    actor: actor || 'Citizen',
+    tier: tier || 'Mortal',
+    detail: `${channelName || 'Voice Room'} aktif ${mins} menit`,
+    metric: xpGain > 0 ? `+${xpGain} XP` : `${mins}m`,
+  });
+
+  scheduleFlush();
+}
+
+/**
+ * Records community lifecycle events (`joins`, `leaves`, `boosts`, `commandsRun`) cleanly.
+ */
+export function trackLifecycleMetric({ field, actor, tier, detail, metric, type = 'command', xpGain = 0 }) {
+  const now = new Date();
+  const dayKey = getDayKey(now);
+  const hourKey = getHourKey(now);
+  const weekKey = getIsoWeekKey(now);
+
+  if (field) {
+    addCounter(pending.daily, dayKey, field, 1);
+    addCounter(pending.weekly, weekKey, field, 1);
+  }
+  if (xpGain > 0) {
+    addCounter(pending.daily, dayKey, 'xpEarned', xpGain);
+    addCounter(pending.hourly, `${dayKey}|${hourKey}`, 'xpEarned', xpGain);
+    addCounter(pending.weekly, weekKey, 'xpEarned', xpGain);
+  }
+
+  if (actor) {
+    pushActivityPulse({ type, actor, tier, detail, metric });
+  }
+
+  scheduleFlush();
+}
+
+/**
+ * Updates live concurrent voice occupancy per channel & prunes stale daily/hourly keys occasionally.
+ */
+export async function syncLiveVoiceSnapshot(guild) {
+  if (!guild) return;
+  try {
+    const now = new Date();
+    const dayKey = getDayKey(now);
+    const roomCounts = new Map();
+    let totalVoice = 0;
+
+    for (const vs of guild.voiceStates.cache.values()) {
+      if (!vs.channelId || vs.member?.user?.bot) continue;
+      totalVoice += 1;
+      const cur = roomCounts.get(vs.channelId) || {
+        id: vs.channelId,
+        name: vs.channel?.name || 'Voice Room',
+        type: 'voice',
+        count: 0,
+      };
+      cur.count += 1;
+      roomCounts.set(vs.channelId, cur);
+    }
+
+    const docRef = db.collection('system').doc('activityStats');
+    const snap = await docRef.get();
+    const existing = snap.exists ? snap.data() : {};
+
+    const nextChannels = {};
+    const existingChannels = existing.channels || {};
+    for (const [chId, chData] of Object.entries(existingChannels)) {
+      if (chData?.type === 'voice') {
+        nextChannels[chId] = { liveActive: roomCounts.get(chId)?.count || 0 };
+      }
+    }
+    for (const [chId, room] of roomCounts.entries()) {
+      nextChannels[chId] = {
+        id: chId,
+        name: room.name,
+        type: 'voice',
+        liveActive: room.count,
+      };
+    }
+
+    const prevPeak = existing.liveVoiceRooms?.peakDayKey === dayKey ? existing.liveVoiceRooms?.peakToday || 0 : 0;
+    const peakToday = Math.max(prevPeak, totalVoice);
+
+    const updateDoc = {
+      liveVoiceRooms: {
+        totalActive: totalVoice,
+        peakToday,
+        peakDayKey: dayKey,
+      },
+      channels: nextChannels,
+      updatedAt: new Date().toISOString(),
+      _serverSyncedAt: FieldValue.serverTimestamp(),
+    };
+
+    // Prune older hourlyByDate keys (> 3 days) once every 10 minutes to keep document compact
+    if (Date.now() - lastPruneAt > 600_000 && existing.hourlyByDate) {
+      lastPruneAt = Date.now();
+      const sortedDates = Object.keys(existing.hourlyByDate).sort();
+      if (sortedDates.length > 3) {
+        updateDoc.hourlyByDate = {};
+        for (const oldDate of sortedDates.slice(0, sortedDates.length - 3)) {
+          updateDoc.hourlyByDate[oldDate] = FieldValue.delete();
+        }
+      }
+    }
+
+    await docRef.set(updateDoc, { merge: true });
+  } catch (err) {
+    console.error('[ActivityTracker] Voice snapshot error:', err.message);
+  }
+}

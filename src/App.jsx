@@ -1,0 +1,77 @@
+import './styles/layout.css';
+import { AmphoreusProvider, useAmphoreus } from './context/AmphoreusContext';
+import HeaderShell from './components/HeaderShell';
+import FooterShell from './components/FooterShell';
+import DiscordAuthModal from './components/DiscordAuthModal';
+import GuildRegistrationModal from './components/GuildRegistrationModal';
+import CommandPalette from './components/CommandPalette';
+import TelemetryDrawer from './components/TelemetryDrawer';
+import HomePage from './pages/HomePage';
+import GaleryPage from './pages/GaleryPage';
+import GamesConnectionPage from './pages/GamesConnectionPage';
+import LeaderboardPage from './pages/LeaderboardPage';
+import StaffPage from './pages/StaffPage';
+import EventPage from './pages/EventPage';
+import AgendaPage from './pages/AgendaPage';
+import AnnocementPage from './pages/AnnocementPage';
+import ProfilePage from './pages/ProfilePage';
+import AdminDashboardPage from './pages/AdminDashboardPage';
+import AdventurerGuildPage from './pages/AdventurerGuildPage';
+
+function AmphoreusShell() {
+  const { activePage, isGuildRegistered, toast } = useAmphoreus();
+  const safePage = isGuildRegistered ? activePage : 'home';
+
+  const renderPage = () => {
+    switch (safePage) {
+      case 'galery':
+        return <GaleryPage />;
+      case 'games-connection':
+        return <GamesConnectionPage />;
+      case 'leaderboard':
+        return <LeaderboardPage />;
+      case 'guild':
+        return <AdventurerGuildPage />;
+      case 'staff':
+        return <StaffPage />;
+      case 'event':
+        return <EventPage />;
+      case 'agenda':
+        return <AgendaPage />;
+      case 'annocement':
+        return <AnnocementPage />;
+      case 'profile':
+        return <ProfilePage />;
+      case 'admin':
+        return <AdminDashboardPage />;
+      case 'home':
+      default:
+        return <HomePage />;
+    }
+  };
+
+  return (
+    <>
+      <HeaderShell />
+      <main className="main-content">{renderPage()}</main>
+      <FooterShell />
+      <DiscordAuthModal />
+      <GuildRegistrationModal />
+      <CommandPalette />
+      <TelemetryDrawer />
+      {toast && (
+        <div className={`toast-notice ${toast.tone || 'info'}`} role="status" aria-live="polite">
+          {toast.message}
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <AmphoreusProvider>
+      <AmphoreusShell />
+    </AmphoreusProvider>
+  );
+}

@@ -1,0 +1,747 @@
+import { useMemo, useState } from 'react';
+import {
+  Award,
+  CheckCircle2,
+  Coins,
+  Compass,
+  EyeOff,
+  Lock,
+  Scale,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Swords,
+  Unlock,
+} from 'lucide-react';
+import { useAmphoreus } from '../context/AmphoreusContext';
+import {
+  GUILD_RANK_LADDER,
+  computeGuildRank,
+  evaluateQuestState,
+  evaluateRankPromotion,
+  evaluateReputationAccess,
+  getClassMeta,
+  getRaceMeta,
+} from '../utils/reputationHelpers';
+import { AnimatedNumber } from '../components/MotionPrimitives';
+import GuildRegistrationForm from '../components/GuildRegistrationForm';
+import ReputationBadge from '../components/ReputationBadge';
+import TierBadge from '../components/TierBadge';
+import TitleChip from '../components/TitleChip';
+
+const DARK_QUEST_FILTERS = [
+  { id: 'all', label: 'Semua Quest' },
+  { id: 'daily', label: 'Daily Quest' },
+  { id: 'weekly', label: 'Weekly Quest' },
+  { id: 'dark', label: 'Dark Contracts' },
+];
+
+const LIGHT_QUEST_FILTERS = [
+  { id: 'all', label: 'Semua Quest' },
+  { id: 'daily', label: 'Daily Quest' },
+  { id: 'weekly', label: 'Weekly Quest' },
+  { id: 'sanctum', label: 'Sanctum Special' },
+];
+
+export default function AdventurerGuildPage() {
+  const {
+    currentUser,
+    setAuthModalOpen,
+    leaderboard,
+    adventurers,
+    quests,
+    titles,
+    reputationLogs,
+    getTitleById,
+    getMemberAdventurer,
+    requestRankPromotion,
+    claimQuestReward,
+    activateSanctumBlessing,
+    exchangeDarkRelic,
+    performAtonement,
+    openProfilePage,
+  } = useAmphoreus();
+
+  const [questFilter, setQuestFilter] = useState('all');
+
+  const myLeaderboard = useMemo(
+    () =>
+      currentUser
+        ? leaderboard.find((m) => m.discordId === currentUser.discordId || m.username === currentUser.username)
+        : null,
+    [currentUser, leaderboard]
+  );
+
+  const myAdventurer = useMemo(
+    () => (currentUser ? getMemberAdventurer(currentUser.discordId, currentUser.username) : null),
+    [currentUser, getMemberAdventurer]
+  );
+
+  const myRep = myLeaderboard?.reputation ?? currentUser?.reputation ?? 0;
+  const myCoins = myLeaderboard?.coins ?? currentUser?.coins ?? 0;
+  const myXp = myLeaderboard?.xp ?? 0;
+  const myTitle = getTitleById(myLeaderboard?.equippedTitleId || currentUser?.equippedTitleId);
+  const myRank = computeGuildRank(myAdventurer);
+  const rankPromotion = evaluateRankPromotion(myAdventurer, myLeaderboard);
+  const repAccess = evaluateReputationAccess(myRep);
+  const isBadRep = Number(myRep) <= -50;
+  const visibleQuestFilters = isBadRep ? DARK_QUEST_FILTERS : LIGHT_QUEST_FILTERS;
+
+  const activeQuestFilter =
+    (isBadRep && questFilter === 'sanctum') || (!isBadRep && questFilter === 'dark')
+      ? 'all'
+      : questFilter;
+
+  const allowedQuests = quests.filter((q) => (isBadRep ? q.cycle !== 'sanctum' : q.cycle !== 'dark'));
+  const filteredQuests =
+    activeQuestFilter === 'all'
+      ? allowedQuests
+      : allowedQuests.filter((q) => q.cycle === activeQuestFilter);
+
+  const enrichedAdventurers = useMemo(
+    () =>
+      adventurers.map((adv) => {
+        const lb = leaderboard.find((m) => m.discordId === adv.discordId) || {};
+        const xp = lb.xp || 0;
+        const coins = lb.coins ?? 250;
+        const rep = lb.reputation ?? 0;
+        return {
+          ...adv,
+          tier: lb.tier || 'Mortal',
+          xp,
+          coins,
+          reputation: rep,
+          guildRank: computeGuildRank(adv),
+          titleObj: getTitleById(lb.equippedTitleId),
+        };
+      }),
+    [adventurers, leaderboard, getTitleById]
+  );
+
+  const darkTitleTarget = useMemo(
+    () => titles.find((t) => t.id === 'ttl-exiled-cipher') || titles.find((t) => t.rarity === 'Abyssal'),
+    [titles]
+  );
+
+  return (
+    <div className="page-transition">
+      {/* Masthead */}
+      <section className="masthead-band">
+        <div className="wrap masthead-split">
+          <div>
+            <span className="kicker">Human Citizen Registry &amp; Reputation Ledger</span>
+            <h1 className="page-title">Adventurer Guild</h1>
+          </div>
+          <div>
+            <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
+              Gerbang registrasi resmi member baru manusia untuk menyimpan progres ke Firebase, mengambil
+              <strong> Daily &amp; Weekly Quest</strong>, mengumpulkan <strong>EXP &amp; Coins</strong>, serta
+              membuka keistimewaan reputasi.
+            </p>
+            {currentUser && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '14px' }}>
+                {myTitle && <TitleChip title={myTitle} />}
+                <ReputationBadge reputation={myRep} />
+                <span className="guild-coin-pill mono">
+                  <Coins size={13} />
+                  <span><AnimatedNumber value={myCoins} /> Coins</span>
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Band 1: Guild Registration (New Member / Human) OR Live Guild Card */}
+      <section className="band-warm">
+        <div className="wrap">
+          {!currentUser ? (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '20px' }}>
+              <div>
+                <span className="kicker">New Citizen Onboarding</span>
+                <h2 className="section-title" style={{ marginTop: '6px' }}>Daftar ke Adventurer Guild</h2>
+                <p style={{ color: 'var(--ink-secondary)', marginTop: '8px', maxWidth: '58ch' }}>
+                  Hubungkan akun Discord Anda untuk memverifikasi status manusia, mendaftarkan data Adventurer ke
+                  Firebase, dan mengklaim bonus awal <strong>+250 Coins &amp; +25 Reputasi</strong>.
+                </p>
+              </div>
+              <button type="button" className="action-primary" onClick={() => setAuthModalOpen(true)}>
+                <Compass size={16} />
+                <span>Login Discord &amp; Daftar</span>
+              </button>
+            </div>
+          ) : currentUser.isBot ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '16px 0' }}>
+              <ShieldAlert size={22} color="var(--accent-terracotta)" />
+              <div>
+                <strong>Akses Ditolak — Akun Bot Terdeteksi</strong>
+                <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
+                  Sistem Adventurer Guild hanya diperuntukkan bagi member manusia (Human Citizens).
+                </p>
+              </div>
+            </div>
+          ) : !myAdventurer || !myAdventurer.guildRace || !myAdventurer.guildClass ? (
+            <div>
+              <div style={{ marginBottom: '18px' }}>
+                <span className="kicker">New Human Onboarding — Citizen Awakening</span>
+                <h2 className="section-title" style={{ marginTop: '6px' }}>Pilih Ras &amp; Class Anda</h2>
+                <p style={{ color: 'var(--ink-secondary)', marginTop: '6px', maxWidth: '62ch' }}>
+                  Akun <strong>{currentUser.displayName}</strong> terverifikasi sebagai Human Citizen. Pilih{' '}
+                  <strong>Ras</strong> asal Anda serta <strong>Specialization Class</strong> untuk masuk ke Adventurer Guild.
+                </p>
+              </div>
+              <GuildRegistrationForm />
+            </div>
+          ) : (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '18px', marginBottom: '22px' }}>
+                <div>
+                  <span className="kicker">Registered Human Adventurer</span>
+                  <h2 className="section-title" style={{ marginTop: '6px' }}>
+                    {currentUser.displayName} — Rank {myRank}
+                  </h2>
+                  <p style={{ color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                    Ras <strong>{myAdventurer.guildRace}</strong> · Class <strong>{myAdventurer.guildClass}</strong> |{' '}
+                    {getRaceMeta(myAdventurer.guildRace).trait} · {getClassMeta(myAdventurer.guildClass).perk}
+                  </p>
+                </div>
+                <button type="button" className="action-outline" onClick={() => openProfilePage(currentUser.discordId)}>
+                  <span>Kelola Title &amp; Profile</span>
+                </button>
+              </div>
+
+              <div className="stats-kpi-grid">
+                <div className="stats-kpi-cell">
+                  <span className="field-label">Guild Rank</span>
+                  <div className="stats-kpi-value" style={{ color: 'var(--accent-terracotta)' }}>Rank {myRank}</div>
+                  <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '6px' }}>
+                    {rankPromotion.currentMeta.tierName} ({myAdventurer.questsCompleted || 0} Quests)
+                  </div>
+                </div>
+                <div className="stats-kpi-cell">
+                  <span className="field-label">Amphoreus Coins</span>
+                  <div className="stats-kpi-value" style={{ color: 'var(--accent-bronze)' }}>
+                    <AnimatedNumber value={myCoins} />
+                  </div>
+                  <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '6px' }}>
+                    Saldo Treasury Aktif
+                  </div>
+                </div>
+                <div className="stats-kpi-cell">
+                  <span className="field-label">Reputasi &amp; Jalur</span>
+                  <div className="stats-kpi-value" style={{ color: repAccess.meta.isDark ? 'var(--accent-terracotta)' : 'var(--accent-laurel)' }}>
+                    {repAccess.reputation >= 0 ? `+${repAccess.reputation}` : repAccess.reputation}
+                  </div>
+                  <div style={{ marginTop: '6px' }}>
+                    <ReputationBadge reputation={repAccess.reputation} showScore={false} />
+                  </div>
+                </div>
+                <div className="stats-kpi-cell">
+                  <span className="field-label">Total EXP</span>
+                  <div className="stats-kpi-value" style={{ color: 'var(--accent-cobalt)' }}>
+                    <AnimatedNumber value={myXp} />
+                  </div>
+                  <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '6px' }}>
+                    Level {myLeaderboard?.level || 1} ({currentUser.tier})
+                  </div>
+                </div>
+              </div>
+
+              {/* Rank Promotion F -> SSS & GOD Activity Verification Tracker */}
+              <div style={{ marginTop: '28px', paddingTop: '24px', borderTop: '1px solid var(--rule-hairline)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '14px', marginBottom: '14px' }}>
+                  <div>
+                    <span className="kicker">Activity Verified Progression (F — SSS)</span>
+                    <h3 style={{ fontSize: '1.55rem', marginTop: '4px' }}>
+                      {rankPromotion.isMaxRank
+                        ? 'Rank SSS (Celestial Apex Tercapai)'
+                        : `Evaluasi Promosi: Rank ${rankPromotion.currentRank} -> Rank ${rankPromotion.nextRank} (${rankPromotion.nextMeta.tierName})`}
+                    </h3>
+                    {myAdventurer.rankVerifiedBy && (
+                      <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '3px' }}>
+                        Terakhir diverifikasi oleh: {myAdventurer.rankVerifiedBy}
+                      </div>
+                    )}
+                  </div>
+
+                  {!rankPromotion.isMaxRank && (
+                    rankPromotion.hasPendingRequest ? (
+                      <span className="stats-sync-pill mono" style={{ color: 'var(--accent-bronze)' }}>
+                        Menunggu Verifikasi Dewan GOD (-&gt; Rank {myAdventurer.rankRequest?.targetRank})
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className={rankPromotion.allMet ? 'action-primary' : 'action-outline'}
+                        onClick={requestRankPromotion}
+                      >
+                        <Award size={15} />
+                        <span>
+                          {rankPromotion.allMet
+                            ? `Ajukan Verifikasi Promosi -> Rank ${rankPromotion.nextRank}`
+                            : `Minta Peninjauan GOD (${rankPromotion.overallPct}% Activity)`}
+                        </span>
+                      </button>
+                    )
+                  )}
+                </div>
+
+                {/* F to SSS Rank Ladder Strip */}
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                  {GUILD_RANK_LADDER.map((tier) => {
+                    const isCurrent = tier.id === rankPromotion.currentRank;
+                    const tierIdx = GUILD_RANK_LADDER.findIndex((r) => r.id === tier.id);
+                    const curIdx = GUILD_RANK_LADDER.findIndex((r) => r.id === rankPromotion.currentRank);
+                    const cleared = tierIdx < curIdx;
+                    return (
+                      <span
+                        key={tier.id}
+                        className="tier-mark mono"
+                        title={`${tier.label} (${tier.tierName})`}
+                        style={{
+                          '--tier-color': isCurrent ? 'var(--accent-terracotta)' : cleared ? 'var(--accent-laurel)' : 'var(--ink-muted)',
+                          opacity: isCurrent || cleared ? 1 : 0.45,
+                          fontWeight: isCurrent ? 700 : 500,
+                        }}
+                      >
+                        {tier.label}
+                      </span>
+                    );
+                  })}
+                </div>
+
+                {myAdventurer.rankRequest?.status === 'rejected' && myAdventurer.rankRequest?.reviewNote && (
+                  <p className="mono" style={{ fontSize: '0.78rem', color: 'var(--accent-terracotta)', marginBottom: '14px' }}>
+                    Catatan Dewan GOD ({myAdventurer.rankRequest.reviewedBy}): {myAdventurer.rankRequest.reviewNote}
+                  </p>
+                )}
+
+                {!rankPromotion.isMaxRank && (
+                  <div className="guild-class-list">
+                    {rankPromotion.checks.map((chk) => (
+                      <div key={chk.key} className="guild-class-option" style={{ cursor: 'default' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
+                          <span className="field-label">{chk.label}</span>
+                          <span className="mono" style={{ fontSize: '0.7rem', fontWeight: 700, color: chk.met ? 'var(--accent-laurel)' : 'var(--accent-bronze)' }}>
+                            {chk.met ? 'TERPENUHI' : `${chk.pct}%`}
+                          </span>
+                        </div>
+                        <div className="mono" style={{ fontSize: '0.94rem', fontWeight: 700, marginTop: '6px' }}>
+                          {chk.current.toLocaleString()} / {chk.required.toLocaleString()}
+                        </div>
+                        <div className="stats-bar-track" style={{ marginTop: '8px' }}>
+                          <div
+                            className="stats-bar-fill"
+                            style={{
+                              width: `${chk.pct}%`,
+                              background: chk.met ? 'var(--accent-laurel)' : 'var(--accent-cobalt)',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Band 2: Reputation Alignment & Exclusive Path Features (Strictly Mutual Exclusive) */}
+      <section className="band-base">
+        <div className="wrap">
+          <div className="section-bar">
+            <div>
+              <span className="kicker">
+                {isBadRep ? 'Judgement & Obsidian Authority' : 'Honor & Sanctum Standing'}
+              </span>
+              <h2 className="section-title" style={{ marginTop: '6px' }}>
+                {isBadRep ? 'Obsidian Dark Veil' : 'Sanctum Privileges'}
+              </h2>
+            </div>
+            <div className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+              {isBadRep
+                ? 'Akses khusus bagi warga bereputasi negatif / status Judgement'
+                : 'Didapat dari Daily Chat, Daily Voice, Quests, serta penghargaan Dewan GOD'}
+            </div>
+          </div>
+
+          {/* Exclusive Track Spectrum Gauge */}
+          <div className="rep-spectrum-panel">
+            {isBadRep ? (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '10px' }}>
+                  <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}>
+                    SUSPECT (-50) / JUDGED (-200)
+                  </span>
+                  <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
+                    Posisi Anda: {repAccess.meta.label} ({repAccess.reputation})
+                  </span>
+                  <span className="mono" style={{ fontSize: '0.74rem', color: '#a78bfa', fontWeight: 600 }}>
+                    ABYSSAL (-500 .. -1000)
+                  </span>
+                </div>
+                <div className="rep-spectrum-bar is-dark">
+                  <div
+                    className="rep-spectrum-marker"
+                    style={{ left: `calc(${Math.min(100, Math.max(0, Math.round((Math.abs(repAccess.reputation) / 1000) * 100)))}% - 7px)` }}
+                    title={`Reputation: ${repAccess.reputation}`}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '10px' }}>
+                  <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
+                    UNALIGNED (0) / TRUSTED (+50)
+                  </span>
+                  <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
+                    Posisi Anda: {repAccess.meta.label} ({repAccess.reputation >= 0 ? `+${repAccess.reputation}` : repAccess.reputation})
+                  </span>
+                  <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--accent-bronze)', fontWeight: 600 }}>
+                    HONORED (+200) / SANCTIFIED (+500 .. +1000)
+                  </span>
+                </div>
+                <div className="rep-spectrum-bar is-light">
+                  <div
+                    className="rep-spectrum-marker"
+                    style={{ left: `calc(${Math.min(100, Math.max(0, Math.round((Math.max(0, repAccess.reputation) / 1000) * 100)))}% - 7px)` }}
+                    title={`Reputation: ${repAccess.reputation}`}
+                  />
+                </div>
+              </>
+            )}
+            <p style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', marginTop: '12px' }}>
+              {repAccess.meta.summary}
+            </p>
+          </div>
+
+          {/* Strictly Exclusive Feature Panel: Only Bad Rep sees Dark Features; Only Good/Neutral Rep sees Sanctum */}
+          <div style={{ marginTop: '28px' }}>
+            {isBadRep ? (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+                  <EyeOff size={18} color="#a78bfa" />
+                  <h3 style={{ fontSize: '1.65rem' }}>Hak Akses Gelap &amp; Penebusan</h3>
+                </div>
+
+                <div className="stream-list">
+                  <div className="stream-row" style={{ padding: '16px 0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Unlock size={14} color="#a78bfa" />
+                          <strong>Obsidian Black Market</strong>
+                        </div>
+                        <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                          Pasar rahasia khusus akun bereputasi negatif. Tukar 900 Coins untuk Dark Title{' '}
+                          <strong>{darkTitleTarget?.name || 'Shadow Pact-Bearer'}</strong>.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="action-primary"
+                        disabled={!darkTitleTarget}
+                        onClick={() => darkTitleTarget && exchangeDarkRelic(darkTitleTarget.id, 900)}
+                      >
+                        Buka Relic Gelap (900 Coins)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="stream-row" style={{ padding: '16px 0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          {repAccess.canAccessDarkContracts ? <Unlock size={14} color="#a78bfa" /> : <Lock size={14} color="var(--ink-muted)" />}
+                          <strong>Shadow &amp; Abyssal Contracts (&lt;= -200 Judged)</strong>
+                        </div>
+                        <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                          Kontrak bayangan eksklusif berimbalan Coins tinggi pada Guild Quest Board di bawah.
+                        </p>
+                      </div>
+                      <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 700, color: repAccess.canAccessDarkContracts ? '#a78bfa' : 'var(--ink-muted)' }}>
+                        {repAccess.canAccessDarkContracts ? 'DARK OPEN' : 'BUTUH <= -200 REP'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="stream-row" style={{ padding: '16px 0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Scale size={14} color="var(--accent-cobalt)" />
+                          <strong>Path of Atonement (Penebusan Dosa)</strong>
+                        </div>
+                        <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                          Persembahkan 450 Coins dari Adventurer Guild untuk membersihkan catatan Judgement (+120 Rep).
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="action-outline"
+                        onClick={performAtonement}
+                      >
+                        Jalankan Penebusan (+120 Rep)
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+                  <ShieldCheck size={18} color="var(--accent-laurel)" />
+                  <h3 style={{ fontSize: '1.65rem' }}>Penghargaan &amp; Akses Istimewa Reputasi Baik</h3>
+                </div>
+
+                <div className="stream-list">
+                  <div className="stream-row" style={{ padding: '16px 0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          {repAccess.canAccessDailyStipend ? <Unlock size={14} color="var(--accent-laurel)" /> : <Lock size={14} color="var(--ink-muted)" />}
+                          <strong>Sanctum Coin Stipend (+50 Rep)</strong>
+                        </div>
+                        <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                          Klaim bantuan harian +150 hingga +360 Coins &amp; bonus XP dari Perbendaharaan Sanctum.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className={repAccess.canAccessDailyStipend ? 'action-primary' : 'action-outline'}
+                        style={{ opacity: repAccess.canAccessDailyStipend ? 1 : 0.45 }}
+                        disabled={!repAccess.canAccessDailyStipend}
+                        onClick={activateSanctumBlessing}
+                      >
+                        {repAccess.canAccessDailyStipend ? 'Klaim Stipend Harian' : 'Butuh +50 Rep'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="stream-row" style={{ padding: '16px 0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          {repAccess.canAccessSanctumQuests ? <Unlock size={14} color="var(--accent-laurel)" /> : <Lock size={14} color="var(--ink-muted)" />}
+                          <strong>Celestial Exclusive Quests (+200 Rep)</strong>
+                        </div>
+                        <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                          Membuka quest dekrit suci dengan reward +1,600 XP &amp; +1,200 Coins di Guild Quest Board.
+                        </p>
+                      </div>
+                      <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 700, color: repAccess.canAccessSanctumQuests ? 'var(--accent-laurel)' : 'var(--ink-muted)' }}>
+                        {repAccess.canAccessSanctumQuests ? 'TERBUKA' : 'BUTUH +200 REP'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="stream-row" style={{ padding: '16px 0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          {repAccess.canAccessCelestialHalo ? <Sparkles size={14} color="var(--accent-bronze)" /> : <Lock size={14} color="var(--ink-muted)" />}
+                          <strong>Sanctified Halo Frame (+500 Rep)</strong>
+                        </div>
+                        <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                          Bingkai cahaya emas pada avatar di Profile &amp; Leaderboard serta prioritas penuh di Event Council.
+                        </p>
+                      </div>
+                      <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 700, color: repAccess.canAccessCelestialHalo ? 'var(--accent-bronze)' : 'var(--ink-muted)' }}>
+                        {repAccess.canAccessCelestialHalo ? 'AKTIF' : 'BUTUH +500 REP'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Band 3: Interactive Quest Board */}
+      <section className="band-deep">
+        <div className="wrap">
+          <div className="section-bar">
+            <div>
+              <span className="kicker">
+                {isBadRep ? 'Guild Missions & Shadow Contracts' : 'Guild Missions & Sanctum Orders'}
+              </span>
+              <h2 className="section-title" style={{ marginTop: '6px' }}>Guild Quest Board</h2>
+            </div>
+            <div className="stats-pill-group">
+              {visibleQuestFilters.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`stats-pill-btn ${activeQuestFilter === f.id ? 'active' : ''}`}
+                  onClick={() => setQuestFilter(f.id)}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="stream-list">
+            {filteredQuests.map((q) => {
+              const qState = evaluateQuestState(q, myLeaderboard, myAdventurer, myRep);
+              const isDark = q.cycle === 'dark';
+              const isSanctum = q.cycle === 'sanctum';
+              return (
+                <div key={q.id} className="stream-row" style={{ padding: '20px 0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '20px', flexWrap: 'wrap' }}>
+                    <div style={{ flex: 1, minWidth: '240px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        <span
+                          className="tier-mark mono"
+                          style={{
+                            '--tier-color': isDark
+                              ? '#a78bfa'
+                              : isSanctum
+                                ? 'var(--accent-bronze)'
+                                : q.cycle === 'weekly'
+                                  ? 'var(--accent-cobalt)'
+                                  : 'var(--accent-laurel)',
+                          }}
+                        >
+                          {q.category || q.cycle.toUpperCase()}
+                        </span>
+                        <strong style={{ fontSize: '1.15rem' }}>{q.title}</strong>
+                      </div>
+                      <p style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', marginTop: '6px', maxWidth: '62ch' }}>
+                        {q.description}
+                      </p>
+
+                      {/* Progress Bar */}
+                      <div style={{ marginTop: '12px', maxWidth: '420px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', marginBottom: '5px' }} className="mono">
+                          <span>Progress: {qState.currentValue} / {qState.target}</span>
+                          <span>{qState.pct}%</span>
+                        </div>
+                        <div className="stats-bar-track">
+                          <div
+                            className="stats-bar-fill"
+                            style={{
+                              width: `${qState.pct}%`,
+                              background: isDark ? '#a78bfa' : isSanctum ? 'var(--accent-bronze)' : 'var(--accent-laurel)',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px' }}>
+                      <div className="mono" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', fontSize: '0.78rem', fontWeight: 600 }}>
+                        <span style={{ color: 'var(--accent-cobalt)' }}>+{q.rewardXp} XP</span>
+                        <span style={{ color: 'var(--accent-bronze)' }}>+{q.rewardCoins} Coins</span>
+                        <span style={{ color: q.rewardRep >= 0 ? 'var(--accent-laurel)' : '#a78bfa' }}>
+                          {q.rewardRep >= 0 ? `+${q.rewardRep}` : q.rewardRep} Rep
+                        </span>
+                      </div>
+
+                      {qState.alreadyClaimed ? (
+                        <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--accent-laurel)', fontWeight: 700 }}>
+                          <CheckCircle2 size={14} /> DIKLAIM
+                        </span>
+                      ) : qState.lockedReason ? (
+                        <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', color: 'var(--accent-terracotta)' }}>
+                          <Lock size={13} /> {qState.lockedReason}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="action-primary"
+                          disabled={!qState.canClaim}
+                          style={{ opacity: qState.canClaim ? 1 : 0.45, padding: '9px 16px' }}
+                          onClick={() => claimQuestReward(q.id)}
+                        >
+                          <Swords size={14} />
+                          <span>{qState.requirementMet ? 'Klaim Reward' : 'Dalam Progres'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Band 4: Adventurer Directory & GOD Judgement Audit Log */}
+      <section className="band-base">
+        <div className="wrap stats-split-grid">
+          <div>
+            <span className="kicker">Verified Human Roster</span>
+            <h2 className="section-title" style={{ marginTop: '6px', marginBottom: '18px' }}>
+              Guild Directory ({enrichedAdventurers.length})
+            </h2>
+            <div className="stream-list">
+              {enrichedAdventurers.map((adv) => (
+                <div
+                  key={adv.id}
+                  className="stream-row interactive"
+                  onClick={() => openProfilePage(adv.discordId)}
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '14px 4px' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                    <img src={adv.avatar} alt={adv.displayName} className="avatar-circle" />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <strong>{adv.displayName}</strong>
+                        <TierBadge tier={adv.tier} />
+                        {adv.titleObj && <TitleChip title={adv.titleObj} compact />}
+                      </div>
+                      <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '3px' }}>
+                        Rank {adv.guildRank} | {adv.guildRace || 'Okheman'} · {adv.guildClass} | {adv.questsCompleted || 0} Quests
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <ReputationBadge reputation={adv.reputation} />
+                    <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--accent-bronze)', marginTop: '4px', fontWeight: 600 }}>
+                      {adv.coins.toLocaleString()} Coins
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <span className="kicker">Council Decrees &amp; Sanctions</span>
+            <h2 className="section-title" style={{ marginTop: '6px', marginBottom: '18px' }}>
+              Reputation &amp; Judgement Log
+            </h2>
+            <div className="stream-list">
+              {reputationLogs.slice(0, 8).map((log) => {
+                const isJudge = log.mode === 'judge' || log.delta < 0;
+                return (
+                  <div key={log.id} className="stream-row" style={{ padding: '14px 0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        {isJudge ? <ShieldAlert size={14} color="var(--accent-terracotta)" /> : <Award size={14} color="var(--accent-laurel)" />}
+                        <strong>{log.targetName}</strong>
+                        <span className="mono" style={{ fontSize: '0.72rem', color: isJudge ? 'var(--accent-terracotta)' : 'var(--accent-laurel)', fontWeight: 700 }}>
+                          {log.delta >= 0 ? `+${log.delta}` : log.delta} Rep
+                        </span>
+                      </div>
+                      <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                        oleh {log.actorName} ({log.actorTier})
+                      </span>
+                    </div>
+                    <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '5px' }}>
+                      {log.reason}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
