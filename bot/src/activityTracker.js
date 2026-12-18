@@ -1,4 +1,5 @@
 import { db, FieldValue } from './firebase.js';
+import { isChannelAllowedForActivity } from './botConfigStore.js';
 
 const MAX_FEED_ITEMS = 16;
 const FLUSH_DELAY_MS = 1200;
@@ -31,8 +32,29 @@ const pending = {
 };
 
 const pulseBuffer = [];
+const recentActiveMembers = new Map();
+const ACTIVE_WINDOW_MS = 15 * 60 * 1000;
 let flushTimer = null;
 let lastPruneAt = 0;
+
+export function markDiscordMemberActive(userId) {
+  const uid = String(userId || '').trim();
+  if (!uid) return;
+  recentActiveMembers.set(uid, Date.now());
+}
+
+export function getRecentlyActiveMemberIds(windowMs = ACTIVE_WINDOW_MS) {
+  const cutoff = Date.now() - windowMs;
+  const active = new Set();
+  for (const [uid, ts] of recentActiveMembers.entries()) {
+    if (ts >= cutoff) {
+      active.add(uid);
+    } else {
+      recentActiveMembers.delete(uid);
+    }
+  }
+  return active;
+}
 
 function addCounter(bucketMap, key, field, amount) {
   if (!amount) return;
@@ -275,10 +297,12 @@ export async function syncLiveVoiceSnapshot(guild) {
 
     for (const vs of guild.voiceStates.cache.values()) {
       if (!vs.channelId || vs.member?.user?.bot) continue;
+      const vc = vs.channel || guild.channels.cache.get(vs.channelId);
+      if (!isChannelAllowedForActivity(vc, 'voice')) continue;
       totalVoice += 1;
       const cur = roomCounts.get(vs.channelId) || {
         id: vs.channelId,
-        name: vs.channel?.name || 'Voice Room',
+        name: vc?.name || 'Voice Room',
         type: 'voice',
         count: 0,
       };

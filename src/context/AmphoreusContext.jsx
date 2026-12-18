@@ -18,7 +18,14 @@ import {
   isGodTier,
 } from '../data/seedData';
 import { applyRealtimeActivityPulse, getDayKey, getIsoWeekKey } from '../utils/activityStatsHelpers';
-import { clampReputation, computeGuildRank, evaluateQuestState, evaluateRankPromotion } from '../utils/reputationHelpers';
+import {
+  calculateGuildQuestReward,
+  clampReputation,
+  computeGuildRank,
+  evaluateQuestState,
+  evaluateRankPromotion,
+  getStarterCoinsForRace,
+} from '../utils/reputationHelpers';
 import {
   fbDeleteDoc,
   fbGetDoc,
@@ -34,7 +41,10 @@ import {
   fetchDiscordUserProfile,
   isDiscordOAuthConfigured,
   loadSavedSession,
+  parseDiscordHashError,
   parseDiscordHashToken,
+  pickHighestTier,
+  resolveGodHierarchyFromRoleIds,
   saveSession,
 } from '../utils/discordAuth';
 
@@ -70,14 +80,16 @@ export function AmphoreusProvider({ children }) {
   const firebaseEnabled = isFirebaseConfigured();
 
   const initialLocal = useMemo(() => loadLocalStore(), []);
-  const [staff, setStaff] = useState(() => initialLocal?.staff || SEED_STAFF);
-  const [leaderboard, setLeaderboard] = useState(() => initialLocal?.leaderboard || SEED_LEADERBOARD);
+  const [staff, setStaff] = useState(() => (firebaseEnabled ? [] : initialLocal?.staff || SEED_STAFF));
+  const [leaderboard, setLeaderboard] = useState(() =>
+    firebaseEnabled ? [] : initialLocal?.leaderboard || SEED_LEADERBOARD
+  );
   const [events, setEvents] = useState(() => initialLocal?.events || SEED_EVENTS);
   const [agenda, setAgenda] = useState(() => initialLocal?.agenda || SEED_AGENDA);
   const [announcements, setAnnouncements] = useState(() => initialLocal?.announcements || SEED_ANNOUNCEMENTS);
   const [gallery, setGallery] = useState(() => initialLocal?.gallery || SEED_GALLERY);
-  const [gamesConnections, setGamesConnections] = useState(
-    () => initialLocal?.gamesConnections || SEED_GAMES_CONNECTIONS
+  const [gamesConnections, setGamesConnections] = useState(() =>
+    firebaseEnabled ? [] : initialLocal?.gamesConnections || SEED_GAMES_CONNECTIONS
   );
   const [botStatus, setBotStatus] = useState(() => initialLocal?.botStatus || INITIAL_BOT_STATUS);
   const [pingHistory, setPingHistory] = useState(() => [
@@ -91,6 +103,8 @@ export function AmphoreusProvider({ children }) {
   const [reputationLogs, setReputationLogs] = useState(() => initialLocal?.reputationLogs || SEED_REPUTATION_LOGS);
 
   const [currentUser, setCurrentUser] = useState(() => loadSavedSession());
+  const [initialOAuth] = useState(() => parseDiscordHashToken());
+  const [initialOAuthError] = useState(() => parseDiscordHashError());
   const [adventurersHydrated, setAdventurersHydrated] = useState(!firebaseEnabled);
   const [activePage, setActivePage] = useState('home');
   const [adminTab, setAdminTab] = useState('overview');
@@ -106,8 +120,10 @@ export function AmphoreusProvider({ children }) {
   });
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [guildModalOpen, setGuildModalOpen] = useState(false);
+  const [guildPromptTick, setGuildPromptTick] = useState(0);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
+  const oauthStartedRef = useRef(false);
+  const autoSyncedMembersRef = useRef(new Set());
   const [toast, setToast] = useState(null);
   const [liveSyncSource, setLiveSyncSource] = useState(firebaseEnabled ? 'firebase' : 'preview');
   const [firebaseError, setFirebaseError] = useState(null);
@@ -210,7 +226,10 @@ export function AmphoreusProvider({ children }) {
         'order',
         'asc',
         (items) => {
-          if (items.length > 0) setStaff(items);
+          const syncedDiscordGods = (items || []).filter((s) =>
+            /^\d{17,22}$/.test(String(s.discordId || s.id || ''))
+          );
+          setStaff(syncedDiscordGods);
           setLiveSyncSource('firebase');
         },
         handleErr
@@ -220,7 +239,10 @@ export function AmphoreusProvider({ children }) {
         'xp',
         'desc',
         (items) => {
-          if (items.length > 0) setLeaderboard(items);
+          const syncedCitizens = (items || []).filter(
+            (m) => /^\d{17,22}$/.test(String(m.discordId || m.id || '')) && !m.isBot
+          );
+          setLeaderboard(syncedCitizens);
         },
         handleErr
       ),
@@ -265,7 +287,7 @@ export function AmphoreusProvider({ children }) {
         'updatedAt',
         'desc',
         (items) => {
-          if (items.length > 0) setGamesConnections(items);
+          setGamesConnections(items || []);
         },
         handleErr
       ),
@@ -439,7 +461,7 @@ export function AmphoreusProvider({ children }) {
     [adventurers]
   );
 
-  // Enrich currentUser with latest synced Discord avatar & GOD tier from Firestore
+  // Enrich currentUser with latest synced Discord avatar & GOD hierarchy role from Firestore + OAuth
   const resolvedUser = useMemo(() => {
     if (!currentUser) return null;
     const lbMatch = leaderboard.find(
@@ -448,16 +470,36 @@ export function AmphoreusProvider({ children }) {
     const staffMatch = staff.find(
       (s) => s.discordId === currentUser.discordId || s.handle.replace('@', '') === currentUser.username
     );
+    const mergedRoleIds =
+      Array.isArray(lbMatch?.discordRoleIds) && lbMatch.discordRoleIds.length > 0
+        ? lbMatch.discordRoleIds
+        : currentUser.discordRoleIds || [];
+    const roleIdentity = resolveGodHierarchyFromRoleIds(mergedRoleIds, botConfig.roles);
+    const bestTier = pickHighestTier(
+      staffMatch?.tier,
+      lbMatch?.tier,
+      roleIdentity.tier,
+      currentUser.tier
+    );
+    const hasGodRole = Boolean(
+      staffMatch?.hasGodRole ||
+        lbMatch?.hasGodRole ||
+        roleIdentity.hasGodRole ||
+        currentUser.hasGodRole ||
+        isGodTier(bestTier)
+    );
     return {
       ...currentUser,
       avatar: lbMatch?.avatar || staffMatch?.avatar || currentUser.avatar,
       displayName: lbMatch?.displayName || staffMatch?.name || currentUser.displayName,
-      tier: staffMatch?.tier || lbMatch?.tier || currentUser.tier || 'Mortal',
+      tier: bestTier,
+      hasGodRole,
+      discordRoleIds: mergedRoleIds,
       equippedTitleId: lbMatch?.equippedTitleId || currentUser.equippedTitleId || '',
       reputation: lbMatch?.reputation ?? currentUser.reputation ?? 0,
       coins: lbMatch?.coins ?? currentUser.coins ?? 250,
     };
-  }, [currentUser, leaderboard, staff]);
+  }, [currentUser, leaderboard, staff, botConfig.roles]);
 
   const myAdventurer = useMemo(
     () => (resolvedUser ? getMemberAdventurer(resolvedUser.discordId, resolvedUser.username) : null),
@@ -469,6 +511,16 @@ export function AmphoreusProvider({ children }) {
   );
 
   const canAccessAdmin = Boolean(isGuildRegistered && resolvedUser && isGodTier(resolvedUser.tier));
+
+  const effectiveGuildModalOpen = Boolean(
+    adventurersHydrated && resolvedUser && !resolvedUser.isBot && !isGuildRegistered
+  );
+
+  const setGuildModalOpen = useCallback((open) => {
+    if (open) {
+      setGuildPromptTick((t) => t + 1);
+    }
+  }, []);
 
   const effectiveActivePage = !adventurersHydrated || isGuildRegistered ? activePage : 'home';
 
@@ -486,9 +538,9 @@ export function AmphoreusProvider({ children }) {
         notify('Akun Bot tidak diizinkan mendaftar Adventurer Guild untuk membuka halaman.', 'error');
         return;
       }
-      setGuildModalOpen(true);
+      setGuildPromptTick((t) => t + 1);
       notify(
-        customMessage || 'Halaman terkunci! Selesaikan pendaftaran Adventurer Guild (pilih Ras & Class) terlebih dahulu.',
+        customMessage || 'Halaman terkunci! Selesaikan pendaftaran Ras & Class Adventurer Guild terlebih dahulu.',
         'info'
       );
     },
@@ -503,23 +555,66 @@ export function AmphoreusProvider({ children }) {
       !isGuildRegistered &&
       window.location.hash &&
       window.location.hash !== '#/home' &&
-      !window.location.hash.includes('access_token=')
+      !window.location.hash.includes('access_token=') &&
+      !window.location.hash.includes('error=')
     ) {
       window.history.replaceState(null, '', '#/home');
     }
   }, [adventurersHydrated, isGuildRegistered]);
 
-  // Handle Discord OAuth2 callback fragment on mount
+  // Handle Discord OAuth2 callback fragment once on initial mount (StrictMode-safe)
   useEffect(() => {
-    const parsed = parseDiscordHashToken();
-    if (!parsed) return;
+    if (oauthStartedRef.current) return;
+    if (initialOAuthError) {
+      oauthStartedRef.current = true;
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      Promise.resolve().then(() => {
+        notify(`Login Discord dibatalkan / gagal: ${initialOAuthError}`, 'error');
+      });
+      return;
+    }
+    if (!initialOAuth) return;
 
+    oauthStartedRef.current = true;
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
 
-    fetchDiscordUserProfile(parsed.accessToken, parsed.tokenType, staff)
+    fetchDiscordUserProfile(initialOAuth.accessToken, initialOAuth.tokenType, staff, botConfig.roles)
       .then(async (profile) => {
         setCurrentUser(profile);
         saveSession(profile);
+        setAuthModalOpen(false);
+        if (firebaseEnabled && !profile.isBot) {
+          if (profile.discordRoleIds?.length > 0 || profile.hasGodRole || isGodTier(profile.tier)) {
+            fbSetDoc('leaderboard', profile.discordId, {
+              discordId: profile.discordId,
+              username: profile.username,
+              displayName: profile.displayName,
+              avatar: profile.avatar,
+              tier: profile.tier,
+              hasGodRole: Boolean(profile.hasGodRole),
+              discordRoleIds: profile.discordRoleIds || [],
+              updatedAt: new Date().toISOString(),
+            }).catch(() => {});
+            if (profile.hasGodRole || isGodTier(profile.tier)) {
+              fbSetDoc('staff', profile.discordId, {
+                id: profile.discordId,
+                discordId: profile.discordId,
+                name: profile.displayName,
+                handle: `@${profile.username}`,
+                avatar: profile.avatar,
+                tier: profile.tier,
+                hasGodRole: true,
+                domain: 'Amphoreus Discord Realm',
+                status: 'online',
+                order: TIER_ORDER[profile.tier] || 4,
+              }).catch(() => {});
+            }
+          }
+          queueBotOutbox('SYNC_MEMBER_PROFILE', {
+            discordId: profile.discordId,
+            username: profile.username,
+          }).catch(() => {});
+        }
         let existingAdv = adventurers.find(
           (a) => a.discordId === profile.discordId || a.username === profile.username
         );
@@ -529,19 +624,32 @@ export function AmphoreusProvider({ children }) {
         if (!profile.isBot && (!existingAdv || !existingAdv.guildRace || !existingAdv.guildClass)) {
           setActivePage('home');
           window.history.replaceState(null, '', '#/home');
-          setGuildModalOpen(true);
           notify(
-            `Selamat datang, ${profile.displayName}! Pilih Ras & Class Adventurer Guild untuk membuka seluruh halaman.`,
+            `Selamat datang, ${profile.displayName}! Pilih Ras & Class untuk menyelesaikan pendaftaran Guild.`,
             'info'
           );
         } else {
-          notify(`Signed in via Discord as ${profile.displayName} (${profile.tier})`, 'success');
+          notify(
+            `Signed in via Discord as ${profile.displayName} (${profile.hasGodRole ? 'GOD · ' : ''}${profile.tier})`,
+            'success'
+          );
         }
       })
       .catch(() => {
         notify('Discord OAuth verification failed. Please retry.', 'error');
       });
-  }, [adventurers, firebaseEnabled, staff, notify]);
+  }, [initialOAuth, initialOAuthError, adventurers, firebaseEnabled, staff, botConfig.roles, notify]);
+
+  // Auto-trigger bot role/avatar sync once per session for already-signed-in users
+  useEffect(() => {
+    if (!firebaseEnabled || !currentUser?.discordId || currentUser.isBot) return;
+    if (autoSyncedMembersRef.current.has(currentUser.discordId)) return;
+    autoSyncedMembersRef.current.add(currentUser.discordId);
+    queueBotOutbox('SYNC_MEMBER_PROFILE', {
+      discordId: currentUser.discordId,
+      username: currentUser.username,
+    }).catch(() => {});
+  }, [firebaseEnabled, currentUser?.discordId, currentUser?.username, currentUser?.isBot]);
 
   // Sync URL hash page route (#/page)
   useEffect(() => {
@@ -624,92 +732,38 @@ export function AmphoreusProvider({ children }) {
   // Auth helpers
   const loginWithDiscordOAuth = useCallback(() => {
     if (!isDiscordOAuthConfigured()) {
-      notify('Discord Client ID not set in .env; choose a Realm Persona below to test.', 'info');
+      notify('Discord OAuth2 Client ID belum dikonfigurasi.', 'error');
       return;
     }
     window.location.href = buildDiscordOAuthUrl();
   }, [notify]);
 
-  const routeHumanOnboarding = useCallback(
-    async (profile) => {
-      if (!profile || profile.isBot) return;
-      let existingAdv = adventurers.find(
-        (a) => a.discordId === profile.discordId || a.username === profile.username
-      );
-      if (!existingAdv && firebaseEnabled) {
-        existingAdv = await fbGetDoc('adventurers', profile.discordId).catch(() => null);
-      }
-      if (!existingAdv || !existingAdv.guildRace || !existingAdv.guildClass) {
-        setActivePage('home');
-        if (typeof window !== 'undefined') {
-          window.history.replaceState(null, '', '#/home');
-        }
-        setGuildModalOpen(true);
-        notify(
-          `Halo ${profile.displayName}! Pilih Ras dan Class Adventurer Guild untuk membuka seluruh website.`,
-          'info'
-        );
-      }
-    },
-    [adventurers, firebaseEnabled, notify]
-  );
-
-  const loginWithPersona = useCallback(
-    async (persona) => {
-      const session = {
-        ...persona,
-        isBot: false,
-        loggedInAt: new Date().toISOString(),
-      };
-      setCurrentUser(session);
-      saveSession(session);
-      setAuthModalOpen(false);
-      notify(`Connected as ${session.displayName} (${session.tier})`, 'success');
-      await routeHumanOnboarding(session);
-    },
-    [notify, routeHumanOnboarding]
-  );
-
-  const signInNewHuman = useCallback(
-    async ({ displayName, username }) => {
-      const cleanDisplay = String(displayName || '').trim();
-      const cleanUser = String(username || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '') || 'citizen';
-      if (!cleanDisplay) return;
-      const discordId = `human-${Date.now().toString(36)}`;
-      const session = {
-        id: discordId,
-        discordId,
-        username: cleanUser,
-        displayName: cleanDisplay,
-        avatar: `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(cleanDisplay)}`,
-        tier: 'Mortal',
-        isBot: false,
-        isOAuth: false,
-        loggedInAt: new Date().toISOString(),
-      };
-      setCurrentUser(session);
-      saveSession(session);
-      setAuthModalOpen(false);
-      setActivePage('home');
-      if (typeof window !== 'undefined') {
-        window.history.replaceState(null, '', '#/home');
-      }
-      setGuildModalOpen(true);
-      notify(`Akun Human "${cleanDisplay}" dibuat! Pilih Ras & Class untuk membuka website.`, 'success');
-    },
-    [notify]
-  );
-
   const logout = useCallback(() => {
     setCurrentUser(null);
     saveSession(null);
-    setGuildModalOpen(false);
     setActivePage('home');
     if (typeof window !== 'undefined') {
       window.history.replaceState(null, '', '#/home');
     }
     notify('Disconnected Discord session.', 'info');
   }, [notify]);
+
+  const resolvedBotStatus = useMemo(() => {
+    const total = Number(botStatus.memberCount) || 0;
+    const bots = Number(botStatus.botCount) || 0;
+    const humans =
+      typeof botStatus.humanCount === 'number'
+        ? botStatus.humanCount
+        : Math.max(0, total - bots);
+    const activeWebUser = resolvedUser && !resolvedUser.isBot ? 1 : 0;
+    const onlineCount = Math.max(Number(botStatus.onlineCount) || 0, activeWebUser);
+    return {
+      ...botStatus,
+      humanCount: humans,
+      botCount: bots,
+      onlineCount,
+    };
+  }, [botStatus, resolvedUser]);
 
   // Sorted derived views (Combined, Chat, Voice)
   const normalizedLeaderboard = useMemo(
@@ -738,17 +792,39 @@ export function AmphoreusProvider({ children }) {
   );
 
   const sortedLeaderboard = useMemo(
-    () => [...normalizedLeaderboard].sort((a, b) => (b.xp || 0) - (a.xp || 0)),
+    () =>
+      [...normalizedLeaderboard].sort(
+        (a, b) =>
+          (b.xp || 0) - (a.xp || 0) ||
+          (b.messages || 0) - (a.messages || 0) ||
+          (b.voiceMinutes || 0) - (a.voiceMinutes || 0) ||
+          (TIER_ORDER[a.tier] || 5) - (TIER_ORDER[b.tier] || 5) ||
+          String(a.displayName || '').localeCompare(String(b.displayName || ''))
+      ),
     [normalizedLeaderboard]
   );
 
   const sortedChatLeaderboard = useMemo(
-    () => [...normalizedLeaderboard].sort((a, b) => (b.chatXp || 0) - (a.chatXp || 0)),
+    () =>
+      [...normalizedLeaderboard].sort(
+        (a, b) =>
+          (b.chatXp || 0) - (a.chatXp || 0) ||
+          (b.messages || 0) - (a.messages || 0) ||
+          (TIER_ORDER[a.tier] || 5) - (TIER_ORDER[b.tier] || 5) ||
+          String(a.displayName || '').localeCompare(String(b.displayName || ''))
+      ),
     [normalizedLeaderboard]
   );
 
   const sortedVoiceLeaderboard = useMemo(
-    () => [...normalizedLeaderboard].sort((a, b) => (b.voiceXp || 0) - (a.voiceXp || 0)),
+    () =>
+      [...normalizedLeaderboard].sort(
+        (a, b) =>
+          (b.voiceXp || 0) - (a.voiceXp || 0) ||
+          (b.voiceMinutes || 0) - (a.voiceMinutes || 0) ||
+          (TIER_ORDER[a.tier] || 5) - (TIER_ORDER[b.tier] || 5) ||
+          String(a.displayName || '').localeCompare(String(b.displayName || ''))
+      ),
     [normalizedLeaderboard]
   );
 
@@ -849,22 +925,30 @@ export function AmphoreusProvider({ children }) {
 
   const upsertGameConnection = useCallback(
     async (payload) => {
-      if (!currentUser) {
+      if (!resolvedUser) {
         setAuthModalOpen(true);
         return;
       }
       const id = payload.id || `gc-${Date.now()}`;
+      const isSolo = Boolean(payload.soloPlay);
+      const isLfp = !isSolo && Boolean(payload.lookingForParty);
+      const isLfg = !isSolo && Boolean(payload.lookingForGuild ?? payload.lookingForGroup);
       const record = {
         id,
-        discordId: currentUser.discordId,
-        username: currentUser.username,
-        avatar: currentUser.avatar,
-        tier: currentUser.tier || 'Mortal',
+        discordId: resolvedUser.discordId,
+        username: resolvedUser.username,
+        avatar: resolvedUser.avatar,
+        tier: resolvedUser.tier || 'Mortal',
+        hasGodRole: Boolean(resolvedUser.hasGodRole),
         game: payload.game,
         uid: payload.uid,
         serverRegion: payload.serverRegion,
         roleOrMain: payload.roleOrMain,
-        lookingForGroup: Boolean(payload.lookingForGroup),
+        lookingForParty: isLfp,
+        lookingForGuild: isLfg,
+        soloPlay: isSolo,
+        lookingForGroup: isLfg,
+        playPreference: payload.playPreference || '',
         note: payload.note || '',
         updatedAt: new Date().toISOString(),
       };
@@ -882,7 +966,7 @@ export function AmphoreusProvider({ children }) {
       }
       notify(`Linked ${record.game} UID (${record.uid})`, 'success');
     },
-    [currentUser, firebaseEnabled, gamesConnections, notify, persistAndBroadcast]
+    [resolvedUser, firebaseEnabled, gamesConnections, notify, persistAndBroadcast]
   );
 
   const deleteGameConnection = useCallback(
@@ -1398,7 +1482,7 @@ export function AmphoreusProvider({ children }) {
 
   // ---------------- Adventurer Guild System Actions ----------------
   const registerAdventurer = useCallback(
-    async ({ guildRace = 'Okheman', guildClass = 'Vanguard', specialtyNote = '' }) => {
+    async ({ guildRace = 'Human', guildClass = 'Swordman', specialtyNote = '' }) => {
       if (!resolvedUser) {
         setAuthModalOpen(true);
         return false;
@@ -1409,19 +1493,11 @@ export function AmphoreusProvider({ children }) {
       }
       const already = adventurers.find((a) => a.discordId === resolvedUser.discordId);
       if (already && already.guildRace && already.guildClass) {
-        const patched = {
-          ...already,
-          guildRace,
-          guildClass,
-          specialtyNote: specialtyNote || already.specialtyNote,
-        };
-        const nextAdv = adventurers.map((a) => (a.discordId === resolvedUser.discordId ? patched : a));
-        setAdventurers(nextAdv);
-        persistAndBroadcast({ adventurers: nextAdv });
-        if (firebaseEnabled) await fbSetDoc('adventurers', already.id, patched);
-        await mutateLeaderboardRecord(resolvedUser.discordId, () => ({ guildRace, guildClass }), resolvedUser);
-        notify(`Identitas diperbarui: ${guildRace} ${guildClass}.`, 'success');
-        return true;
+        notify(
+          `Pemilihan Ras & Class (${already.guildRace} · ${already.guildClass}) hanya dilakukan satu kali saat pendaftaran awal.`,
+          'info'
+        );
+        return false;
       }
 
       const todayKey = getDayKey();
@@ -1457,7 +1533,7 @@ export function AmphoreusProvider({ children }) {
         await fbSetDoc('adventurers', resolvedUser.discordId, newAdventurer);
       }
 
-      const starterCoins = guildRace === 'Chrysos Kin' ? 275 : 250;
+      const starterCoins = getStarterCoinsForRace(guildRace);
       await mutateLeaderboardRecord(
         resolvedUser.discordId,
         (cur) => {
@@ -1691,32 +1767,11 @@ export function AmphoreusProvider({ children }) {
         return;
       }
 
-      // Apply Combined Race Trait + Class Perk multipliers cleanly
-      const raceExpMult =
-        adv.guildRace === 'Okheman'
-          ? 1.1
-          : adv.guildRace === 'Castrum Born' && quest.metricType === 'voice'
-            ? 1.15
-            : adv.guildRace === 'Aetherborn' && quest.metricType === 'chat'
-              ? 1.15
-              : 1;
-      const classExpMult = adv.guildClass === 'Vanguard' && quest.metricType === 'voice' ? 1.15 : 1;
-      const xpBonus = Math.round(quest.rewardXp * raceExpMult * classExpMult);
-
-      const raceCoinMult = adv.guildRace === 'Chrysos Kin' ? 1.1 : 1;
-      const classCoinMult =
-        (adv.guildClass === 'Scholar' && quest.metricType === 'chat') ||
-        (adv.guildClass === 'Shadowblade' && quest.cycle === 'dark')
-          ? 1.2
-          : 1;
-      const coinsBonus = Math.round(quest.rewardCoins * raceCoinMult * classCoinMult);
-
-      const raceRepMult = adv.guildRace === 'Nymphkin' && quest.rewardRep > 0 ? 1.15 : 1;
-      const classRepMult = adv.guildClass === 'Starweaver' && quest.rewardRep > 0 ? 1.2 : 1;
-      const repBonus =
-        quest.rewardRep > 0
-          ? Math.round(quest.rewardRep * raceRepMult * classRepMult)
-          : quest.rewardRep;
+      const { xpBonus, coinsBonus, repBonus } = calculateGuildQuestReward(
+        quest,
+        adv.guildRace,
+        adv.guildClass
+      );
 
       const todayKey = getDayKey();
       const weekKey = getIsoWeekKey();
@@ -1945,13 +2000,10 @@ export function AmphoreusProvider({ children }) {
     }
     try {
       await Promise.all([
-        ...SEED_STAFF.map((item) => fbSetDoc('staff', item.id, item)),
-        ...SEED_LEADERBOARD.map((item) => fbSetDoc('leaderboard', item.id, item)),
         ...SEED_EVENTS.map((item) => fbSetDoc('events', item.id, item)),
         ...SEED_AGENDA.map((item) => fbSetDoc('agenda', item.id, item)),
         ...SEED_ANNOUNCEMENTS.map((item) => fbSetDoc('announcements', item.id, item)),
         ...SEED_GALLERY.map((item) => fbSetDoc('gallery', item.id, item)),
-        ...SEED_GAMES_CONNECTIONS.map((item) => fbSetDoc('gamesConnections', item.id, item)),
         ...SEED_TITLES.map((item) => fbSetDoc('titles', item.id, item)),
         ...SEED_QUESTS.map((item) => fbSetDoc('quests', item.id, item)),
         ...SEED_ADVENTURERS.map((item) => fbSetDoc('adventurers', item.id, item)),
@@ -2012,7 +2064,7 @@ export function AmphoreusProvider({ children }) {
     announcements: sortedAnnouncements,
     gallery,
     gamesConnections,
-    botStatus,
+    botStatus: resolvedBotStatus,
     pingHistory,
     botConfig,
     activityStats,
@@ -2040,7 +2092,8 @@ export function AmphoreusProvider({ children }) {
     setCommandPaletteOpen,
     authModalOpen,
     setAuthModalOpen,
-    guildModalOpen,
+    guildModalOpen: effectiveGuildModalOpen,
+    guildPromptTick,
     setGuildModalOpen,
     promptGuildGate,
     telemetryOpen,
@@ -2054,8 +2107,6 @@ export function AmphoreusProvider({ children }) {
     isGuildRegistered,
     canAccessAdmin,
     loginWithDiscordOAuth,
-    loginWithPersona,
-    signInNewHuman,
     logout,
     updateMemberProfile,
 

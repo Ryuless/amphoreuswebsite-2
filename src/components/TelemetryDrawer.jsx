@@ -7,6 +7,7 @@ export default function TelemetryDrawer() {
     telemetryOpen,
     setTelemetryOpen,
     botStatus,
+    staff,
     liveSyncSource,
     canAccessAdmin,
     navigate,
@@ -49,10 +50,24 @@ export default function TelemetryDrawer() {
         <div className="stream-list" style={{ marginTop: '20px' }}>
           {[
             ['Discord Bot', `${botStatus.botTag}`],
-            ['Status', botStatus.online ? 'ONLINE' : 'OFFLINE'],
+            ['Bridge Status', botStatus.online ? 'ONLINE' : 'DISCONNECTED'],
             ['WebSocket Latency', `${botStatus.pingMs} ms`],
-            ['Total Members', `${botStatus.memberCount}`],
-            ['Members Online', `${botStatus.onlineCount}`],
+            ['Online Now', `${botStatus.onlineCount} Users${botStatus.presenceIntentActive === false ? ' (Est.)' : ''}`],
+            ['GOD Council Total', `${staff.length}`],
+            ['Total Humans (Discord)', `${botStatus.humanCount}`],
+            [
+              'Discord Bots',
+              typeof botStatus.activeBotCount === 'number'
+                ? `${botStatus.activeBotCount} Active / ${botStatus.botCount} Total`
+                : `${botStatus.botCount} Total`,
+            ],
+            [
+              'Presence Tracking',
+              botStatus.presenceIntentActive
+                ? 'EXACT GATEWAY REALTIME'
+                : 'REST APPROX (Enable Presence Intent)',
+            ],
+            ['Total Discord Accounts', `${botStatus.memberCount}`],
             ['Active in Voice', `${botStatus.voiceActiveCount}`],
             ['Tracked Citizens', `${leaderboard.length}`],
             ['Active Events', `${events.length}`],

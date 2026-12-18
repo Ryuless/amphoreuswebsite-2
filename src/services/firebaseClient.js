@@ -15,14 +15,25 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 
+const PUBLIC_FIREBASE_WEB_CONFIG = {
+  apiKey: 'AIzaSyDuXOyvoSaf0h6LDEtOAq-cfD_hF3OjjMU',
+  authDomain: 'amphoreus-2.firebaseapp.com',
+  projectId: 'amphoreus-2',
+  storageBucket: 'amphoreus-2.firebasestorage.app',
+  messagingSenderId: '154338849682',
+  appId: '1:154338849682:web:cf2615f9a1f036cd6e474b',
+  measurementId: 'G-4PX1N35EJH',
+};
+
 export const FIREBASE_CONFIG = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || '',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || PUBLIC_FIREBASE_WEB_CONFIG.apiKey,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || PUBLIC_FIREBASE_WEB_CONFIG.authDomain,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || PUBLIC_FIREBASE_WEB_CONFIG.projectId,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || PUBLIC_FIREBASE_WEB_CONFIG.storageBucket,
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || PUBLIC_FIREBASE_WEB_CONFIG.messagingSenderId,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || PUBLIC_FIREBASE_WEB_CONFIG.appId,
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || PUBLIC_FIREBASE_WEB_CONFIG.measurementId,
 };
 
 export function isFirebaseConfigured() {

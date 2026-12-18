@@ -3,7 +3,7 @@ import { MessageSquare, Mic, Radio, Search, Trophy, User, X } from 'lucide-react
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { RadialProgress, Reveal } from '../components/MotionPrimitives';
 import ReputationBadge from '../components/ReputationBadge';
-import TierBadge from '../components/TierBadge';
+import TierBadge, { GodBadge } from '../components/TierBadge';
 import TitleChip from '../components/TitleChip';
 
 const TIERS = ['All', 'Primodial', 'Titan', 'Olimpus', 'Demigod', 'Mortal'];
@@ -178,7 +178,10 @@ export default function LeaderboardPage() {
                       </div>
                     </div>
                   </div>
-                  <TierBadge tier={member.tier} showRank />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <GodBadge hasGodRole={member.hasGodRole} tier={member.tier} compact />
+                    <TierBadge tier={member.tier} showRank />
+                  </div>
                   <div className="mono" style={{ fontWeight: 600, fontSize: '0.96rem', color: 'var(--accent-cobalt)' }}>
                     {formatMetricValue(member)}
                   </div>
@@ -262,7 +265,10 @@ export default function LeaderboardPage() {
                       </td>
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', alignItems: 'flex-start' }}>
-                          <TierBadge tier={m.tier} />
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <GodBadge hasGodRole={m.hasGodRole} tier={m.tier} compact />
+                            <TierBadge tier={m.tier} />
+                          </div>
                           <ReputationBadge reputation={m.reputation ?? 0} showScore={false} />
                         </div>
                       </td>
@@ -316,6 +322,7 @@ export default function LeaderboardPage() {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '24px', padding: '18px 0', borderTop: '1px solid var(--rule-hairline)', borderBottom: '1px solid var(--rule-hairline)' }}>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <GodBadge hasGodRole={selectedCitizen.hasGodRole} tier={selectedCitizen.tier} compact />
                   <TierBadge tier={selectedCitizen.tier} showRank />
                   {getTitleById(selectedCitizen.equippedTitleId) && (
                     <TitleChip title={getTitleById(selectedCitizen.equippedTitleId)} compact />
@@ -346,7 +353,7 @@ export default function LeaderboardPage() {
                   'Adventurer Guild',
                   (() => {
                     const adv = getMemberAdventurer(selectedCitizen.discordId, selectedCitizen.username);
-                    return adv ? `${adv.guildRace || 'Okheman'} · ${adv.guildClass}` : 'Not Registered';
+                    return adv ? `${adv.guildRace || 'Human'} · ${adv.guildClass}` : 'Not Registered';
                   })(),
                 ],
                 ['Daily Streak', `${selectedCitizen.streakDays || 1} Days`],

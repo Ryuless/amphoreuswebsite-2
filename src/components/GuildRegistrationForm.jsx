@@ -1,12 +1,18 @@
 import { useState } from 'react';
 import { Compass } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
-import { GUILD_CLASSES, GUILD_RACES, getClassMeta, getRaceMeta } from '../utils/reputationHelpers';
+import {
+  GUILD_CLASSES,
+  GUILD_RACES,
+  getClassMeta,
+  getRaceMeta,
+  getStarterCoinsForRace,
+} from '../utils/reputationHelpers';
 
 export default function GuildRegistrationForm({ onSuccess }) {
   const { registerAdventurer } = useAmphoreus();
-  const [selectedRace, setSelectedRace] = useState('Okheman');
-  const [selectedClass, setSelectedClass] = useState('Vanguard');
+  const [selectedRace, setSelectedRace] = useState('Human');
+  const [selectedClass, setSelectedClass] = useState('Swordman');
   const [onboardingStep, setOnboardingStep] = useState(1);
   const [specialtyNote, setSpecialtyNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -160,7 +166,7 @@ export default function GuildRegistrationForm({ onSuccess }) {
                 <span>
                   {submitting
                     ? 'Menyimpan ke Firebase...'
-                    : `Selesaikan Pendaftaran (${selectedRace === 'Chrysos Kin' ? '+275' : '+250'} Coins, +25 Rep, Title Guild Pioneer)`}
+                    : `Selesaikan Pendaftaran (+${getStarterCoinsForRace(selectedRace)} Coins, +25 Rep, Title Guild Pioneer)`}
                 </span>
               </button>
             </div>

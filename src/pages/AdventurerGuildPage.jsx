@@ -24,7 +24,6 @@ import {
   getRaceMeta,
 } from '../utils/reputationHelpers';
 import { AnimatedNumber } from '../components/MotionPrimitives';
-import GuildRegistrationForm from '../components/GuildRegistrationForm';
 import ReputationBadge from '../components/ReputationBadge';
 import TierBadge from '../components/TierBadge';
 import TitleChip from '../components/TitleChip';
@@ -181,16 +180,14 @@ export default function AdventurerGuildPage() {
               </div>
             </div>
           ) : !myAdventurer || !myAdventurer.guildRace || !myAdventurer.guildClass ? (
-            <div>
-              <div style={{ marginBottom: '18px' }}>
-                <span className="kicker">New Human Onboarding — Citizen Awakening</span>
-                <h2 className="section-title" style={{ marginTop: '6px' }}>Pilih Ras &amp; Class Anda</h2>
-                <p style={{ color: 'var(--ink-secondary)', marginTop: '6px', maxWidth: '62ch' }}>
-                  Akun <strong>{currentUser.displayName}</strong> terverifikasi sebagai Human Citizen. Pilih{' '}
-                  <strong>Ras</strong> asal Anda serta <strong>Specialization Class</strong> untuk masuk ke Adventurer Guild.
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '16px 0' }}>
+              <Lock size={20} color="var(--accent-terracotta)" />
+              <div>
+                <strong>Menunggu Pendaftaran Ras &amp; Class</strong>
+                <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem', marginTop: '4px' }}>
+                  Pemilihan Ras &amp; Class wajib diselesaikan pada popup pendaftaran setelah login Discord.
                 </p>
               </div>
-              <GuildRegistrationForm />
             </div>
           ) : (
             <div>
@@ -695,7 +692,7 @@ export default function AdventurerGuildPage() {
                         {adv.titleObj && <TitleChip title={adv.titleObj} compact />}
                       </div>
                       <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '3px' }}>
-                        Rank {adv.guildRank} | {adv.guildRace || 'Okheman'} · {adv.guildClass} | {adv.questsCompleted || 0} Quests
+                        Rank {adv.guildRank} | {adv.guildRace || 'Human'} · {adv.guildClass} | {adv.questsCompleted || 0} Quests
                       </div>
                     </div>
                   </div>

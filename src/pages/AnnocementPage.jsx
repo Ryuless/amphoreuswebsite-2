@@ -59,7 +59,7 @@ export default function AnnocementPage() {
           </div>
           <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
             Council decrees and community dispatches published by GOD stewards via{' '}
-            <code>/announcement create</code> or the Admin Dashboard. Select any headline on the left to read in full.
+            <code>/announce create</code> or the Admin Dashboard. Select any headline on the left to read in full.
           </p>
         </div>
       </section>

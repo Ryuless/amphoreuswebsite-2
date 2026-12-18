@@ -1,16 +1,29 @@
 import { useState } from 'react';
-import { Check, ChevronDown, Copy, User } from 'lucide-react';
+import { Check, ChevronDown, Copy, RefreshCw, User } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { GOD_HIERARCHY } from '../data/seedData';
 import AmphoreusLogo from '../components/AmphoreusLogo';
 import { Reveal } from '../components/MotionPrimitives';
-import TierBadge from '../components/TierBadge';
+import TierBadge, { GodBadge } from '../components/TierBadge';
+import { stripDiscordEmoji } from '../utils/discordAuth';
+
+function formatDiscordJoinDate(raw) {
+  if (!raw) return 'Discord Member';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw);
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(d);
+}
 
 export default function StaffPage() {
-  const { staff, theme, openProfilePage, notify } = useAmphoreus();
+  const { staff, theme, botStatus, canAccessAdmin, triggerBotAction, openProfilePage, notify } = useAmphoreus();
   const [activeTierFilter, setActiveTierFilter] = useState('All');
-  const [expandedId, setExpandedId] = useState(staff[0]?.id || null);
+  const [expandedId, setExpandedId] = useState(null);
   const [copiedHandle, setCopiedHandle] = useState(null);
+  const [syncing, setSyncing] = useState(false);
 
   const visibleTiers =
     activeTierFilter === 'All'
@@ -29,6 +42,15 @@ export default function StaffPage() {
     }
   };
 
+  const handleManualSync = async () => {
+    setSyncing(true);
+    try {
+      await triggerBotAction('SYNC_GUILD');
+    } finally {
+      setTimeout(() => setSyncing(false), 1500);
+    }
+  };
+
   return (
     <div className="page-transition">
       <section className="masthead-band">
@@ -39,12 +61,29 @@ export default function StaffPage() {
               <span className="kicker">Staff Pantheon Designated as GOD</span>
             </div>
             <h1 className="page-title">The Orders of GOD</h1>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginTop: '12px' }}>
+              <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--accent-laurel)', fontWeight: 600 }}>
+                LIVE DISCORD SYNC · {staff.length} GOD{staff.length === 1 ? '' : 'S'} ({botStatus.guildName || 'Amphoreus Universe'})
+              </span>
+              {canAccessAdmin && (
+                <button
+                  type="button"
+                  className="action-subtle"
+                  onClick={handleManualSync}
+                  disabled={syncing}
+                  style={{ fontSize: '0.74rem' }}
+                >
+                  <RefreshCw size={12} />
+                  <span>{syncing ? 'Syncing Discord...' : 'Sync GODs Now'}</span>
+                </button>
+              )}
+            </div>
           </div>
           <div>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
               In Amphoreus Universe, staff stewards hold the title of <strong>GOD</strong> across four
-              hierarchical orders from apex to frontline: Primodial, Titan, Olimpus, and Demigod. Click any
-              member row to inspect their full dossier.
+              hierarchical orders from apex to frontline: Primodial, Titan, Olimpus, and Demigod. Roster data
+              streams live from Discord server roles via the Amphoreus Bot.
             </p>
             <div className="tab-row" style={{ marginTop: '18px' }}>
               <button
@@ -52,18 +91,21 @@ export default function StaffPage() {
                 className={`tab-btn ${activeTierFilter === 'All' ? 'active' : ''}`}
                 onClick={() => setActiveTierFilter('All')}
               >
-                All Orders
+                All Orders ({staff.length})
               </button>
-              {GOD_HIERARCHY.map((tier) => (
-                <button
-                  key={tier.id}
-                  type="button"
-                  className={`tab-btn ${activeTierFilter === tier.id ? 'active' : ''}`}
-                  onClick={() => setActiveTierFilter(tier.id)}
-                >
-                  {tier.numeral} {tier.name}
-                </button>
-              ))}
+              {GOD_HIERARCHY.map((tier) => {
+                const count = staff.filter((s) => s.tier === tier.name).length;
+                return (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    className={`tab-btn ${activeTierFilter === tier.id ? 'active' : ''}`}
+                    onClick={() => setActiveTierFilter(tier.id)}
+                  >
+                    {tier.numeral} {tier.name} ({count})
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -71,7 +113,7 @@ export default function StaffPage() {
 
       {visibleTiers.map((tier, tierIdx) => {
         const members = staff.filter((s) => s.tier === tier.name);
-        const tierInk = theme === 'eclipse' ? tier.accentDark : tier.accent;
+        const tierInk = theme === 'dark' ? tier.accentDark : tier.accent;
         const bandClass = tierIdx % 2 === 0 ? 'band-base' : 'band-warm';
 
         return (
@@ -89,7 +131,7 @@ export default function StaffPage() {
                     {tier.summary}
                   </p>
                   <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '16px' }}>
-                    {members.length} Active {members.length === 1 ? 'Steward' : 'Stewards'}
+                    {members.length} Active Discord {members.length === 1 ? 'GOD' : 'GODs'}
                   </div>
                 </Reveal>
               </div>
@@ -97,11 +139,12 @@ export default function StaffPage() {
               <div className="stream-list">
                 {members.length === 0 ? (
                   <p style={{ color: 'var(--ink-muted)', padding: '24px 0' }}>
-                    No stewards currently assigned to {tier.name}.
+                    Belum ada member Discord dengan role hirarki {tier.name}.
                   </p>
                 ) : (
                   members.map((member, mIdx) => {
                     const isOpen = expandedId === member.id;
+                    const roleList = Array.isArray(member.discordRoleNames) ? member.discordRoleNames : [];
                     return (
                       <Reveal key={member.id} delay={mIdx * 60}>
                         <article
@@ -109,53 +152,26 @@ export default function StaffPage() {
                           onClick={() => setExpandedId(isOpen ? null : member.id)}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0 }}>
                               <img
                                 src={member.avatar}
                                 alt={member.name}
                                 className="avatar-circle"
                                 style={{ width: '54px', height: '54px' }}
                               />
-                              <div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                                   <h3 style={{ fontSize: '1.85rem', lineHeight: 1.05 }}>{member.name}</h3>
-                                  <TierBadge tier={member.tier} />
-                                  <div>
-                                    <span className="field-label">Profile</span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openProfilePage(member.discordId);
-                                      }}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}
-                                    >
-                                      <User size={13} />
-                                      <span>Open Profile</span>
-                                    </button>
-                                  </div>
+                                  <GodBadge hasGodRole={member.hasGodRole} tier={member.tier} compact />
+                                  <TierBadge tier={member.tier} showRank />
                                 </div>
-                                <div style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', marginTop: '3px' }}>
-                                  {member.title}
-                                  <div>
-                                    <span className="field-label">Profile</span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openProfilePage(member.discordId);
-                                      }}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}
-                                    >
-                                      <User size={13} />
-                                      <span>Open Profile</span>
-                                    </button>
-                                  </div>
+                                <div className="mono" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                                  {member.handle} · {member.title || `${member.tier} · Discord GOD`}
                                 </div>
                               </div>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexShrink: 0 }}>
                               <span
                                 className="mono"
                                 style={{
@@ -166,10 +182,12 @@ export default function StaffPage() {
                                       ? 'var(--accent-laurel)'
                                       : member.status === 'dnd'
                                         ? 'var(--accent-terracotta)'
-                                        : 'var(--accent-bronze)',
+                                        : member.status === 'idle'
+                                          ? 'var(--accent-bronze)'
+                                          : 'var(--ink-muted)',
                                 }}
                               >
-                                {(member.status || 'online').toUpperCase()}
+                                {(member.status || 'synced').toUpperCase()}
                               </span>
                               <ChevronDown
                                 size={17}
@@ -185,48 +203,22 @@ export default function StaffPage() {
                           <div className={`accordion-body ${isOpen ? 'open' : ''}`}>
                             <div className="accordion-inner">
                               <div style={{ paddingTop: '18px', paddingLeft: '70px' }}>
-                                <p style={{ fontFamily: 'var(--font-display)', fontStyle: 'italic', fontSize: '1.3rem', color: 'var(--ink-primary)' }}>
-                                  "{member.loreQuote}"
-                                </p>
+                                {member.loreQuote && (
+                                  <p style={{ fontFamily: 'var(--font-display)', fontStyle: 'italic', fontSize: '1.25rem', color: 'var(--ink-primary)' }}>
+                                    "{member.loreQuote}"
+                                  </p>
+                                )}
 
-                                <div style={{ display: 'flex', gap: '28px', flexWrap: 'wrap', marginTop: '14px' }}>
+                                <div style={{ display: 'flex', gap: '28px', flexWrap: 'wrap', marginTop: member.loreQuote ? '14px' : '4px' }}>
                                   <div>
-                                    <span className="field-label">Domain</span>
-                                    <div style={{ fontSize: '0.92rem', fontWeight: 500 }}>{member.domain}</div>
-                                    <div>
-                                    <span className="field-label">Profile</span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openProfilePage(member.discordId);
-                                      }}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}
-                                    >
-                                      <User size={13} />
-                                      <span>Open Profile</span>
-                                    </button>
+                                    <span className="field-label">Server</span>
+                                    <div style={{ fontSize: '0.92rem', fontWeight: 500 }}>{member.domain || 'Amphoreus Universe'}</div>
                                   </div>
-                                </div>
                                   <div>
-                                    <span className="field-label">Joined</span>
-                                    <div className="mono" style={{ fontSize: '0.84rem' }}>{member.joinedAt}</div>
-                                    <div>
-                                    <span className="field-label">Profile</span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openProfilePage(member.discordId);
-                                      }}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}
-                                    >
-                                      <User size={13} />
-                                      <span>Open Profile</span>
-                                    </button>
+                                    <span className="field-label">Joined Discord Server</span>
+                                    <div className="mono" style={{ fontSize: '0.84rem' }}>{formatDiscordJoinDate(member.joinedAt)}</div>
                                   </div>
-                                </div>
-                                  <div>
+                                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
                                     <span className="field-label">Discord</span>
                                     <button
                                       type="button"
@@ -237,22 +229,8 @@ export default function StaffPage() {
                                       <span>{member.handle}</span>
                                       {copiedHandle === member.handle ? <Check size={13} /> : <Copy size={13} />}
                                     </button>
-                                    <div>
-                                    <span className="field-label">Profile</span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openProfilePage(member.discordId);
-                                      }}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}
-                                    >
-                                      <User size={13} />
-                                      <span>Open Profile</span>
-                                    </button>
                                   </div>
-                                </div>
-                                  <div>
+                                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
                                     <span className="field-label">Profile</span>
                                     <button
                                       type="button"
@@ -268,32 +246,27 @@ export default function StaffPage() {
                                   </div>
                                 </div>
 
-                                {member.responsibilities && member.responsibilities.length > 0 && (
-                                  <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '14px' }}>
-                                    {member.responsibilities.map((r) => (
-                                      <span
-                                        key={r}
-                                        className="mono"
-                                        style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', borderBottom: '1px solid var(--rule-hairline)', paddingBottom: '2px' }}
-                                      >
-                                        {r}
-                                      </span>
-                                    ))}
-                                    <div>
-                                    <span className="field-label">Profile</span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openProfilePage(member.discordId);
-                                      }}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}
-                                    >
-                                      <User size={13} />
-                                      <span>Open Profile</span>
-                                    </button>
+                                {roleList.length > 0 && (
+                                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '14px' }}>
+                                    {roleList
+                                      .map((roleName) => stripDiscordEmoji(roleName))
+                                      .filter(Boolean)
+                                      .map((cleanRole, rIdx) => (
+                                        <span
+                                          key={`${cleanRole}-${rIdx}`}
+                                          className="mono"
+                                          style={{
+                                            fontSize: '0.72rem',
+                                            color: 'var(--ink-secondary)',
+                                            border: '1px solid var(--rule-hairline)',
+                                            borderRadius: '999px',
+                                            padding: '3px 10px',
+                                          }}
+                                        >
+                                          {cleanRole}
+                                        </span>
+                                      ))}
                                   </div>
-                                </div>
                                 )}
                               </div>
                             </div>

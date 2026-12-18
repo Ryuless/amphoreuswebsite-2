@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Coins, Compass, Copy, Gamepad2, Lock, LogOut, Settings, Shield, User } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import ReputationBadge from './ReputationBadge';
-import TierBadge from './TierBadge';
+import TierBadge, { GodBadge } from './TierBadge';
 import TitleChip from './TitleChip';
 
 export default function ProfileDropdown() {
@@ -81,13 +81,14 @@ export default function ProfileDropdown() {
         aria-haspopup="menu"
       >
         <img src={currentUser.avatar} alt={currentUser.displayName} className="avatar-circle" />
-        <span className="hide-tablet" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+        <span className="profile-trigger-name hide-tablet">
           {currentUser.displayName}
         </span>
         <ChevronDown
           size={14}
           style={{
             color: 'var(--ink-muted)',
+            flexShrink: 0,
             transform: open ? 'rotate(180deg)' : 'rotate(0deg)',
             transition: 'transform 0.25s ease',
           }}
@@ -117,6 +118,7 @@ export default function ProfileDropdown() {
                 </button>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '5px' }}>
+                <GodBadge hasGodRole={currentUser.hasGodRole} tier={currentUser.tier} compact />
                 <TierBadge tier={currentUser.tier} showRank />
                 {equippedTitle && <TitleChip title={equippedTitle} compact />}
               </div>

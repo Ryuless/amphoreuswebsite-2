@@ -83,7 +83,8 @@ export default function HomePage() {
 
   const tickerEntries = [
     `${botStatus.botTag} ONLINE (${botStatus.pingMs}ms)`,
-    `${botStatus.onlineCount} CITIZENS ACTIVE IN ${botStatus.guildName.toUpperCase()}`,
+    `${botStatus.onlineCount} USERS ONLINE NOW`,
+    `${botStatus.humanCount} HUMANS · ${botStatus.botCount} BOTS`,
     `${botStatus.voiceActiveCount} VOICES IN SANCTUM HALLS`,
     activeEvent ? `NEXT EVENT: ${activeEvent.title.toUpperCase()} (${countdownText})` : 'AMPHOREUS EVENTS OPEN',
     announcements[0] ? `PINNED DECREE: ${announcements[0].title.toUpperCase()}` : 'CHRONICLE SYNCED',
@@ -166,7 +167,7 @@ export default function HomePage() {
             </div>
 
             <div className="hero-metrics-strip">
-              <div className="metric-item">
+              <div className="metric-item" title="Total user Discord aktif yang sedang online (tanpa bot)">
                 <span className="metric-figure">
                   <AnimatedNumber value={botStatus.onlineCount} />
                 </span>
@@ -174,9 +175,30 @@ export default function HomePage() {
               </div>
               <div className="metric-item">
                 <span className="metric-figure">
-                  <AnimatedNumber value={botStatus.memberCount} />
+                  <AnimatedNumber value={botStatus.humanCount} />
                 </span>
-                <span className="metric-caption">Total Citizens</span>
+                <span className="metric-caption">Total Humans</span>
+              </div>
+              <div
+                className="metric-item"
+                title={
+                  typeof botStatus.activeBotCount === 'number'
+                    ? `${botStatus.activeBotCount} bot aktif online dari total ${botStatus.botCount} bot`
+                    : `${botStatus.botCount} total bot terdaftar di server`
+                }
+              >
+                <span className="metric-figure">
+                  <AnimatedNumber
+                    value={
+                      typeof botStatus.activeBotCount === 'number'
+                        ? botStatus.activeBotCount
+                        : botStatus.botCount
+                    }
+                  />
+                </span>
+                <span className="metric-caption">
+                  {typeof botStatus.activeBotCount === 'number' ? 'Active Bots' : 'Total Bots'}
+                </span>
               </div>
               <div className="metric-item">
                 <span className="metric-figure">

@@ -1,16 +1,27 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, GatewayIntentBits } from 'discord.js';
 import { computeLevelFromXp, db, FieldValue, GOD_TIERS, resolveGodTierFromMember } from './firebase.js';
 import {
   getActiveGuild,
   getBotConfig,
   getChannelId,
+  getKnownBotIds,
   getPublicSiteUrl,
+  isChannelAllowedForActivity,
   isGuildAuthorized,
   isPublicDiscordUrl,
   updateBotConfig,
 } from './botConfigStore.js';
-import { syncGuildProfiles } from './profileSync.js';
-import { flushActivityStats, syncLiveVoiceSnapshot, trackLifecycleMetric } from './activityTracker.js';
+import { syncGuildProfiles, syncMemberByDiscordId } from './profileSync.js';
+import {
+  flushActivityStats,
+  getRecentlyActiveMemberIds,
+  syncLiveVoiceSnapshot,
+  trackLifecycleMetric,
+} from './activityTracker.js';
+
+const ONLINE_STATUSES = new Set(['online', 'idle', 'dnd']);
+const knownBotIds = new Set();
+let cachedGuildCounts = { guildId: '', fetchedAt: 0, memberCount: 0, approxPresenceCount: 0 };
 
 const GOLD = 0xd9ae5f;
 const LAUREL = 0x48c78e;
@@ -266,15 +277,121 @@ export async function publishStatusHeartbeat(client) {
     const cfg = getBotConfig();
     const guild = getActiveGuild(client);
     let memberCount = 0;
+    let humanCount = 0;
+    let botCount = 0;
+    let memberSplitExact = false;
     let onlineCount = 0;
+    let activeBotCount = null;
+    let presenceIntentActive = false;
     let voiceActiveCount = 0;
 
+    if (client.user?.id) {
+      knownBotIds.add(client.user.id);
+    }
+    for (const botId of getKnownBotIds()) {
+      knownBotIds.add(botId);
+    }
+
     if (guild) {
-      memberCount = guild.memberCount;
-      onlineCount = guild.members.cache.filter(
-        (m) => m.presence && m.presence.status !== 'offline'
-      ).size;
-      voiceActiveCount = guild.voiceStates.cache.filter((vs) => Boolean(vs.channelId)).size;
+      const now = Date.now();
+      if (cachedGuildCounts.guildId !== guild.id || now - cachedGuildCounts.fetchedAt >= 30_000) {
+        try {
+          const restGuild = await client.rest.get(`/guilds/${guild.id}?with_counts=true`);
+          cachedGuildCounts = {
+            guildId: guild.id,
+            fetchedAt: now,
+            memberCount: Number(restGuild?.approximate_member_count) || guild.memberCount || 0,
+            approxPresenceCount: Number(restGuild?.approximate_presence_count) || 0,
+          };
+        } catch {
+          cachedGuildCounts = {
+            guildId: guild.id,
+            fetchedAt: cachedGuildCounts.guildId === guild.id ? cachedGuildCounts.fetchedAt : 0,
+            memberCount: guild.memberCount || 0,
+            approxPresenceCount: cachedGuildCounts.guildId === guild.id ? cachedGuildCounts.approxPresenceCount : 0,
+          };
+        }
+      }
+
+      memberCount = Number(guild.memberCount) || cachedGuildCounts.memberCount || 0;
+      for (const [, m] of guild.members.cache) {
+        if (m.user?.bot) knownBotIds.add(m.id);
+      }
+      for (const [uid, vs] of guild.voiceStates.cache) {
+        if (vs.member?.user?.bot) knownBotIds.add(uid);
+      }
+      // Every integrated Discord bot owns a dedicated managed role carrying tags.botId
+      for (const [, role] of guild.roles.cache) {
+        if (role.managed && role.tags?.botId) {
+          knownBotIds.add(role.tags.botId);
+        }
+      }
+
+      const isFullCache = guild.members.cache.size >= Math.max(1, memberCount - 2);
+      if (isFullCache) {
+        botCount = guild.members.cache.filter((m) => Boolean(m.user?.bot)).size;
+        humanCount = Math.max(0, memberCount - botCount);
+        memberSplitExact = true;
+      } else {
+        botCount = Math.min(memberCount, Math.max(1, knownBotIds.size));
+        humanCount = Math.max(0, memberCount - botCount);
+        memberSplitExact = knownBotIds.size > 1;
+      }
+
+      const activeRecentIds = getRecentlyActiveMemberIds();
+      const onlineUserIds = new Set();
+      const onlineBotIds = new Set();
+      const hasPresenceIntent = Boolean(
+        client?.options?.intents?.has?.(GatewayIntentBits.GuildPresences)
+      );
+      const hasPresenceData =
+        hasPresenceIntent &&
+        (guild.members.cache.some((m) => Boolean(m.presence)) || guild.presences.cache.size > 0);
+      presenceIntentActive = hasPresenceData;
+
+      for (const [, m] of guild.members.cache) {
+        const presenceStatus = m.presence?.status || guild.presences.cache.get(m.id)?.status;
+        if (m.user?.bot || knownBotIds.has(m.id)) {
+          if (hasPresenceData && ONLINE_STATUSES.has(presenceStatus)) {
+            onlineBotIds.add(m.id);
+          }
+          continue;
+        }
+        const inVoice = Boolean(guild.voiceStates.cache.get(m.id)?.channelId);
+        const hasOnlinePresence = ONLINE_STATUSES.has(presenceStatus);
+        const recentlyActive = !hasPresenceData && activeRecentIds.has(m.id);
+
+        if (hasOnlinePresence || inVoice || recentlyActive) {
+          onlineUserIds.add(m.id);
+        }
+      }
+
+      for (const [uid, vs] of guild.voiceStates.cache) {
+        if (vs.channelId && !vs.member?.user?.bot && !knownBotIds.has(uid)) {
+          onlineUserIds.add(uid);
+        }
+      }
+
+      if (hasPresenceData) {
+        onlineCount = onlineUserIds.size;
+        activeBotCount = onlineBotIds.size;
+      } else {
+        for (const uid of activeRecentIds) {
+          if (!knownBotIds.has(uid)) {
+            onlineUserIds.add(uid);
+          }
+        }
+        // Subtract discovered server bots from Discord's approximate presence total so bots never count as online users
+        const estimatedOnlineBots = Math.min(cachedGuildCounts.approxPresenceCount, knownBotIds.size);
+        const restNonBotOnline = Math.max(0, cachedGuildCounts.approxPresenceCount - estimatedOnlineBots);
+        onlineCount = Math.max(restNonBotOnline, onlineUserIds.size);
+      }
+
+      voiceActiveCount = guild.voiceStates.cache.filter((vs) => {
+        if (!vs.channelId || vs.member?.user?.bot || knownBotIds.has(vs.id)) return false;
+        const vc = vs.channel || guild.channels.cache.get(vs.channelId);
+        return isChannelAllowedForActivity(vc, 'voice');
+      }).size;
     }
 
     await db
@@ -287,8 +404,14 @@ export async function publishStatusHeartbeat(client) {
           guildId: guild?.id || cfg.activeGuildId || '',
           guildName: guild?.name || cfg.activeGuildName || 'Amphoreus Universe',
           memberCount,
-          onlineCount: cfg.connected ? onlineCount || Math.max(1, Math.round(memberCount * 0.18)) : 0,
-          voiceActiveCount: cfg.connected ? voiceActiveCount : 0,
+          humanCount,
+          botCount,
+          activeBotCount,
+          presenceIntentActive,
+          memberSplitExact,
+          onlineCount,
+          godOnlineCount: FieldValue.delete(),
+          voiceActiveCount,
           pingMs: Math.max(1, Math.round(client.ws.ping)),
           lastHeartbeat: new Date().toISOString(),
           version: '2.5.0',
@@ -316,6 +439,7 @@ export function startWebsiteBridge(client) {
       if (!cfg.connected || !isGuildAuthorized(member.guild.id)) return;
 
       const isBot = Boolean(member.user?.bot);
+      if (isBot) knownBotIds.add(member.id);
 
       trackLifecycleMetric({
         field: 'joins',
@@ -366,6 +490,7 @@ export function startWebsiteBridge(client) {
       if (!cfg.connected || !cfg.goodbyeMessageEnabled || !isGuildAuthorized(member.guild.id)) return;
 
       const isBot = Boolean(member.user?.bot);
+      if (isBot) knownBotIds.add(member.id);
       trackLifecycleMetric({
         field: 'leaves',
         type: 'leave',
@@ -481,6 +606,16 @@ export function startWebsiteBridge(client) {
   client.on('guildMemberRemove', onMemberLeave);
   client.on('guildMemberUpdate', onMemberUpdate);
 
+  let presenceDebounce = null;
+  const onPresenceRefresh = () => {
+    if (presenceDebounce) return;
+    presenceDebounce = setTimeout(() => {
+      presenceDebounce = null;
+      publishStatusHeartbeat(client);
+    }, 2500);
+  };
+  client.on('presenceUpdate', onPresenceRefresh);
+
   // 4) Listen to Website Admin Dashboard `botOutbox` for dispatches, remote control & test embeds
   const unsubOutbox = db
     .collection('botOutbox')
@@ -494,6 +629,13 @@ export function startWebsiteBridge(client) {
           const cfg = getBotConfig();
 
           try {
+            if (type === 'SYNC_MEMBER_PROFILE') {
+              await syncMemberByDiscordId(client, payload?.discordId);
+              await publishStatusHeartbeat(client);
+              await change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() });
+              continue;
+            }
+
             if (type === 'SYNC_GUILD') {
               const res = await syncGuildProfiles(client);
               await publishStatusHeartbeat(client);
@@ -636,9 +778,11 @@ export function startWebsiteBridge(client) {
 
   return () => {
     clearInterval(heartbeatInterval);
+    if (presenceDebounce) clearTimeout(presenceDebounce);
     client.off('guildMemberAdd', onMemberJoin);
     client.off('guildMemberRemove', onMemberLeave);
     client.off('guildMemberUpdate', onMemberUpdate);
+    client.off('presenceUpdate', onPresenceRefresh);
     unsubOutbox();
     flushActivityStats().catch(() => {});
   };

@@ -300,7 +300,7 @@ function AdventurerVerificationRow({ adv, memberRec, verifyPromoteAdventurer }) 
             </div>
 
             <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
-              {adv.guildRace || 'Okheman'} · {adv.guildClass} | Chat {(memberRec?.messages || 0).toLocaleString()} msgs | Voice{' '}
+              {adv.guildRace || 'Human'} · {adv.guildClass} | Chat {(memberRec?.messages || 0).toLocaleString()} msgs | Voice{' '}
               {(memberRec?.voiceMinutes || 0).toLocaleString()} mnt | {adv.questsCompleted || 0} Quests |{' '}
               {(memberRec?.xp || 0).toLocaleString()} XP
             </div>

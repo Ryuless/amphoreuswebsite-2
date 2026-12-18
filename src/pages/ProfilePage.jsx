@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react';
 import { Award, Calendar, Check, Coins, Compass, Copy, Edit3, Gamepad2, MessageSquare, Mic, Scale, Shield, ShieldAlert, Sparkles } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { isGodTier } from '../data/seedData';
+import { pickHighestTier } from '../utils/discordAuth';
 import { computeGuildRank, evaluateReputationAccess } from '../utils/reputationHelpers';
 import { AnimatedNumber, FilmstripTrack, RadialProgress, Reveal } from '../components/MotionPrimitives';
 import ReputationBadge from '../components/ReputationBadge';
-import TierBadge from '../components/TierBadge';
+import TierBadge, { GodBadge } from '../components/TierBadge';
 import TitleChip from '../components/TitleChip';
 
 export default function ProfilePage() {
@@ -43,6 +44,7 @@ export default function ProfilePage() {
         displayName: currentUser.displayName,
         avatar: currentUser.avatar,
         tier: currentUser.tier || 'Mortal',
+        hasGodRole: Boolean(currentUser.hasGodRole),
         chatXp: 0,
         voiceXp: 0,
         xp: 0,
@@ -62,6 +64,14 @@ export default function ProfilePage() {
   const staffRecord = useMemo(
     () => staff.find((s) => s.discordId === member?.discordId),
     [staff, member]
+  );
+  const effectiveTier = pickHighestTier(
+    staffRecord?.tier,
+    member?.tier,
+    isOwnProfile ? currentUser?.tier : null
+  );
+  const hasGodBadge = Boolean(
+    member?.hasGodRole || staffRecord?.hasGodRole || (isOwnProfile && currentUser?.hasGodRole) || isGodTier(effectiveTier)
   );
 
   const [editing, setEditing] = useState(false);
@@ -210,7 +220,8 @@ export default function ProfilePage() {
               />
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                  <TierBadge tier={member.tier} showRank />
+                  <GodBadge hasGodRole={hasGodBadge} tier={effectiveTier} />
+                  <TierBadge tier={effectiveTier} showRank />
                   {equippedTitle && <TitleChip title={equippedTitle} />}
                   <ReputationBadge reputation={memberRep} />
                   {staffRecord && (
@@ -458,7 +469,7 @@ export default function ProfilePage() {
                 <div className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
                   <span style={{ color: 'var(--ink-muted)' }}>Guild Registry</span>
                   <span className="mono" style={{ fontWeight: 600 }}>
-                    {advRecord ? `Rank ${memberGuildRank} (${advRecord.guildRace || 'Okheman'} · ${advRecord.guildClass})` : 'Belum Terdaftar'}
+                    {advRecord ? `Rank ${memberGuildRank} (${advRecord.guildRace || 'Human'} · ${advRecord.guildClass})` : 'Belum Terdaftar'}
                   </span>
                 </div>
                 <div className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>

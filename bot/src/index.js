@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { Client, GatewayIntentBits, Partials, Routes } from 'discord.js';
 import { db, FieldValue } from './firebase.js';
 import { commandDefinitions, handleSlashCommand } from './commands/index.js';
-import { startBotConfigListener } from './botConfigStore.js';
+import { preloadBotConfig, startBotConfigListener } from './botConfigStore.js';
 import { registerXpEngine } from './xpEngine.js';
 import { registerProfileSyncListeners, syncGuildProfiles } from './profileSync.js';
 import { buildEventEmbed, buildEventRsvpRow, startWebsiteBridge } from './websiteBridge.js';
@@ -24,6 +24,7 @@ const FULL_INTENTS = [
   GatewayIntentBits.GuildMessages,
   GatewayIntentBits.GuildVoiceStates,
   GatewayIntentBits.GuildPresences,
+  GatewayIntentBits.MessageContent,
 ];
 
 const STANDARD_INTENTS = [
@@ -78,6 +79,7 @@ function createConfiguredClient(intents) {
     console.log(`[Amphoreus Oracle] Logged in as ${client.user.tag} (${client.guilds.cache.size} guilds)`);
     await syncAllGuildSlashCommands(client);
 
+    await preloadBotConfig();
     stopConfig = startBotConfigListener(client);
     stopBridge = startWebsiteBridge(client);
     stopProfileSync = registerProfileSyncListeners(client);
@@ -108,7 +110,7 @@ function createConfiguredClient(intents) {
       await message
         .reply(
           registered
-            ? 'Amphoreus Oracle aktif. Gunakan slash commands seperti `/help`, `/connect`, `/leaderboard`, `/profile`, atau `/guild status`.'
+            ? 'Amphoreus Oracle aktif. Gunakan slash commands seperti `/help`, `/ping`, `/server-connect`, `/leaderboard`, `/profile`, `/daily`, `/quest status`, atau `/guild status`.'
             : 'Anda belum terdaftar di **Adventurer Guild**. Jalankan **`/guild register`** (pilih Ras & Class) terlebih dahulu untuk membuka semua command bot dan seluruh halaman website!'
         )
         .catch(() => {});

@@ -499,7 +499,7 @@ export default function RealtimeStatsPanel() {
               <AnimatedNumber value={analytics.liveVoiceTotal} /> di voice sekarang
             </span>
             <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-              Peak hari ini: {analytics.peakVoiceToday} mic | {analytics.peakHourEntry.label}
+              Dari {botStatus.humanCount} total human · Peak: {analytics.peakVoiceToday} mic
             </span>
           </div>
         </div>

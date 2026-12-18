@@ -1,11 +1,11 @@
-import { db, FieldValue } from './firebase.js';
+import { db, DEFAULT_AMPHOREUS_ROLE_IDS, FieldValue } from './firebase.js';
 
 const DEFAULT_CONFIG = {
   connected: true,
-  activeGuildId: process.env.DISCORD_GUILD_ID || '',
+  activeGuildId: process.env.DISCORD_GUILD_ID || '1518974724607053937',
   activeGuildName: 'Amphoreus Universe',
-  websiteUrl: process.env.WEBSITE_URL || 'http://localhost:5173',
-  botPresenceText: 'Amphoreus Universe | /web',
+  websiteUrl: process.env.WEBSITE_URL || 'https://amphoreus-site.vercel.app',
+  botPresenceText: 'Amphoreus Universe | /website',
   xpEnabled: true,
   xpMultiplier: 1,
   chatXpMin: 15,
@@ -14,6 +14,10 @@ const DEFAULT_CONFIG = {
   voiceXpPerMinute: 12,
   autoSyncAvatars: true,
   autoPostOutbox: true,
+
+  // Activity detection scope (restrict chat/voice XP & stats to selected channels/categories)
+  activityScopeEnabled: false,
+  activityTargets: [],
 
   welcomeMessageEnabled: true,
   welcomeBotMode: 'detect_and_tag',
@@ -44,21 +48,67 @@ const DEFAULT_CONFIG = {
     botLogs: process.env.CHANNEL_BOT_LOGS || '',
   },
   roles: {
-    Primodial: process.env.ROLE_PRIMODIAL_ID || '',
-    Titan: process.env.ROLE_TITAN_ID || '',
-    Olimpus: process.env.ROLE_OLIMPUS_ID || '',
-    Demigod: process.env.ROLE_DEMIGOD_ID || '',
+    GOD: process.env.ROLE_GOD_ID || DEFAULT_AMPHOREUS_ROLE_IDS.GOD,
+    Primodial: process.env.ROLE_PRIMODIAL_ID || DEFAULT_AMPHOREUS_ROLE_IDS.Primodial,
+    Titan: process.env.ROLE_TITAN_ID || DEFAULT_AMPHOREUS_ROLE_IDS.Titan,
+    Olimpus: process.env.ROLE_OLIMPUS_ID || DEFAULT_AMPHOREUS_ROLE_IDS.Olimpus,
+    Demigod: process.env.ROLE_DEMIGOD_ID || DEFAULT_AMPHOREUS_ROLE_IDS.Demigod,
   },
 };
 
 let runtimeConfig = structuredClone(DEFAULT_CONFIG);
+const discoveredBotIds = new Set();
+
+export function addKnownBotIds(ids = []) {
+  for (const id of ids) {
+    if (/^\d{17,22}$/.test(String(id || '').trim())) {
+      discoveredBotIds.add(String(id).trim());
+    }
+  }
+}
+
+export function getKnownBotIds() {
+  return discoveredBotIds;
+}
+
+export async function preloadBotConfig() {
+  try {
+    const snap = await db.collection('system').doc('botConfig').get();
+    if (snap.exists) {
+      const data = snap.data();
+      if (Array.isArray(data?.knownBotIds)) {
+        addKnownBotIds(data.knownBotIds);
+      }
+      runtimeConfig = {
+        ...DEFAULT_CONFIG,
+        ...data,
+        channels: { ...DEFAULT_CONFIG.channels, ...(data.channels || {}) },
+        roles: mergeNonEmptyRoles(DEFAULT_CONFIG.roles, data.roles),
+        activityTargets: Array.isArray(data?.activityTargets) ? data.activityTargets : [],
+      };
+    }
+  } catch {
+    // Fallback to DEFAULT_CONFIG on transient read error
+  }
+  return runtimeConfig;
+}
+
+function mergeNonEmptyRoles(baseRoles, incomingRoles = {}) {
+  const merged = { ...baseRoles };
+  for (const [key, val] of Object.entries(incomingRoles || {})) {
+    if (typeof val === 'string' && val.trim()) {
+      merged[key] = val.trim();
+    }
+  }
+  return merged;
+}
 
 export function getBotConfig() {
   return runtimeConfig;
 }
 
 export function getSiteUrl() {
-  return (runtimeConfig.websiteUrl || process.env.WEBSITE_URL || 'http://localhost:5173').replace(/\/+$/, '');
+  return (runtimeConfig.websiteUrl || process.env.WEBSITE_URL || 'https://amphoreus-site.vercel.app').replace(/\/+$/, '');
 }
 
 export function isPublicDiscordUrl(rawUrl) {
@@ -99,6 +149,38 @@ export function isGuildAuthorized(guildId) {
   return runtimeConfig.activeGuildId === guildId;
 }
 
+export function isChannelAllowedForActivity(channel, activityType = 'chat') {
+  if (!channel) return false;
+  const cfg = getBotConfig();
+  if (!cfg.activityScopeEnabled) return true;
+
+  const targets = Array.isArray(cfg.activityTargets) ? cfg.activityTargets : [];
+  if (targets.length === 0) return false;
+
+  const candidateIds = new Set(
+    [channel.id, channel.parentId, channel.parent?.parentId]
+      .filter(Boolean)
+      .map((id) => String(id).trim())
+  );
+
+  for (const rule of targets) {
+    const ruleId = String(rule?.id || '').trim();
+    if (!ruleId) continue;
+    const scope = String(rule?.scope || 'both').toLowerCase();
+    if (scope !== 'both' && scope !== activityType) continue;
+
+    if (rule.kind === 'category') {
+      if (String(channel.parentId || '') === ruleId || String(channel.parent?.parentId || '') === ruleId) {
+        return true;
+      }
+    } else if (candidateIds.has(ruleId)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function getActiveGuild(client) {
   const targetId = runtimeConfig.activeGuildId || process.env.DISCORD_GUILD_ID;
   if (targetId && client.guilds.cache.has(targetId)) {
@@ -112,7 +194,12 @@ export async function updateBotConfig(patch) {
     ...runtimeConfig,
     ...patch,
     channels: { ...runtimeConfig.channels, ...(patch.channels || {}) },
-    roles: { ...runtimeConfig.roles, ...(patch.roles || {}) },
+    roles: mergeNonEmptyRoles(runtimeConfig.roles, patch.roles),
+    activityTargets: Array.isArray(patch.activityTargets)
+      ? patch.activityTargets
+      : Array.isArray(runtimeConfig.activityTargets)
+        ? runtimeConfig.activityTargets
+        : [],
     updatedAt: new Date().toISOString(),
     _serverSyncedAt: FieldValue.serverTimestamp(),
   };
@@ -138,6 +225,12 @@ export function startBotConfigListener(client) {
             { merge: true }
           )
           .catch(() => {});
+      } else {
+        const cur = snap.data();
+        const envUrl = String(process.env.WEBSITE_URL || '').trim().replace(/\/+$/, '');
+        if (envUrl && isPublicDiscordUrl(envUrl) && cur?.websiteUrl && !isPublicDiscordUrl(cur.websiteUrl)) {
+          docRef.set({ websiteUrl: envUrl, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+        }
       }
     })
     .catch(() => {});
@@ -145,8 +238,8 @@ export function startBotConfigListener(client) {
   const applyPresence = (cfg) => {
     if (!client?.user) return;
     const text = cfg.connected
-      ? cfg.botPresenceText || 'Amphoreus Universe | /web'
-      : 'Disconnected (/connect)';
+      ? cfg.botPresenceText || 'Amphoreus Universe | /website'
+      : 'Disconnected (/server-connect)';
     client.user.setPresence({
       status: cfg.connected ? 'online' : 'idle',
       activities: [{ name: text }],
@@ -157,11 +250,15 @@ export function startBotConfigListener(client) {
     (snap) => {
       if (!snap.exists) return;
       const data = snap.data();
+      if (Array.isArray(data?.knownBotIds)) {
+        addKnownBotIds(data.knownBotIds);
+      }
       runtimeConfig = {
         ...DEFAULT_CONFIG,
         ...data,
         channels: { ...DEFAULT_CONFIG.channels, ...(data.channels || {}) },
-        roles: { ...DEFAULT_CONFIG.roles, ...(data.roles || {}) },
+        roles: mergeNonEmptyRoles(DEFAULT_CONFIG.roles, data.roles),
+        activityTargets: Array.isArray(data?.activityTargets) ? data.activityTargets : [],
       };
       applyPresence(runtimeConfig);
     },

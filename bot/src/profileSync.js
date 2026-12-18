@@ -1,5 +1,26 @@
-import { db, FieldValue, GOD_TIERS, resolveGodTierFromMember, TIER_ORDER } from './firebase.js';
-import { getActiveGuild, getBotConfig, isGuildAuthorized, updateBotConfig } from './botConfigStore.js';
+import { ChannelType, GatewayIntentBits } from 'discord.js';
+import {
+  db,
+  FieldValue,
+  GOD_TIERS,
+  resolveGodIdentityFromRoleList,
+  resolveMemberGodIdentity,
+  TIER_ORDER,
+} from './firebase.js';
+import {
+  addKnownBotIds,
+  getActiveGuild,
+  getBotConfig,
+  getKnownBotIds,
+  isGuildAuthorized,
+  updateBotConfig,
+} from './botConfigStore.js';
+
+const SEARCH_PREFIXES = 'eariotnslcudpmhgbfywkvxzjq0123456789_-.!@#';
+
+function isSnowflake(val) {
+  return /^\d{17,22}$/.test(String(val || '').trim());
+}
 
 export function getMemberAvatarUrl(member, userFallback = null) {
   if (member && typeof member.displayAvatarURL === 'function') {
@@ -12,27 +33,188 @@ export function getMemberAvatarUrl(member, userFallback = null) {
   return null;
 }
 
+function resolveRawMemberAvatarUrl(guildId, rawMember) {
+  const user = rawMember?.user;
+  if (!user?.id) return '';
+  if (rawMember?.avatar) {
+    const ext = String(rawMember.avatar).startsWith('a_') ? 'gif' : 'png';
+    return `https://cdn.discordapp.com/guilds/${guildId}/users/${user.id}/avatars/${rawMember.avatar}.${ext}?size=256`;
+  }
+  if (user.avatar) {
+    const ext = String(user.avatar).startsWith('a_') ? 'gif' : 'png';
+    return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.${ext}?size=256`;
+  }
+  try {
+    return `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(user.id) >> 22n) % 6}.png`;
+  } catch {
+    return 'https://cdn.discordapp.com/embed/avatars/0.png';
+  }
+}
+
+function buildRoleEntriesFromGuildCache(guild, roleIds = []) {
+  const entries = [];
+  for (const id of roleIds || []) {
+    const cached = guild?.roles?.cache?.get(id);
+    if (cached && cached.name !== '@everyone') {
+      entries.push(cached);
+    } else if (id) {
+      entries.push({ id, name: '', position: 0 });
+    }
+  }
+  return entries.sort((a, b) => (b.position || 0) - (a.position || 0));
+}
+
+function normalizeGuildMemberEntry(guild, member) {
+  const roleEntries = [...(member.roles?.cache?.values() || [])]
+    .filter((r) => r.name !== '@everyone')
+    .sort((a, b) => (b.position || 0) - (a.position || 0));
+  const inVoice = Boolean(guild.voiceStates?.cache?.get(member.id)?.channelId);
+  return {
+    id: member.id,
+    username: member.user.username,
+    displayName: member.displayName || member.user.globalName || member.user.username,
+    avatar: getMemberAvatarUrl(member) || resolveRawMemberAvatarUrl(guild.id, { user: member.user }),
+    isBot: Boolean(member.user?.bot),
+    roleEntries,
+    roleIds: roleEntries.map((r) => r.id),
+    roleNames: roleEntries.map((r) => r.name).filter(Boolean),
+    joinedAt: member.joinedAt ? member.joinedAt.toISOString() : null,
+    presenceStatus: member.presence?.status || (inVoice ? 'online' : null),
+    isGuildOwner: guild.ownerId === member.id,
+  };
+}
+
+function normalizeRawMemberEntry(guild, rawMember) {
+  const user = rawMember?.user;
+  if (!user?.id) return null;
+  const roleEntries = buildRoleEntriesFromGuildCache(guild, rawMember.roles);
+  const inVoice = Boolean(guild.voiceStates?.cache?.get(user.id)?.channelId);
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: rawMember.nick || user.global_name || user.username,
+    avatar: resolveRawMemberAvatarUrl(guild.id, rawMember),
+    isBot: Boolean(user.bot),
+    roleEntries,
+    roleIds: roleEntries.map((r) => r.id),
+    roleNames: roleEntries.map((r) => r.name).filter(Boolean),
+    joinedAt: rawMember.joined_at ? new Date(rawMember.joined_at).toISOString() : null,
+    presenceStatus: inVoice ? 'online' : null,
+    isGuildOwner: guild.ownerId === user.id,
+  };
+}
+
+async function discoverAllGuildMembers(client, guild, extraKnownIds = []) {
+  if (guild.roles.cache.size <= 1) {
+    await guild.roles.fetch().catch(() => {});
+  }
+
+  const entryMap = new Map();
+  const botIds = new Set();
+
+  for (const [, role] of guild.roles.cache) {
+    if (role.managed && role.tags?.botId) {
+      botIds.add(role.tags.botId);
+    }
+  }
+
+  const hasMembersIntent = Boolean(client?.options?.intents?.has?.(GatewayIntentBits.GuildMembers));
+  const hasPresencesIntent = Boolean(client?.options?.intents?.has?.(GatewayIntentBits.GuildPresences));
+  if (hasMembersIntent) {
+    const fetchedMembers = await guild.members
+      .fetch(hasPresencesIntent ? { withPresences: true } : undefined)
+      .catch(() => guild.members.cache);
+    for (const [, m] of fetchedMembers) {
+      const entry = normalizeGuildMemberEntry(guild, m);
+      entryMap.set(entry.id, entry);
+      if (entry.isBot) botIds.add(entry.id);
+    }
+  } else {
+    for (const [, m] of guild.members.cache) {
+      const entry = normalizeGuildMemberEntry(guild, m);
+      entryMap.set(entry.id, entry);
+      if (entry.isBot) botIds.add(entry.id);
+    }
+  }
+
+  const targetCount = Number(guild.memberCount) || 0;
+  // Fallback REST member discovery when Privileged Server Members Intent is off
+  if (entryMap.size < Math.max(1, targetCount - 2)) {
+    for (const ch of SEARCH_PREFIXES) {
+      if (targetCount > 0 && entryMap.size >= targetCount) break;
+      try {
+        const list = await client.rest.get(
+          `/guilds/${guild.id}/members/search?query=${encodeURIComponent(ch)}&limit=1000`
+        );
+        if (Array.isArray(list)) {
+          for (const raw of list) {
+            if (!raw?.user?.id || entryMap.has(raw.user.id)) continue;
+            const entry = normalizeRawMemberEntry(guild, raw);
+            if (entry) {
+              entryMap.set(entry.id, entry);
+              if (entry.isBot) botIds.add(entry.id);
+            }
+          }
+        }
+      } catch (err) {
+        if (err?.status === 429 && err?.retryAfter) {
+          await new Promise((r) => setTimeout(r, err.retryAfter * 1000 + 50));
+        }
+      }
+    }
+
+    // Collect additional user IDs from audit logs, active voice rooms, and existing Firestore records
+    const candidateIds = new Set(extraKnownIds.filter(isSnowflake));
+    for (const [uid] of guild.voiceStates.cache) {
+      if (isSnowflake(uid)) candidateIds.add(uid);
+    }
+    try {
+      const audit = await client.rest.get(`/guilds/${guild.id}/audit-logs?limit=100`);
+      for (const u of audit?.users || []) {
+        if (isSnowflake(u?.id)) candidateIds.add(u.id);
+      }
+    } catch {
+      // Optional audit log permission fallback
+    }
+
+    for (const uid of candidateIds) {
+      if (entryMap.has(uid)) continue;
+      const raw = await client.rest.get(`/guilds/${guild.id}/members/${uid}`).catch(() => null);
+      if (raw?.user?.id) {
+        const entry = normalizeRawMemberEntry(guild, raw);
+        if (entry) {
+          entryMap.set(entry.id, entry);
+          if (entry.isBot) botIds.add(entry.id);
+        }
+      }
+    }
+  }
+
+  addKnownBotIds(botIds);
+  return { entries: [...entryMap.values()], entryMap, discoveredBotCount: botIds.size };
+}
+
 export async function syncSingleMemberProfile(member) {
-  if (!member || member.user?.bot) return;
+  if (!member || member.user?.bot) return null;
   const cfg = getBotConfig();
-  if (!isGuildAuthorized(member.guild?.id)) return;
+  if (!isGuildAuthorized(member.guild?.id)) return null;
 
-  const avatar = getMemberAvatarUrl(member);
-  const tier = resolveGodTierFromMember(member, cfg.roles);
-  const displayName = member.displayName || member.user.globalName || member.user.username;
-  const username = member.user.username;
+  const entry = normalizeGuildMemberEntry(member.guild, member);
+  const { tier, hasGodRole, isGod } = resolveMemberGodIdentity(member, cfg.roles);
 
-  const lbRef = db.collection('leaderboard').doc(member.id);
+  const lbRef = db.collection('leaderboard').doc(entry.id);
   const lbSnap = await lbRef.get();
   const existing = lbSnap.exists ? lbSnap.data() : {};
 
   await lbRef.set(
     {
-      discordId: member.id,
-      username,
-      displayName,
-      avatar: avatar || existing.avatar || '',
+      discordId: entry.id,
+      username: entry.username,
+      displayName: entry.displayName,
+      avatar: entry.avatar || existing.avatar || '',
       tier,
+      hasGodRole,
+      discordRoleIds: entry.roleIds,
       chatXp: existing.chatXp ?? Math.round((existing.xp || 0) * 0.56),
       voiceXp: existing.voiceXp ?? Math.max(0, (existing.xp || 0) - Math.round((existing.xp || 0) * 0.56)),
       xp: existing.xp || 0,
@@ -41,53 +223,95 @@ export async function syncSingleMemberProfile(member) {
       voiceMinutes: existing.voiceMinutes || 0,
       streakDays: existing.streakDays || 1,
       favoriteGame: existing.favoriteGame || 'Amphoreus',
-      joinedGuildAt: member.joinedAt ? member.joinedAt.toISOString() : existing.joinedGuildAt || null,
-      updatedAt: existing.updatedAt || new Date().toISOString(),
+      joinedGuildAt: entry.joinedAt || existing.joinedGuildAt || null,
+      updatedAt: new Date().toISOString(),
       _serverSyncedAt: FieldValue.serverTimestamp(),
     },
     { merge: true }
   );
 
-  if (GOD_TIERS.includes(tier)) {
-    await db
-      .collection('staff')
-      .doc(member.id)
-      .set(
-        {
-          id: member.id,
-          discordId: member.id,
-          name: displayName,
-          handle: `@${username}`,
-          avatar: avatar || '',
-          tier,
-          title: `${tier} Steward`,
-          domain: member.guild?.name || 'Amphoreus Discord Realm',
-          loreQuote: 'Sworn beneath the Amphoreus Chalice.',
-          status: member.presence?.status || 'online',
-          order: TIER_ORDER[tier] || 10,
-          _serverSyncedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
+  const staffRef = db.collection('staff').doc(entry.id);
+  if (isGod || GOD_TIERS.includes(tier)) {
+    const existingStaffSnap = await staffRef.get();
+    const existingStaff = existingStaffSnap.exists ? existingStaffSnap.data() : {};
+    await staffRef.set(
+      {
+        id: entry.id,
+        discordId: entry.id,
+        name: entry.displayName,
+        handle: `@${entry.username}`,
+        avatar: entry.avatar || existingStaff.avatar || '',
+        tier,
+        hasGodRole,
+        discordRoleNames: entry.roleNames,
+        title:
+          existingStaff.title && !existingStaff.title.endsWith('Steward')
+            ? existingStaff.title
+            : `${tier} · Discord GOD`,
+        domain: member.guild?.name || 'Amphoreus Universe',
+        joinedAt: entry.joinedAt || existingStaff.joinedAt || null,
+        status: entry.presenceStatus || 'synced',
+        order: TIER_ORDER[tier] || 10,
+        _serverSyncedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } else {
+    // Automatically remove from GOD roster if role was revoked in Discord
+    await staffRef.delete().catch(() => {});
   }
+
+  return { discordId: entry.id, username: entry.username, displayName: entry.displayName, tier, hasGodRole };
+}
+
+export async function syncMemberByDiscordId(client, discordId) {
+  const uid = String(discordId || '').trim();
+  if (!isSnowflake(uid)) return null;
+  const guild = getActiveGuild(client);
+  if (!guild) return null;
+  const member = await guild.members.fetch(uid).catch(() => null);
+  if (!member) return null;
+  return syncSingleMemberProfile(member);
 }
 
 export async function syncGuildProfiles(client, explicitGuild = null) {
   const cfg = getBotConfig();
   const guild = explicitGuild || getActiveGuild(client);
   if (!guild) {
-    return { syncedMembers: 0, syncedGods: 0, channelsCount: 0, rolesCount: 0, guildName: 'None' };
+    return { syncedMembers: 0, syncedGods: 0, botCount: 0, humanCount: 0, channelsCount: 0, rolesCount: 0, guildName: 'None' };
   }
 
-  const members = await guild.members.fetch().catch(() => guild.members.cache);
+  const [existingLb, existingAdv, existingStaff] = await Promise.all([
+    db.collection('leaderboard').get(),
+    db.collection('adventurers').get(),
+    db.collection('staff').get(),
+  ]);
+
+  const lbMap = new Map();
+  const staffMap = new Map();
+  const trackedMemberIds = new Set();
+
+  existingLb.forEach((docSnap) => {
+    lbMap.set(docSnap.id, docSnap.data());
+    if (isSnowflake(docSnap.id)) trackedMemberIds.add(docSnap.id);
+  });
+  existingAdv.forEach((docSnap) => {
+    if (isSnowflake(docSnap.id)) trackedMemberIds.add(docSnap.id);
+  });
+  existingStaff.forEach((docSnap) => {
+    staffMap.set(docSnap.id, docSnap.data());
+    if (isSnowflake(docSnap.id)) trackedMemberIds.add(docSnap.id);
+  });
+
+  const { entries, entryMap, discoveredBotCount } = await discoverAllGuildMembers(client, guild, [
+    ...trackedMemberIds,
+  ]);
+
   let batch = db.batch();
   let ops = 0;
   let syncedMembers = 0;
   let syncedGods = 0;
-
-  const existingLb = await db.collection('leaderboard').get();
-  const lbMap = new Map();
-  existingLb.forEach((docSnap) => lbMap.set(docSnap.id, docSnap.data()));
+  const activeGodIds = new Set();
 
   const commitIfFull = async () => {
     if (ops >= 400) {
@@ -97,24 +321,28 @@ export async function syncGuildProfiles(client, explicitGuild = null) {
     }
   };
 
-  for (const [, member] of members) {
-    if (member.user.bot) continue;
+  for (const entry of entries) {
+    if (entry.isBot) continue;
 
-    const avatar = getMemberAvatarUrl(member);
-    const tier = resolveGodTierFromMember(member, cfg.roles);
-    const displayName = member.displayName || member.user.globalName || member.user.username;
-    const username = member.user.username;
-    const existing = lbMap.get(member.id) || {};
+    const { tier, hasGodRole, isGod } = resolveGodIdentityFromRoleList(
+      entry.roleEntries,
+      cfg.roles,
+      entry.isGuildOwner
+    );
 
-    const lbRef = db.collection('leaderboard').doc(member.id);
+    const existing = lbMap.get(entry.id) || {};
+    const lbRef = db.collection('leaderboard').doc(entry.id);
     batch.set(
       lbRef,
       {
-        discordId: member.id,
-        username,
-        displayName,
-        avatar: avatar || existing.avatar || '',
+        discordId: entry.id,
+        username: entry.username,
+        displayName: entry.displayName,
+        avatar: entry.avatar || existing.avatar || '',
+        isBot: false,
         tier,
+        hasGodRole,
+        discordRoleIds: entry.roleIds,
         chatXp: existing.chatXp ?? Math.round((existing.xp || 0) * 0.56),
         voiceXp: existing.voiceXp ?? Math.max(0, (existing.xp || 0) - Math.round((existing.xp || 0) * 0.56)),
         xp: existing.xp || 0,
@@ -123,7 +351,7 @@ export async function syncGuildProfiles(client, explicitGuild = null) {
         voiceMinutes: existing.voiceMinutes || 0,
         streakDays: existing.streakDays || 1,
         favoriteGame: existing.favoriteGame || 'Amphoreus',
-        joinedGuildAt: member.joinedAt ? member.joinedAt.toISOString() : existing.joinedGuildAt || null,
+        joinedGuildAt: entry.joinedAt || existing.joinedGuildAt || null,
         updatedAt: existing.updatedAt || new Date().toISOString(),
         _serverSyncedAt: FieldValue.serverTimestamp(),
       },
@@ -133,22 +361,29 @@ export async function syncGuildProfiles(client, explicitGuild = null) {
     syncedMembers += 1;
     await commitIfFull();
 
-    if (GOD_TIERS.includes(tier)) {
+    if (isGod || GOD_TIERS.includes(tier)) {
       syncedGods += 1;
-      const staffRef = db.collection('staff').doc(member.id);
+      activeGodIds.add(entry.id);
+      const prevStaff = staffMap.get(entry.id) || {};
+      const staffRef = db.collection('staff').doc(entry.id);
       batch.set(
         staffRef,
         {
-          id: member.id,
-          discordId: member.id,
-          name: displayName,
-          handle: `@${username}`,
-          avatar: avatar || '',
+          id: entry.id,
+          discordId: entry.id,
+          name: entry.displayName,
+          handle: `@${entry.username}`,
+          avatar: entry.avatar || prevStaff.avatar || '',
           tier,
-          title: `${tier} Steward`,
+          hasGodRole,
+          discordRoleNames: entry.roleNames,
+          title:
+            prevStaff.title && !prevStaff.title.endsWith('Steward')
+              ? prevStaff.title
+              : `${tier} · Discord GOD`,
           domain: guild.name,
-          loreQuote: 'Sworn beneath the Amphoreus Chalice.',
-          status: member.presence?.status || 'online',
+          joinedAt: entry.joinedAt || prevStaff.joinedAt || null,
+          status: entry.presenceStatus || 'synced',
           order: TIER_ORDER[tier] || 10,
           _serverSyncedAt: FieldValue.serverTimestamp(),
         },
@@ -159,13 +394,45 @@ export async function syncGuildProfiles(client, explicitGuild = null) {
     }
   }
 
+  // Remove dummy/bot entries or members whose GOD role was removed on Discord
+  if (entries.length > 0) {
+    const knownBots = getKnownBotIds();
+    for (const [lbDocId] of lbMap) {
+      if (!isSnowflake(lbDocId) || knownBots.has(lbDocId) || entryMap.get(lbDocId)?.isBot) {
+        batch.delete(db.collection('leaderboard').doc(lbDocId));
+        ops += 1;
+        await commitIfFull();
+      }
+    }
+    for (const [staffDocId] of staffMap) {
+      if (!isSnowflake(staffDocId) || (entryMap.has(staffDocId) && !activeGodIds.has(staffDocId))) {
+        batch.delete(db.collection('staff').doc(staffDocId));
+        ops += 1;
+        await commitIfFull();
+      }
+    }
+  }
+
   if (ops > 0) {
     await batch.commit();
   }
 
-  // Publish available text channels & roles so Admin Dashboard has instant autocomplete suggestions
+  if (guild.channels.cache.size === 0) {
+    await guild.channels.fetch().catch(() => {});
+  }
+
   const availableChannels = guild.channels.cache
-    .filter((ch) => ch.isTextBased())
+    .filter((ch) => ch.isTextBased() && !ch.isThread() && !ch.isVoiceBased())
+    .map((ch) => ({ id: ch.id, name: ch.name, parentId: ch.parentId || '' }))
+    .slice(0, 80);
+
+  const availableVoiceChannels = guild.channels.cache
+    .filter((ch) => ch.isVoiceBased())
+    .map((ch) => ({ id: ch.id, name: ch.name, parentId: ch.parentId || '' }))
+    .slice(0, 60);
+
+  const availableCategories = guild.channels.cache
+    .filter((ch) => ch.type === ChannelType.GuildCategory)
     .map((ch) => ({ id: ch.id, name: ch.name }))
     .slice(0, 40);
 
@@ -177,13 +444,19 @@ export async function syncGuildProfiles(client, explicitGuild = null) {
   await updateBotConfig({
     activeGuildId: guild.id,
     activeGuildName: guild.name,
+    knownBotIds: [...getKnownBotIds()],
     availableChannels,
+    availableVoiceChannels,
+    availableCategories,
     availableRoles,
   });
 
+  const humanCount = entries.filter((e) => !e.isBot).length;
   return {
     syncedMembers,
     syncedGods,
+    botCount: discoveredBotCount,
+    humanCount,
     channelsCount: availableChannels.length,
     rolesCount: availableRoles.length,
     guildName: guild.name,
@@ -198,6 +471,14 @@ export function registerProfileSyncListeners(client) {
       await syncSingleMemberProfile(member);
     } catch (err) {
       console.error('[ProfileSync] guildMemberAdd error:', err.message);
+    }
+  });
+
+  client.on('guildMemberRemove', async (member) => {
+    try {
+      await db.collection('staff').doc(member.id).delete().catch(() => {});
+    } catch {
+      // Non-blocking cleanup
     }
   });
 
@@ -224,13 +505,36 @@ export function registerProfileSyncListeners(client) {
     }
   });
 
+  client.on('presenceUpdate', async (_oldPresence, newPresence) => {
+    try {
+      const member = newPresence?.member;
+      if (!member || member.user?.bot) return;
+      const cfg = getBotConfig();
+      if (!isGuildAuthorized(member.guild?.id)) return;
+      const { isGod } = resolveMemberGodIdentity(member, cfg.roles);
+      if (!isGod) return;
+      await db
+        .collection('staff')
+        .doc(member.id)
+        .set(
+          {
+            status: newPresence?.status || 'offline',
+            _serverSyncedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+    } catch {
+      // Non-blocking presence update for GOD roster
+    }
+  });
+
   const interval = setInterval(() => {
     const cfg = getBotConfig();
     if (!cfg.connected || !cfg.autoSyncAvatars) return;
     syncGuildProfiles(client).catch((err) =>
       console.error('[ProfileSync] periodic sync error:', err.message)
     );
-  }, 600_000);
+  }, 180_000);
 
   return () => clearInterval(interval);
 }

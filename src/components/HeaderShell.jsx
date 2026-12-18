@@ -50,7 +50,15 @@ export default function HeaderShell() {
   useEffect(() => {
     updatePill();
     window.addEventListener('resize', updatePill);
-    return () => window.removeEventListener('resize', updatePill);
+    let observer;
+    if (typeof ResizeObserver !== 'undefined' && navRef.current) {
+      observer = new ResizeObserver(updatePill);
+      observer.observe(navRef.current);
+    }
+    return () => {
+      window.removeEventListener('resize', updatePill);
+      observer?.disconnect();
+    };
   }, [updatePill, isGuildRegistered]);
 
   const handleNav = (id) => {
@@ -61,7 +69,12 @@ export default function HeaderShell() {
   return (
     <header className="site-header">
       <div className="header-main">
-        <button type="button" onClick={() => handleNav('home')} aria-label="Amphoreus Universe Home">
+        <button
+          type="button"
+          className="brand-trigger"
+          onClick={() => handleNav('home')}
+          aria-label="Amphoreus Universe Home"
+        >
           <AmphoreusLogo size={34} showText />
         </button>
 
@@ -107,7 +120,10 @@ export default function HeaderShell() {
             title="Inspect live Discord Bot & Firebase telemetry"
           >
             <span className={`pulse-beacon ${botStatus.online ? '' : 'offline'}`} aria-hidden="true" />
-            <span className="mono">{botStatus.onlineCount} LIVE</span>
+            <span className="pulse-label mono">
+              <span>{botStatus.onlineCount}</span>
+              <span>LIVE</span>
+            </span>
           </button>
 
           <button
@@ -135,8 +151,7 @@ export default function HeaderShell() {
           ) : (
             <button
               type="button"
-              className="action-primary"
-              style={{ padding: '8px 16px', borderRadius: '999px' }}
+              className="action-primary header-login-btn"
               onClick={() => setAuthModalOpen(true)}
             >
               Login Discord

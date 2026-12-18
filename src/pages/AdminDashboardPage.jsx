@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, BarChart3, Database, Link2, Pin, Plus, Power, RefreshCw, Save, Send, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
+import { Activity, BarChart3, Database, Folder, Hash, Link2, Pin, Plus, Power, RefreshCw, Save, Send, ShieldAlert, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { GOD_HIERARCHY } from '../data/seedData';
 import AmphoreusLogo from '../components/AmphoreusLogo';
@@ -10,6 +10,7 @@ import RealtimeStatsPanel from '../components/RealtimeStatsPanel';
 import TierBadge from '../components/TierBadge';
 import ToggleSwitch from '../components/ToggleSwitch';
 import { formatVoiceDuration, getDayKey, getIsoWeekKey } from '../utils/activityStatsHelpers';
+import { stripDiscordEmoji } from '../utils/discordAuth';
 
 const TABS = [
   { id: 'overview', label: 'Bridge & Telemetry' },
@@ -70,9 +71,126 @@ function LatencySparkline({ history, currentPing }) {
 function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, triggerBotAction }) {
   const [cfg, setCfg] = useState(() => ({
     ...botConfig,
+    activityScopeEnabled: Boolean(botConfig.activityScopeEnabled),
+    activityTargets: Array.isArray(botConfig.activityTargets) ? botConfig.activityTargets : [],
     channels: { ...(botConfig.channels || {}) },
     roles: { ...(botConfig.roles || {}) },
   }));
+  const [newTarget, setNewTarget] = useState({ id: '', kind: 'category', scope: 'both', name: '' });
+  const [targetError, setTargetError] = useState('');
+
+  const availableChannels = botConfig.availableChannels || [];
+  const availableVoiceChannels = botConfig.availableVoiceChannels || [];
+  const availableCategories = botConfig.availableCategories || [];
+  const availableRoles = botConfig.availableRoles || [];
+
+  const activeTargets = Array.isArray(cfg.activityTargets) ? cfg.activityTargets : [];
+
+  const discordTargetOptions = [
+    ...availableCategories.map((c) => {
+      const cleanName = stripDiscordEmoji(c.name) || c.name;
+      return {
+        value: `category:${c.id}`,
+        label: `[CATEGORY] ${cleanName}`,
+        hint: `Seluruh channel chat, thread & voice di kategori ${cleanName}`,
+        meta: { id: c.id, kind: 'category', scope: 'both', name: cleanName },
+      };
+    }),
+    ...availableChannels.map((ch) => {
+      const cleanName = stripDiscordEmoji(ch.name) || ch.name;
+      return {
+        value: `channel:${ch.id}`,
+        label: `[CHAT] #${cleanName}`,
+        hint: `Text Channel ID ${ch.id}`,
+        meta: { id: ch.id, kind: 'channel', scope: 'chat', name: `#${cleanName}` },
+      };
+    }),
+    ...availableVoiceChannels.map((vc) => {
+      const cleanName = stripDiscordEmoji(vc.name) || vc.name;
+      return {
+        value: `voice:${vc.id}`,
+        label: `[VOICE] ${cleanName}`,
+        hint: `Voice Channel ID ${vc.id}`,
+        meta: { id: vc.id, kind: 'channel', scope: 'voice', name: cleanName },
+      };
+    }),
+  ];
+
+  const resolveKnownTargetMeta = (rawId) => {
+    const clean = String(rawId || '').trim();
+    const cat = availableCategories.find((c) => c.id === clean);
+    if (cat) return { kind: 'category', name: stripDiscordEmoji(cat.name) || cat.name, suggestedScope: 'both' };
+    const tc = availableChannels.find((c) => c.id === clean);
+    if (tc) return { kind: 'channel', name: `#${stripDiscordEmoji(tc.name) || tc.name}`, suggestedScope: 'chat' };
+    const vc = availableVoiceChannels.find((c) => c.id === clean);
+    if (vc) return { kind: 'channel', name: stripDiscordEmoji(vc.name) || vc.name, suggestedScope: 'voice' };
+    return null;
+  };
+
+  const handleToggleActivityScope = async (nextEnabled) => {
+    setCfg((prev) => ({ ...prev, activityScopeEnabled: nextEnabled }));
+    await updateBotConfig({
+      activityScopeEnabled: nextEnabled,
+      activityTargets: activeTargets,
+    });
+  };
+
+  const handleAddActivityTarget = async () => {
+    const cleanId = String(newTarget.id || '').trim();
+    if (!/^\d{17,22}$/.test(cleanId)) {
+      setTargetError('Masukkan Channel ID / Category ID Discord yang valid (17-22 digit angka).');
+      return;
+    }
+    setTargetError('');
+    const known = resolveKnownTargetMeta(cleanId);
+    const entry = {
+      id: cleanId,
+      kind: known?.kind || newTarget.kind || 'channel',
+      scope: newTarget.scope || known?.suggestedScope || 'both',
+      name:
+        String(newTarget.name || '').trim() ||
+        known?.name ||
+        (newTarget.kind === 'category' ? `Category ${cleanId.slice(-4)}` : `Channel ${cleanId.slice(-4)}`),
+    };
+    const nextTargets = [entry, ...activeTargets.filter((t) => t.id !== cleanId)];
+    setCfg((prev) => ({
+      ...prev,
+      activityScopeEnabled: true,
+      activityTargets: nextTargets,
+    }));
+    setNewTarget({ id: '', kind: 'category', scope: 'both', name: '' });
+    await updateBotConfig({
+      activityScopeEnabled: true,
+      activityTargets: nextTargets,
+    });
+  };
+
+  const handleRemoveActivityTarget = async (targetId) => {
+    const nextTargets = activeTargets.filter((t) => t.id !== targetId);
+    setCfg((prev) => ({
+      ...prev,
+      activityTargets: nextTargets,
+    }));
+    await updateBotConfig({
+      activityScopeEnabled: Boolean(cfg.activityScopeEnabled),
+      activityTargets: nextTargets,
+    });
+  };
+
+  const handleCycleTargetScope = async (targetId) => {
+    const order = ['both', 'chat', 'voice'];
+    const nextTargets = activeTargets.map((t) => {
+      if (t.id !== targetId) return t;
+      const idx = order.indexOf(t.scope || 'both');
+      const nextScope = order[(idx + 1) % order.length];
+      return { ...t, scope: nextScope };
+    });
+    setCfg((prev) => ({ ...prev, activityTargets: nextTargets }));
+    await updateBotConfig({
+      activityScopeEnabled: Boolean(cfg.activityScopeEnabled),
+      activityTargets: nextTargets,
+    });
+  };
 
   const handleChannelChange = (key, value) => {
     setCfg((prev) => ({
@@ -103,6 +221,8 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
       voiceXpPerMinute: Number(cfg.voiceXpPerMinute) || 12,
       autoSyncAvatars: cfg.autoSyncAvatars,
       autoPostOutbox: cfg.autoPostOutbox,
+      activityScopeEnabled: Boolean(cfg.activityScopeEnabled),
+      activityTargets: activeTargets,
       welcomeMessageEnabled: cfg.welcomeMessageEnabled,
       welcomeBotMode: cfg.welcomeBotMode,
       welcomeMessageTemplate: cfg.welcomeMessageTemplate,
@@ -118,9 +238,6 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
       roles: cfg.roles,
     });
   };
-
-  const availableChannels = botConfig.availableChannels || [];
-  const availableRoles = botConfig.availableRoles || [];
 
   return (
     <form onSubmit={saveAll}>
@@ -177,7 +294,7 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
             {botStatus.guildName || cfg.activeGuildName || 'Unbound'}
           </div>
           <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
-            ID: {cfg.activeGuildId || botStatus.guildId || 'Run /connect'} | {botStatus.memberCount} Members
+            ID: {cfg.activeGuildId || botStatus.guildId || 'Run /server-connect'} | {botStatus.humanCount} Humans · {botStatus.botCount} Bots
           </div>
         </div>
 
@@ -190,7 +307,7 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
             </strong>
           </div>
           <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
-            {botStatus.botTag} | {botStatus.onlineCount} Online | {botStatus.voiceActiveCount} Voice
+            {botStatus.botTag} | {botStatus.onlineCount} Users Online | {botStatus.voiceActiveCount} Voice
           </div>
         </div>
 
@@ -463,11 +580,11 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
               className="field-line mono"
               value={cfg.activeGuildId || ''}
               onChange={(e) => setCfg({ ...cfg, activeGuildId: e.target.value })}
-              placeholder="Otomatis terisi oleh /connect"
+              placeholder="Otomatis terisi oleh /server-connect"
             />
           </div>
           <div className="field-stack">
-            <label className="field-label" htmlFor="bs-web-url">Website Public URL (/web)</label>
+            <label className="field-label" htmlFor="bs-web-url">Website Public URL (/website)</label>
             <input
               id="bs-web-url"
               className="field-line mono"
@@ -597,6 +714,188 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
             onChange={(val) => setCfg({ ...cfg, autoPostOutbox: val })}
             label="Auto-Post Konten Website ke Discord"
           />
+        </div>
+      </div>
+
+      {/* 8. Filter Channel & Category Deteksi Aktivitas Chat & Voice */}
+      <div style={{ padding: '24px 0', borderTop: '1px solid var(--rule-hairline)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <span className="kicker">Channel & Category Activity Filter</span>
+            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Filter Deteksi Chat &amp; Voice</h3>
+            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
+              Batasi penghitungan aktivitas chat, voice, statistik, dan XP hanya pada Channel ID atau Category ID
+              tertentu. Jika memakai <strong>Category ID</strong>, seluruh channel (chat, thread, dan voice) di
+              dalam kategori tersebut otomatis ikut terdeteksi.
+            </p>
+          </div>
+          <ToggleSwitch
+            checked={Boolean(cfg.activityScopeEnabled)}
+            onChange={handleToggleActivityScope}
+            label="Hanya Deteksi Channel / Category Terdaftar"
+          />
+        </div>
+
+        <div className="inline-form-grid" style={{ marginTop: '16px' }}>
+          {discordTargetOptions.length > 0 && (
+            <div className="field-stack">
+              <label className="field-label" htmlFor="bs-act-pick">Pilih dari Server Discord</label>
+              <CustomSelect
+                id="bs-act-pick"
+                value=""
+                placeholder="Pilih Category / Chat / Voice..."
+                onChange={(val) => {
+                  const found = discordTargetOptions.find((o) => o.value === val);
+                  if (found) {
+                    setTargetError('');
+                    setNewTarget(found.meta);
+                  }
+                }}
+                options={discordTargetOptions}
+              />
+            </div>
+          )}
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-act-id">Channel ID / Category ID</label>
+            <input
+              id="bs-act-id"
+              className="field-line mono"
+              value={newTarget.id}
+              onChange={(e) => {
+                const val = e.target.value;
+                const known = resolveKnownTargetMeta(val);
+                setTargetError('');
+                setNewTarget((prev) => ({
+                  ...prev,
+                  id: val,
+                  kind: known?.kind || prev.kind,
+                  scope: known?.suggestedScope || prev.scope,
+                  name: known?.name || prev.name,
+                }));
+              }}
+              placeholder="Tempel Channel ID atau Category ID"
+            />
+          </div>
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-act-kind">Tipe ID</label>
+            <CustomSelect
+              id="bs-act-kind"
+              value={newTarget.kind}
+              onChange={(val) => setNewTarget((prev) => ({ ...prev, kind: val }))}
+              options={[
+                { value: 'category', label: 'Category ID (Seluruh Isi Kategori)', hint: 'Deteksi semua channel di dalam kategori' },
+                { value: 'channel', label: 'Channel ID (Channel Tunggal)', hint: 'Deteksi hanya channel & thread terkait' },
+              ]}
+            />
+          </div>
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-act-scope">Aktivitas yang Dideteksi</label>
+            <CustomSelect
+              id="bs-act-scope"
+              value={newTarget.scope}
+              onChange={(val) => setNewTarget((prev) => ({ ...prev, scope: val }))}
+              options={[
+                { value: 'both', label: 'Chat & Voice', hint: 'Deteksi pesan dan voice room' },
+                { value: 'chat', label: 'Hanya Chat', hint: 'Deteksi pesan text saja' },
+                { value: 'voice', label: 'Hanya Voice', hint: 'Deteksi voice channel saja' },
+              ]}
+            />
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginTop: '10px' }}>
+          <span className="mono" style={{ fontSize: '0.74rem', color: targetError ? 'var(--accent-terracotta)' : 'var(--ink-muted)' }}>
+            {targetError ||
+              (cfg.activityScopeEnabled
+                ? activeTargets.length > 0
+                  ? `AKTIF: Hanya mendeteksi ${activeTargets.length} Channel/Category terdaftar.`
+                  : 'PERHATIAN: Filter aktif tetapi belum ada target — semua aktivitas chat & voice tidak dicatat.'
+                : 'MODE NON-TERFILTER: Semua channel chat & voice saat ini terdeteksi (tambahkan target untuk membatasi).')}
+          </span>
+          <button
+            type="button"
+            className="action-primary"
+            style={{ padding: '8px 16px', fontSize: '0.8rem' }}
+            onClick={handleAddActivityTarget}
+          >
+            <Plus size={14} />
+            <span>Tambah Target</span>
+          </button>
+        </div>
+
+        <div className="stream-list" style={{ marginTop: '16px' }}>
+          {activeTargets.length === 0 ? (
+            <p style={{ color: 'var(--ink-muted)', padding: '14px 0', fontSize: '0.86rem' }}>
+              Belum ada Channel ID atau Category ID yang didaftarkan.
+            </p>
+          ) : (
+            activeTargets.map((item) => {
+              const Icon = item.kind === 'category' ? Folder : item.scope === 'voice' ? Volume2 : Hash;
+              const scopeLabel =
+                item.scope === 'chat' ? 'HANYA CHAT' : item.scope === 'voice' ? 'HANYA VOICE' : 'CHAT & VOICE';
+              return (
+                <div
+                  key={item.id}
+                  className="stream-row"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', padding: '12px 0' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                    <Icon size={16} color={item.kind === 'category' ? 'var(--accent-bronze)' : 'var(--accent-cobalt)'} />
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <strong>{stripDiscordEmoji(item.name || '') || item.name || item.id}</strong>
+                        <span
+                          className="mono"
+                          style={{
+                            fontSize: '0.68rem',
+                            fontWeight: 600,
+                            border: '1px solid var(--rule-hairline)',
+                            borderRadius: '999px',
+                            padding: '2px 8px',
+                            color: item.kind === 'category' ? 'var(--accent-bronze)' : 'var(--ink-secondary)',
+                          }}
+                        >
+                          {item.kind === 'category' ? 'CATEGORY' : 'CHANNEL'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCycleTargetScope(item.id)}
+                          title="Klik untuk ganti cakupan (Chat & Voice / Hanya Chat / Hanya Voice)"
+                          className="mono"
+                          style={{
+                            fontSize: '0.68rem',
+                            fontWeight: 600,
+                            border: '1px solid var(--accent-laurel)',
+                            borderRadius: '999px',
+                            padding: '2px 8px',
+                            color: 'var(--accent-laurel)',
+                          }}
+                        >
+                          {scopeLabel}
+                        </button>
+                      </div>
+                      <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
+                        ID: {item.id}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="action-subtle"
+                    onClick={() => handleRemoveActivityTarget(item.id)}
+                    style={{ color: 'var(--accent-terracotta)', fontSize: '0.78rem' }}
+                  >
+                    <Trash2 size={14} />
+                    <span>Hapus</span>
+                  </button>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
 
@@ -831,7 +1130,7 @@ export default function AdminDashboardPage() {
                     {[
                       ['Sync Mode', liveSyncSource === 'firebase' ? 'Firebase Firestore Live' : 'Local Realtime Preview'],
                       ['Bot Identity', `${botStatus.botTag} (${botStatus.online ? 'ONLINE' : 'OFFLINE'})`],
-                      ['Guild', `${botStatus.guildName} (${botStatus.memberCount} members)`],
+                      ['Guild', `${botStatus.guildName} (${botStatus.humanCount} humans · ${botStatus.botCount} bots)`],
                       ['Latency', `${botStatus.pingMs} ms`],
                       ['Last Heartbeat', new Date(botStatus.lastHeartbeat).toLocaleString()],
                     ].map(([k, v]) => (

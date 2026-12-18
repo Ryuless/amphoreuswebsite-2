@@ -87,77 +87,92 @@ export const TITLE_RARITIES = {
 
 export const GUILD_RACES = [
   {
-    id: 'Okheman',
-    label: 'Okheman',
-    origin: 'Citadel of Okhema',
-    summary: 'Warga kota suci terakhir yang tangguh dan serba bisa menjaga nyala Coreflame.',
-    trait: '+10% Bonus EXP untuk semua Quest Guild',
-    iconKey: 'Sun',
-  },
-  {
-    id: 'Chrysos Kin',
-    label: 'Chrysos Kin',
-    origin: 'Golden Ichors',
-    summary: 'Keturunan darah keemasan dengan naluri kepemimpinan dan afinitas perbendaharaan tinggi.',
-    trait: '+25 Starter Coins & +10% Coins Yield pada Quest',
-    iconKey: 'Sparkles',
-  },
-  {
-    id: 'Castrum Born',
-    label: 'Castrum Born',
-    origin: 'Castrum Kremnos',
-    summary: 'Ksatria benteng barat yang unggul dalam ekspedisi voice raid dan turnamen panjang.',
-    trait: '+15% Voice Quest EXP Synergy',
-    iconKey: 'Swords',
-  },
-  {
-    id: 'Nymphkin',
-    label: 'Nymphkin',
-    origin: 'Whispering Grove',
-    summary: 'Penjaga ingatan alam, arsiparis seni Galery, serta pemersatu warga baru.',
-    trait: '+15% Bonus Reputasi saat menyelesaikan Quest',
+    id: 'Human',
+    label: 'Human',
+    origin: 'Citadel Commons',
+    summary: 'Warga serba bisa yang cepat beradaptasi di kanal komunitas maupun kerja tim guild.',
+    trait: '+15 Starter Coins & +6% Bonus EXP semua Quest',
+    starterCoins: 265,
+    bonuses: { expAll: 1.06 },
     iconKey: 'Compass',
   },
   {
-    id: 'Aetherborn',
-    label: 'Aetherborn',
-    origin: 'Outer Firmament',
-    summary: 'Pengembara batas bintang yang cakap membedah lore misteri dan pesan lintas kanal.',
-    trait: '+15% Chat Quest EXP Synergy',
-    iconKey: 'Eye',
+    id: 'Elf',
+    label: 'Elf',
+    origin: 'Whispering Canopy',
+    summary: 'Penjaga arsip kuno dengan ketelitian tinggi pada diskusi lore, seni, dan kanal teks.',
+    trait: '+10% Chat Quest EXP & +6% Bonus Reputasi Quest',
+    starterCoins: 250,
+    bonuses: { expChat: 1.1, repMult: 1.06 },
+    iconKey: 'Sparkles',
+  },
+  {
+    id: 'Dwaft',
+    label: 'Dwaft',
+    origin: 'Deepforge Bastion',
+    summary: 'Penempa berdisiplin tinggi yang unggul mengelola perbekalan Coins dan raid panjang.',
+    trait: '+15 Starter Coins & +8% Coins Yield semua Quest',
+    starterCoins: 265,
+    bonuses: { coinAll: 1.08 },
+    iconKey: 'Shield',
+  },
+  {
+    id: 'Demon',
+    label: 'Demon',
+    origin: 'Abyssal Frontier',
+    summary: 'Petarung berisiko tinggi yang terbiasa menuntaskan misi khusus dan voice ekspedisi.',
+    trait: '+10% Coins pada Dark & Special Quest, +6% Voice Quest EXP',
+    starterCoins: 250,
+    bonuses: { coinDark: 1.1, expVoice: 1.06 },
+    iconKey: 'Flame',
+  },
+  {
+    id: 'Angel',
+    label: 'Angel',
+    origin: 'Celestial Zenith',
+    summary: 'Utusan bercahaya yang menumbuhkan harmoni komunitas serta kehormatan Sanctum.',
+    trait: '+10% Bonus Reputasi Quest & +6% Sanctum / Weekly EXP',
+    starterCoins: 250,
+    bonuses: { repMult: 1.1, expSanctumOrWeekly: 1.06 },
+    iconKey: 'Sun',
   },
 ];
 
 export const GUILD_CLASSES = [
   {
-    id: 'Vanguard',
-    label: 'Vanguard',
-    focus: 'Co-op Raid & Tournament Frontline',
-    perk: '+15% XP Bonus on Voice Expeditions',
+    id: 'Swordman',
+    label: 'Swordman',
+    focus: 'Frontline Co-op & Voice Squad',
+    perk: '+10% EXP Bonus pada Voice Quest',
+    bonuses: { expVoice: 1.1 },
   },
   {
-    id: 'Scholar',
-    label: 'Scholar',
-    focus: 'Lore Archives & Community Discussion',
-    perk: '+15% Coins Bonus on Daily Chat Quests',
+    id: 'Archery',
+    label: 'Archery',
+    focus: 'Precision Recon & Daily Momentum',
+    perk: '+8% EXP Bonus pada Daily Quest',
+    bonuses: { expDaily: 1.08 },
   },
   {
-    id: 'Starweaver',
-    label: 'Starweaver',
-    focus: 'Galery Artistry & Event Orchestration',
-    perk: '+20% Bonus Reputation from Community Events',
+    id: 'Mage',
+    label: 'Mage',
+    focus: 'Arcane Archives & Chat Discussions',
+    perk: '+10% EXP Bonus pada Chat Quest',
+    bonuses: { expChat: 1.1 },
   },
   {
-    id: 'Warden',
-    label: 'Warden',
-    focus: 'Welcome Support & Squad Coordination',
-    perk: '+10 Reputation Shield per Weekly Cycle',
+    id: 'Alchemist',
+    label: 'Alchemist',
+    focus: 'Elixir Crafting & Reputation Diplomacy',
+    perk: '+8% Bonus Reputasi & +5% Coins pada Quest',
+    bonuses: { repMult: 1.08, coinAll: 1.05 },
   },
   {
-    id: 'Shadowblade',
-    label: 'Shadowblade',
-    focus: 'High-Risk Bounties & Twilight Trials',
-    perk: '+15% Coins Bonus on Special Guild Contracts',
+    id: 'Blacksmith',
+    label: 'Blacksmith',
+    focus: 'Forge Treasury & Guild Logistics',
+    perk: '+10% Coins Bonus pada semua Quest',
+    bonuses: { coinAll: 1.1 },
   },
 ];
 
@@ -167,6 +182,47 @@ export function getRaceMeta(raceId) {
 
 export function getClassMeta(classId) {
   return GUILD_CLASSES.find((c) => c.id.toLowerCase() === String(classId || '').toLowerCase()) || GUILD_CLASSES[0];
+}
+
+export function getStarterCoinsForRace(raceId) {
+  return getRaceMeta(raceId).starterCoins || 250;
+}
+
+/**
+ * Computes balanced quest reward multipliers from combined Race + Class traits.
+ */
+export function calculateGuildQuestReward(quest, guildRace, guildClass) {
+  const raceB = getRaceMeta(guildRace).bonuses || {};
+  const classB = getClassMeta(guildClass).bonuses || {};
+
+  let expMult = 1;
+  if (raceB.expAll) expMult *= raceB.expAll;
+  if (raceB.expChat && quest.metricType === 'chat') expMult *= raceB.expChat;
+  if (raceB.expVoice && quest.metricType === 'voice') expMult *= raceB.expVoice;
+  if (raceB.expSanctumOrWeekly && (quest.cycle === 'sanctum' || quest.cycle === 'weekly')) {
+    expMult *= raceB.expSanctumOrWeekly;
+  }
+  if (classB.expVoice && quest.metricType === 'voice') expMult *= classB.expVoice;
+  if (classB.expDaily && quest.cycle === 'daily') expMult *= classB.expDaily;
+  if (classB.expChat && quest.metricType === 'chat') expMult *= classB.expChat;
+
+  let coinMult = 1;
+  if (raceB.coinAll) coinMult *= raceB.coinAll;
+  if (raceB.coinDark && (quest.cycle === 'dark' || quest.cycle === 'sanctum')) coinMult *= raceB.coinDark;
+  if (classB.coinAll) coinMult *= classB.coinAll;
+
+  let repMult = 1;
+  if (raceB.repMult && quest.rewardRep > 0) repMult *= raceB.repMult;
+  if (classB.repMult && quest.rewardRep > 0) repMult *= classB.repMult;
+
+  return {
+    xpBonus: Math.round((quest.rewardXp || 0) * expMult),
+    coinsBonus: Math.round((quest.rewardCoins || 0) * coinMult),
+    repBonus:
+      (quest.rewardRep || 0) > 0
+        ? Math.round(quest.rewardRep * repMult)
+        : quest.rewardRep || 0,
+  };
 }
 
 export function clampReputation(val) {

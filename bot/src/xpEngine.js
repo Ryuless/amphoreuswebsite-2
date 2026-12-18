@@ -1,13 +1,41 @@
 import { computeLevelFromXp, db, FieldValue, resolveGodTierFromMember } from './firebase.js';
-import { getBotConfig, isGuildAuthorized } from './botConfigStore.js';
+import { getBotConfig, isChannelAllowedForActivity, isGuildAuthorized } from './botConfigStore.js';
 import { getMemberAvatarUrl } from './profileSync.js';
-import { getDayKey, getIsoWeekKey, syncLiveVoiceSnapshot, trackChatActivity, trackVoiceActivity } from './activityTracker.js';
+import {
+  getDayKey,
+  getIsoWeekKey,
+  markDiscordMemberActive,
+  syncLiveVoiceSnapshot,
+  trackChatActivity,
+  trackVoiceActivity,
+} from './activityTracker.js';
 
 const messageCooldowns = new Map();
 const voiceSessions = new Map();
 
 function clampRep(val) {
   return Math.max(-1000, Math.min(1000, Math.round(Number(val) || 0)));
+}
+
+export function isCommandOrNonChatMessage(message, client) {
+  if (!message || message.system || message.webhookId) return true;
+  if (message.interaction || message.interactionMetadata) return true;
+
+  if (
+    client?.user &&
+    message.mentions?.has(client.user, { ignoreEveryone: true, ignoreRoles: true })
+  ) {
+    return true;
+  }
+
+  const content = String(message.content || '').trim();
+  if (!content) return false;
+
+  if (/^\/[a-z0-9_-]{1,32}(?:\s|$)/i.test(content)) return true;
+  if (/^\.[a-z][a-z0-9_-]{0,31}(?:\s|$)/i.test(content)) return true;
+  if (/^[!?;~%&$-][a-z][a-z0-9_-]{0,31}(?:\s|$)/i.test(content)) return true;
+
+  return false;
 }
 
 async function syncAdventurerQuestProgress(memberId, { messagesDelta = 0, voiceMinutesDelta = 0 }) {
@@ -113,8 +141,11 @@ async function awardMemberStats(
 export function registerXpEngine(client) {
   client.on('messageCreate', async (message) => {
     if (!message.guild || message.author.bot) return;
+    if (isCommandOrNonChatMessage(message, client)) return;
     const cfg = getBotConfig();
     if (!isGuildAuthorized(message.guild.id)) return;
+    if (!isChannelAllowedForActivity(message.channel, 'chat')) return;
+    markDiscordMemberActive(message.author.id);
 
     const cooldownMs = Math.max(5, Number(cfg.chatCooldownSeconds) || 45) * 1000;
     const now = Date.now();
@@ -155,15 +186,25 @@ export function registerXpEngine(client) {
     const cfg = getBotConfig();
     if (!isGuildAuthorized(member.guild?.id)) return;
 
-    const wasInVoice = Boolean(oldState.channelId);
-    const isInVoice = Boolean(newState.channelId);
+    const resolveVoiceChannel = (state) =>
+      state?.channel || (state?.channelId ? state.guild?.channels?.cache?.get(state.channelId) : null);
 
-    // Flush active voice minutes when leaving OR switching voice rooms
-    if (wasInVoice && (!isInVoice || oldState.channelId !== newState.channelId)) {
-      const session = voiceSessions.get(member.id);
+    const oldVoiceChannel = resolveVoiceChannel(oldState);
+    const newVoiceChannel = resolveVoiceChannel(newState);
+
+    const wasAllowed = Boolean(oldState.channelId && isChannelAllowedForActivity(oldVoiceChannel, 'voice'));
+    const isAllowed = Boolean(newState.channelId && isChannelAllowedForActivity(newVoiceChannel, 'voice'));
+
+    if (isAllowed) {
+      markDiscordMemberActive(member.id);
+    }
+
+    const activeSession = voiceSessions.get(member.id);
+    // Flush accumulated voice minutes when leaving tracked voice OR switching channels
+    if (activeSession && (!isAllowed || oldState.channelId !== newState.channelId)) {
       voiceSessions.delete(member.id);
-      if (session?.startedAt) {
-        const minutes = Math.max(1, Math.round((Date.now() - session.startedAt) / 60_000));
+      if (activeSession.startedAt) {
+        const minutes = Math.max(1, Math.round((Date.now() - activeSession.startedAt) / 60_000));
         const perMin = Math.max(1, Number(cfg.voiceXpPerMinute) || 12);
         const mult = Math.max(0.5, Number(cfg.xpMultiplier) || 1);
         const voiceXpGain = cfg.xpEnabled ? Math.round(minutes * perMin * mult) : 0;
@@ -176,8 +217,8 @@ export function registerXpEngine(client) {
             repDelta: voiceRepDelta,
           });
           trackVoiceActivity({
-            channelId: session.channelId || oldState.channelId,
-            channelName: session.channelName || oldState.channel?.name || 'Voice Room',
+            channelId: activeSession.channelId || oldState.channelId,
+            channelName: activeSession.channelName || oldVoiceChannel?.name || 'Voice Room',
             actor: awarded?.actor || member.displayName || member.user.username,
             tier: awarded?.tier || 'Mortal',
             minutes,
@@ -189,11 +230,11 @@ export function registerXpEngine(client) {
       }
     }
 
-    if (isInVoice && (!wasInVoice || oldState.channelId !== newState.channelId)) {
+    if (isAllowed && (!wasAllowed || oldState.channelId !== newState.channelId)) {
       voiceSessions.set(member.id, {
         startedAt: Date.now(),
         channelId: newState.channelId,
-        channelName: newState.channel?.name || 'Voice Room',
+        channelName: newVoiceChannel?.name || 'Voice Room',
       });
     }
 
