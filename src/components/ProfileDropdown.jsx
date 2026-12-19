@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Coins, Compass, Copy, Gamepad2, Lock, LogOut, Shield, User } from 'lucide-react';
+import { ChevronDown, Coins, Compass, Copy, Gamepad2, Lock, LogOut, MessageCircle, Shield, User, Users } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import ReputationBadge from './ReputationBadge';
 import TierBadge, { GodBadge } from './TierBadge';
 import TitleChip from './TitleChip';
+import { UserStatusDot, UserStatusPill } from './UserStatusDot';
 
 export default function ProfileDropdown() {
   const {
@@ -15,6 +16,12 @@ export default function ProfileDropdown() {
     getMemberStanding,
     getTitleById,
     getMemberAdventurer,
+    myStatusState,
+    setSettingsOpen,
+    myFriends,
+    incomingFriendRequests,
+    totalUnreadChatMessages,
+    openChatWithUser,
     openProfilePage,
     navigate,
     logout,
@@ -80,10 +87,27 @@ export default function ProfileDropdown() {
         aria-expanded={open}
         aria-haspopup="menu"
       >
-        <img src={currentUser.avatar} alt={currentUser.displayName} className="avatar-circle" />
+        <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+          <img src={currentUser.avatar} alt={currentUser.displayName} className="avatar-circle" />
+          <span className="avatar-status-corner">
+            <UserStatusDot status={myStatusState?.status} size="sm" />
+          </span>
+        </span>
         <span className="profile-trigger-name hide-tablet">
           {currentUser.displayName}
         </span>
+        {(incomingFriendRequests.length > 0 || totalUnreadChatMessages > 0) && (
+          <span
+            className="profile-notif-dot"
+            title={
+              incomingFriendRequests.length > 0 && totalUnreadChatMessages > 0
+                ? `${incomingFriendRequests.length} permintaan pertemanan & ${totalUnreadChatMessages} pesan belum dibaca`
+                : incomingFriendRequests.length > 0
+                  ? `${incomingFriendRequests.length} permintaan pertemanan masuk`
+                  : `${totalUnreadChatMessages} pesan Live Chat belum dibaca`
+            }
+          />
+        )}
         <ChevronDown
           size={14}
           style={{
@@ -99,12 +123,17 @@ export default function ProfileDropdown() {
         <div className="profile-popover" role="menu" aria-label="Profile Menu">
           {/* Identity & Discord Avatar */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <img
-              src={currentUser.avatar}
-              alt={currentUser.displayName}
-              className="avatar-circle"
-              style={{ width: '48px', height: '48px' }}
-            />
+            <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+              <img
+                src={currentUser.avatar}
+                alt={currentUser.displayName}
+                className="avatar-circle"
+                style={{ width: '48px', height: '48px' }}
+              />
+              <span className="avatar-status-corner">
+                <UserStatusDot status={myStatusState?.status} size="md" />
+              </span>
+            </span>
             <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ fontWeight: 700, fontSize: '0.96rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {currentUser.displayName}
@@ -122,6 +151,31 @@ export default function ProfileDropdown() {
                 <TierBadge tier={currentUser.tier} showRank />
                 {equippedTitle && <TitleChip title={equippedTitle} compact />}
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setSettingsOpen(true);
+                }}
+                title="Ubah status user di Settings"
+                style={{
+                  marginTop: '6px',
+                  padding: 0,
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                }}
+              >
+                <UserStatusPill
+                  status={myStatusState?.status}
+                  mode={myStatusState?.mode}
+                  activityText={myStatusState?.activityText}
+                  showMode
+                  compact
+                />
+              </button>
             </div>
           </div>
 
@@ -206,7 +260,7 @@ export default function ProfileDropdown() {
               className="profile-menu-btn"
               onClick={() => {
                 setOpen(false);
-                openProfilePage(currentUser.discordId);
+                openProfilePage(currentUser.discordId, 'overview');
               }}
               style={!isGuildRegistered ? { opacity: 0.68 } : undefined}
             >
@@ -221,6 +275,74 @@ export default function ProfileDropdown() {
                 </span>
               ) : (
                 <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>LV {stats.level || 1}</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className="profile-menu-btn"
+              onClick={() => {
+                setOpen(false);
+                openChatWithUser();
+              }}
+              style={!isGuildRegistered ? { opacity: 0.68 } : undefined}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+                <MessageCircle size={15} color="var(--accent-cobalt)" />
+                <span>Live Chat</span>
+              </span>
+              {!isGuildRegistered ? (
+                <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.66rem', color: 'var(--ink-muted)' }}>
+                  <Lock size={11} />
+                  <span>TERKUNCI</span>
+                </span>
+              ) : totalUnreadChatMessages > 0 ? (
+                <span className="live-chat-unread-pill is-pulsing mono">
+                  {totalUnreadChatMessages} Belum Dibaca
+                </span>
+              ) : (
+                <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                  DM
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className="profile-menu-btn"
+              onClick={() => {
+                setOpen(false);
+                openProfilePage(currentUser.discordId, 'friends');
+              }}
+              style={!isGuildRegistered ? { opacity: 0.68 } : undefined}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+                <Users size={15} color="var(--accent-laurel)" />
+                <span>Friendlist &amp; Cari User</span>
+              </span>
+              {!isGuildRegistered ? (
+                <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.66rem', color: 'var(--ink-muted)' }}>
+                  <Lock size={11} />
+                  <span>TERKUNCI</span>
+                </span>
+              ) : incomingFriendRequests.length > 0 ? (
+                <span
+                  className="mono"
+                  style={{
+                    fontSize: '0.66rem',
+                    fontWeight: 700,
+                    padding: '2px 7px',
+                    borderRadius: '999px',
+                    background: 'color-mix(in srgb, var(--accent-terracotta) 16%, transparent)',
+                    color: 'var(--accent-terracotta)',
+                  }}
+                >
+                  +{incomingFriendRequests.length} Baru
+                </span>
+              ) : (
+                <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                  {myFriends.length} Teman
+                </span>
               )}
             </button>
 

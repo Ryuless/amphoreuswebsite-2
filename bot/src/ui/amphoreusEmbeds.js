@@ -94,7 +94,8 @@ export function applyEmbedSiteMeta(embed, footerText, { pagePath = '', withThumb
 
   if (publicUrl) {
     if (pagePath !== null) {
-      const target = pagePath ? `${publicUrl}/#/${pagePath}` : publicUrl;
+      const cleanPath = String(pagePath || '').replace(/^\/+|\/+$/g, '');
+      const target = cleanPath ? `${publicUrl}/${cleanPath}` : publicUrl;
       embed.setURL(target);
     }
     if (withThumbnail && logoUrl) {
@@ -113,7 +114,8 @@ export function buildWebLinkRow(links = []) {
   const publicUrl = getPublicSiteUrl();
   if (!publicUrl) return null;
   const buttons = links.slice(0, 5).map(({ label, pagePath = '' }) => {
-    const url = pagePath ? `${publicUrl}/#/${pagePath}` : publicUrl;
+    const cleanPath = String(pagePath || '').replace(/^\/+|\/+$/g, '');
+    const url = cleanPath ? `${publicUrl}/${cleanPath}` : publicUrl;
     return new ButtonBuilder().setLabel(label).setStyle(ButtonStyle.Link).setURL(url);
   });
   return buttons.length > 0 ? new ActionRowBuilder().addComponents(...buttons) : null;

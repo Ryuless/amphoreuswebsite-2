@@ -6,6 +6,8 @@ import DiscordAuthModal from './components/DiscordAuthModal';
 import GuildRegistrationModal from './components/GuildRegistrationModal';
 import CommandPalette from './components/CommandPalette';
 import TelemetryDrawer from './components/TelemetryDrawer';
+import SettingsDrawer from './components/SettingsDrawer';
+import LiveChatDrawer from './components/LiveChatDrawer';
 import NetworkLoadingScene from './components/NetworkLoadingScene';
 import HomePage from './pages/HomePage';
 import GaleryPage from './pages/GaleryPage';
@@ -20,7 +22,7 @@ import AdminDashboardPage from './pages/AdminDashboardPage';
 import AdventurerGuildPage from './pages/AdventurerGuildPage';
 
 function AmphoreusShell() {
-  const { activePage, isGuildRegistered, toast, networkSceneCycle } = useAmphoreus();
+  const { activePage, profileTargetId, isGuildRegistered, toast, networkSceneCycle } = useAmphoreus();
   const safePage = isGuildRegistered ? activePage : 'home';
 
   const renderPage = () => {
@@ -42,7 +44,7 @@ function AmphoreusShell() {
       case 'annocement':
         return <AnnocementPage />;
       case 'profile':
-        return <ProfilePage />;
+        return <ProfilePage key={profileTargetId || 'self'} />;
       case 'admin':
         return <AdminDashboardPage />;
       case 'home':
@@ -61,6 +63,8 @@ function AmphoreusShell() {
       <GuildRegistrationModal />
       <CommandPalette />
       <TelemetryDrawer />
+      <SettingsDrawer />
+      <LiveChatDrawer />
       {toast && (
         <div className={`toast-notice ${toast.tone || 'info'}`} role="status" aria-live="polite">
           {toast.message}

@@ -1,5 +1,6 @@
 :root,
 html[data-theme='light'] {
+  color-scheme: light;
   --surface-base: #faf9f6;
   --surface-warm: #f1efe9;
   --surface-deep: #e6e2d8;
@@ -34,6 +35,7 @@ html[data-theme='light'] {
 }
 
 html[data-theme='dark'] {
+  color-scheme: dark;
   --surface-base: #0b0d12;
   --surface-warm: #12151e;
   --surface-deep: #191d29;

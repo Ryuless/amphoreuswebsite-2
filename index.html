@@ -2,14 +2,23 @@
 <html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
     <script>
       (function () {
         try {
-          var saved = localStorage.getItem('amphoreus_theme_v2');
-          if (saved === 'dark' || saved === 'eclipse') {
+          var saved = localStorage.getItem('amphoreus_theme_v3');
+          var resolved =
+            saved === 'dark' || saved === 'light'
+              ? saved
+              : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light';
+          document.documentElement.dataset.theme = resolved;
+        } catch (e) {
+          if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
             document.documentElement.dataset.theme = 'dark';
           }
-        } catch (e) {}
+        }
       })();
     </script>
     <link rel="icon" type="image/png" href="/amphoreus-logo.png" />

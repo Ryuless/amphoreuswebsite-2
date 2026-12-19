@@ -35,6 +35,14 @@ const DEFAULT_CONFIG = {
   boostMessageTemplate:
     '{user} ({roleOrder}) just boosted {server}! Server Boost Level {boostTier} ({boostCount} total boosts).',
 
+  // Website Live Chat -> Discord DM Notification
+  chatDmNotifyEnabled: true,
+  chatDmIncludePreview: true,
+  chatDmRespectUserMute: true,
+  chatDmCooldownSeconds: 60,
+  chatDmTemplate:
+    'Halo {receiver}, Anda menerima pesan baru di Website Live Chat dari {sender}.',
+
   autoRoleMemberId: '',
 
   channels: {

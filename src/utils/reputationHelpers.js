@@ -423,3 +423,68 @@ export function evaluateQuestState(quest, memberStats, adventurer, reputation = 
     canClaim: isRegistered && !alreadyClaimed && !lockedReason && requirementMet,
   };
 }
+
+export const STIPEND_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+export function formatStipendCooldown(remainingMs = 0) {
+  const clamped = Math.max(0, Number(remainingMs) || 0);
+  const totalSeconds = Math.ceil(clamped / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return {
+    clockText: `${pad(hours)}:${pad(mins)}:${pad(secs)}`,
+    humanLabel: `${hours}j ${pad(mins)}m ${pad(secs)}d`,
+  };
+}
+
+export function evaluateStipendCooldown(lastClaimAt, nowMs = 0) {
+  if (!lastClaimAt) {
+    return {
+      onCooldown: false,
+      remainingMs: 0,
+      nextAvailableAt: null,
+      clockText: '00:00:00',
+      humanLabel: '',
+      unlockTimeLabel: '',
+    };
+  }
+  const claimMs = new Date(lastClaimAt).getTime();
+  if (Number.isNaN(claimMs) || claimMs <= 0) {
+    return {
+      onCooldown: false,
+      remainingMs: 0,
+      nextAvailableAt: null,
+      clockText: '00:00:00',
+      humanLabel: '',
+      unlockTimeLabel: '',
+    };
+  }
+  const unlockMs = claimMs + STIPEND_COOLDOWN_MS;
+  const remainingMs = Math.max(0, Math.min(STIPEND_COOLDOWN_MS, unlockMs - nowMs));
+  if (remainingMs <= 0) {
+    return {
+      onCooldown: false,
+      remainingMs: 0,
+      nextAvailableAt: null,
+      clockText: '00:00:00',
+      humanLabel: '',
+      unlockTimeLabel: '',
+    };
+  }
+  const formatted = formatStipendCooldown(remainingMs);
+  const nextDate = new Date(unlockMs);
+  const unlockTimeLabel = nextDate.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return {
+    onCooldown: true,
+    remainingMs,
+    nextAvailableAt: nextDate.toISOString(),
+    clockText: formatted.clockText,
+    humanLabel: formatted.humanLabel,
+    unlockTimeLabel,
+  };
+}

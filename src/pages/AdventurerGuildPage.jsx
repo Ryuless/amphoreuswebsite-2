@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   CheckCircle2,
+  Clock,
   Coins,
   Compass,
   EyeOff,
@@ -20,6 +21,7 @@ import {
   evaluateQuestState,
   evaluateRankPromotion,
   evaluateReputationAccess,
+  evaluateStipendCooldown,
   getClassMeta,
   getRaceMeta,
 } from '../utils/reputationHelpers';
@@ -56,12 +58,23 @@ export default function AdventurerGuildPage() {
     requestRankPromotion,
     claimQuestReward,
     activateSanctumBlessing,
+    myLastStipendAt,
     exchangeDarkRelic,
     performAtonement,
     openProfilePage,
   } = useAmphoreus();
 
   const [questFilter, setQuestFilter] = useState('all');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const stipendCooldown = evaluateStipendCooldown(myLastStipendAt, nowMs);
+
+  useEffect(() => {
+    if (!stipendCooldown.onCooldown) return undefined;
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [stipendCooldown.onCooldown]);
 
   const myLeaderboard = useMemo(
     () =>
@@ -507,17 +520,38 @@ export default function AdventurerGuildPage() {
                           <strong>Sanctum Coin Stipend (+50 Rep)</strong>
                         </div>
                         <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
-                          Klaim bantuan harian +150 hingga +360 Coins &amp; bonus XP dari Perbendaharaan Sanctum.
+                          Klaim bantuan harian +150 hingga +360 Coins &amp; bonus XP dari Perbendaharaan Sanctum (cooldown 24 jam).
                         </p>
+                        {repAccess.canAccessDailyStipend && stipendCooldown.onCooldown && (
+                          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)', marginTop: '6px' }}>
+                            Cooldown 24 jam aktif — siap lagi dalam {stipendCooldown.humanLabel} (pukul {stipendCooldown.unlockTimeLabel})
+                          </div>
+                        )}
                       </div>
                       <button
                         type="button"
-                        className={repAccess.canAccessDailyStipend ? 'action-primary' : 'action-outline'}
-                        style={{ opacity: repAccess.canAccessDailyStipend ? 1 : 0.45 }}
-                        disabled={!repAccess.canAccessDailyStipend}
+                        className={
+                          !repAccess.canAccessDailyStipend || stipendCooldown.onCooldown
+                            ? 'action-outline'
+                            : 'action-primary'
+                        }
+                        style={{
+                          opacity: !repAccess.canAccessDailyStipend ? 0.45 : stipendCooldown.onCooldown ? 0.72 : 1,
+                          cursor: !repAccess.canAccessDailyStipend || stipendCooldown.onCooldown ? 'not-allowed' : 'pointer',
+                        }}
+                        disabled={!repAccess.canAccessDailyStipend || stipendCooldown.onCooldown}
                         onClick={activateSanctumBlessing}
                       >
-                        {repAccess.canAccessDailyStipend ? 'Klaim Stipend Harian' : 'Butuh +50 Rep'}
+                        {!repAccess.canAccessDailyStipend ? (
+                          <span>Butuh +50 Rep</span>
+                        ) : stipendCooldown.onCooldown ? (
+                          <>
+                            <Clock size={14} aria-hidden="true" />
+                            <span className="mono">Cooldown {stipendCooldown.clockText}</span>
+                          </>
+                        ) : (
+                          <span>Klaim Stipend Harian</span>
+                        )}
                       </button>
                     </div>
                   </div>
@@ -696,7 +730,7 @@ export default function AdventurerGuildPage() {
                   <div
                     key={adv.id}
                     className="stream-row interactive"
-                    onClick={() => openProfilePage(adv.discordId)}
+                    onClick={() => openProfilePage(adv.discordId || adv.id, 'overview')}
                     style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '14px 4px' }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>

@@ -22,6 +22,22 @@ function isSnowflake(val) {
   return /^\d{17,22}$/.test(String(val || '').trim());
 }
 
+function normalizePresenceStatus(rawStatus, inVoice = false) {
+  const s = String(rawStatus || '').toLowerCase().trim();
+  if (s === 'online' || s === 'idle' || s === 'dnd') return s;
+  if (s === 'offline' || s === 'invisible') return 'invisible';
+  return inVoice ? 'online' : null;
+}
+
+function extractActivitySummary(presence) {
+  const acts = presence?.activities;
+  if (!Array.isArray(acts) || acts.length === 0) return '';
+  const primary = acts.find((a) => a && a.type !== 4 && a.name) || acts[0];
+  if (!primary) return '';
+  if (primary.type === 4 && primary.state) return String(primary.state).slice(0, 80);
+  return primary.name ? String(primary.name).slice(0, 80) : '';
+}
+
 export function getMemberAvatarUrl(member, userFallback = null) {
   if (member && typeof member.displayAvatarURL === 'function') {
     return member.displayAvatarURL({ size: 256, extension: 'png', forceStatic: false });
@@ -79,7 +95,8 @@ function normalizeGuildMemberEntry(guild, member) {
     roleIds: roleEntries.map((r) => r.id),
     roleNames: roleEntries.map((r) => r.name).filter(Boolean),
     joinedAt: member.joinedAt ? member.joinedAt.toISOString() : null,
-    presenceStatus: member.presence?.status || (inVoice ? 'online' : null),
+    presenceStatus: normalizePresenceStatus(member.presence?.status, inVoice),
+    activitySummary: extractActivitySummary(member.presence),
     isGuildOwner: guild.ownerId === member.id,
   };
 }
@@ -100,6 +117,7 @@ function normalizeRawMemberEntry(guild, rawMember) {
     roleNames: roleEntries.map((r) => r.name).filter(Boolean),
     joinedAt: rawMember.joined_at ? new Date(rawMember.joined_at).toISOString() : null,
     presenceStatus: inVoice ? 'online' : null,
+    activitySummary: '',
     isGuildOwner: guild.ownerId === user.id,
   };
 }
@@ -224,6 +242,8 @@ export async function syncSingleMemberProfile(member) {
       streakDays: existing.streakDays || 1,
       favoriteGame: existing.favoriteGame || 'Amphoreus',
       joinedGuildAt: entry.joinedAt || existing.joinedGuildAt || null,
+      discordStatus: entry.presenceStatus || existing.discordStatus || 'invisible',
+      ...(entry.activitySummary ? { discordActivity: entry.activitySummary } : {}),
       updatedAt: new Date().toISOString(),
       _serverSyncedAt: FieldValue.serverTimestamp(),
     },
@@ -352,6 +372,8 @@ export async function syncGuildProfiles(client, explicitGuild = null) {
         streakDays: existing.streakDays || 1,
         favoriteGame: existing.favoriteGame || 'Amphoreus',
         joinedGuildAt: entry.joinedAt || existing.joinedGuildAt || null,
+        discordStatus: entry.presenceStatus || existing.discordStatus || 'invisible',
+        ...(entry.activitySummary ? { discordActivity: entry.activitySummary } : {}),
         updatedAt: existing.updatedAt || new Date().toISOString(),
         _serverSyncedAt: FieldValue.serverTimestamp(),
       },
@@ -505,26 +527,56 @@ export function registerProfileSyncListeners(client) {
     }
   });
 
-  client.on('presenceUpdate', async (_oldPresence, newPresence) => {
+  client.on('presenceUpdate', async (oldPresence, newPresence) => {
     try {
       const member = newPresence?.member;
       if (!member || member.user?.bot) return;
       const cfg = getBotConfig();
-      if (!isGuildAuthorized(member.guild?.id)) return;
+      if (!cfg.connected || !isGuildAuthorized(member.guild?.id)) return;
+
+      const inVoice = Boolean(member.guild?.voiceStates?.cache?.get(member.id)?.channelId);
+      const nextStatus = normalizePresenceStatus(newPresence?.status, inVoice) || 'invisible';
+      const prevStatus = normalizePresenceStatus(oldPresence?.status, inVoice);
+      const nextActivity = extractActivitySummary(newPresence);
+      const prevActivity = extractActivitySummary(oldPresence);
+
+      if (prevStatus === nextStatus && prevActivity === nextActivity) return;
+
       const { isGod } = resolveMemberGodIdentity(member, cfg.roles);
-      if (!isGod) return;
-      await db
-        .collection('staff')
-        .doc(member.id)
-        .set(
-          {
-            status: newPresence?.status || 'offline',
-            _serverSyncedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true }
+      const writes = [
+        db
+          .collection('leaderboard')
+          .doc(member.id)
+          .set(
+            {
+              discordId: member.id,
+              discordStatus: nextStatus,
+              discordActivity: nextActivity,
+              _serverSyncedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          ),
+      ];
+
+      if (isGod) {
+        writes.push(
+          db
+            .collection('staff')
+            .doc(member.id)
+            .set(
+              {
+                status: nextStatus,
+                discordActivity: nextActivity,
+                _serverSyncedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            )
         );
+      }
+
+      await Promise.all(writes);
     } catch {
-      // Non-blocking presence update for GOD roster
+      // Non-blocking presence update
     }
   });
 

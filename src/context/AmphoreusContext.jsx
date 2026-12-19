@@ -13,16 +13,19 @@ import {
   computeGuildRank,
   evaluateQuestState,
   evaluateRankPromotion,
+  evaluateStipendCooldown,
   getStarterCoinsForRace,
 } from '../utils/reputationHelpers';
 import {
   fbDeleteDoc,
   fbGetDoc,
+  fbCreateDoc,
   fbSetDoc,
   fbUpdateDoc,
   isFirebaseConfigured,
   queueBotOutbox,
   subscribeCollection,
+  subscribeWhereCollection,
   subscribeDoc,
 } from '../services/firebaseClient';
 import {
@@ -41,11 +44,109 @@ import {
   getBrowserConnectionApi,
   measureLiveNetworkSpeed,
 } from '../utils/networkTelemetry';
+import {
+  DEFAULT_PRIVACY_SETTINGS,
+  buildFriendshipId,
+  evaluateChatAccess,
+  getRelationshipState,
+  mergeCitizenDirectory,
+  resolveUserPrivacySettings,
+  resolveUserStatus,
+} from '../utils/friendHelpers';
 
 const STORAGE_KEY = 'amphoreus_realtime_store_v5';
 const LEGACY_STORAGE_KEY = 'amphoreus_realtime_store_v4';
 const CHANNEL_NAME = 'amphoreus_realtime_channel_v5';
-const THEME_KEY = 'amphoreus_theme_v2';
+const THEME_KEY = 'amphoreus_theme_v3';
+const LEGACY_THEME_KEY = 'amphoreus_theme_v2';
+
+const VALID_ROUTE_PAGES = new Set([
+  'home',
+  'galery',
+  'games-connection',
+  'leaderboard',
+  'guild',
+  'staff',
+  'event',
+  'agenda',
+  'annocement',
+  'profile',
+  'admin',
+]);
+
+function buildRoutePath(page = 'home', profileId = null) {
+  const safePage = VALID_ROUTE_PAGES.has(String(page || '').toLowerCase())
+    ? String(page).toLowerCase()
+    : 'home';
+  if (safePage === 'home') return '/';
+  if (safePage === 'profile' && profileId) {
+    return `/profile/${encodeURIComponent(String(profileId).trim())}`;
+  }
+  return `/${safePage}`;
+}
+
+function parseRouteSegments(rawRoute, fromLegacyHash = false) {
+  const clean = String(rawRoute || '').replace(/^\/+|\/+$/g, '');
+  if (!clean) return null;
+  const [firstSeg, ...restSegs] = clean.split('/');
+  const pageCandidate = (firstSeg || '').toLowerCase();
+  const joinedRest = restSegs.join('/');
+  let decodedRest = null;
+  if (joinedRest) {
+    try {
+      decodedRest = decodeURIComponent(joinedRest).trim() || null;
+    } catch {
+      decodedRest = joinedRest.trim() || null;
+    }
+  }
+  if (pageCandidate === 'chat') {
+    return {
+      page: 'home',
+      profileId: null,
+      chatTargetId: decodedRest,
+      shouldOpenChat: true,
+      fromLegacyHash,
+    };
+  }
+  if (!VALID_ROUTE_PAGES.has(pageCandidate)) return null;
+  if (pageCandidate === 'home') {
+    return { page: 'home', profileId: null, chatTargetId: null, shouldOpenChat: false, fromLegacyHash };
+  }
+  return {
+    page: pageCandidate,
+    profileId: pageCandidate === 'profile' ? decodedRest : null,
+    chatTargetId: null,
+    shouldOpenChat: false,
+    fromLegacyHash,
+  };
+}
+
+function parseRouteFromLocation() {
+  if (typeof window === 'undefined') {
+    return { page: 'home', profileId: null, fromLegacyHash: false };
+  }
+  const rawHash = window.location.hash || '';
+  const isOAuthHash = rawHash.includes('access_token=') || rawHash.includes('error=');
+
+  // Convert legacy /#/page links smoothly once without interfering with OAuth fragments
+  if (!isOAuthHash && rawHash.startsWith('#/')) {
+    const legacyParsed = parseRouteSegments(rawHash.slice(2), true);
+    if (legacyParsed) return legacyParsed;
+  }
+
+  return parseRouteSegments(window.location.pathname, false) || {
+    page: 'home',
+    profileId: null,
+    fromLegacyHash: false,
+  };
+}
+
+function getDevicePreferredTheme() {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
+}
 
 const AmphoreusContext = createContext(null);
 
@@ -112,6 +213,18 @@ export function AmphoreusProvider({ children }) {
   const [reputationLogs, setReputationLogs] = useState(() =>
     firebaseEnabled ? [] : initialLocal?.reputationLogs || []
   );
+  const [friendships, setFriendships] = useState(() =>
+    firebaseEnabled ? [] : initialLocal?.friendships || []
+  );
+  const [chatThreads, setChatThreads] = useState(() =>
+    firebaseEnabled ? [] : initialLocal?.chatThreads || []
+  );
+  const [chatMessages, setChatMessages] = useState(() =>
+    firebaseEnabled ? [] : initialLocal?.chatMessages || []
+  );
+  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
+  const [activeChatTargetId, setActiveChatTargetId] = useState(null);
+  const [chatNowMs, setChatNowMs] = useState(() => Date.now());
 
   const [currentUser, setCurrentUser] = useState(() => loadSavedSession());
   const [initialOAuth] = useState(() => parseDiscordHashToken());
@@ -126,42 +239,102 @@ export function AmphoreusProvider({ children }) {
   const [networkTelemetry, setNetworkTelemetry] = useState(() => buildNetworkTelemetry());
   const [networkSceneOpen, setNetworkSceneOpen] = useState(true);
   const [networkSceneCycle, setNetworkSceneCycle] = useState(0);
-  const [activePage, setActivePage] = useState('home');
+  const [initialRoute] = useState(() => parseRouteFromLocation());
+  const [activePage, setActivePage] = useState(initialRoute.page);
   const [adminTab, setAdminTab] = useState('overview');
-  const [profileTargetId, setProfileTargetId] = useState(null);
-  const [theme, setTheme] = useState(() => {
+  const [profileTargetId, setProfileTargetId] = useState(initialRoute.profileId);
+  const [profileSectionTab, setProfileSectionTab] = useState('overview');
+  const [themeMode, setThemeMode] = useState(() => {
     try {
+      if (localStorage.getItem(LEGACY_THEME_KEY)) {
+        localStorage.removeItem(LEGACY_THEME_KEY);
+      }
       const saved = localStorage.getItem(THEME_KEY);
-      if (saved === 'dark' || saved === 'eclipse') return 'dark';
-      return 'light';
+      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+      return 'system';
     } catch {
-      return 'light';
+      return 'system';
     }
   });
+  const [deviceTheme, setDeviceTheme] = useState(() => getDevicePreferredTheme());
+  const theme = themeMode === 'system' ? deviceTheme : themeMode;
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [guildPromptTick, setGuildPromptTick] = useState(0);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [privacyOverrides, setPrivacyOverrides] = useState(() => {
+    try {
+      const raw = localStorage.getItem('amphoreus_privacy_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [statusOverrides, setStatusOverrides] = useState(() => {
+    try {
+      const raw = localStorage.getItem('amphoreus_user_status_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [stipendClaimOverrides, setStipendClaimOverrides] = useState(() => {
+    try {
+      const raw = localStorage.getItem('amphoreus_stipend_cd_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [reducedMotion, setReducedMotion] = useState(() => {
+    try {
+      return localStorage.getItem('amphoreus_reduce_motion_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const oauthStartedRef = useRef(false);
   const autoSyncedMembersRef = useRef(new Set());
+  const typingThrottleRef = useRef(new Map());
+  const threadsHydratedRef = useRef(false);
+  const seenThreadMsgAtRef = useRef(new Map());
   const [toast, setToast] = useState(null);
   const [liveSyncSource, setLiveSyncSource] = useState(firebaseEnabled ? 'firebase' : 'preview');
   const [firebaseError, setFirebaseError] = useState(null);
 
   useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const syncDeviceTheme = (e) => {
+      setDeviceTheme(e.matches ? 'dark' : 'light');
+    };
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', syncDeviceTheme);
+    } else if (typeof mq.addListener === 'function') {
+      mq.addListener(syncDeviceTheme);
+    }
+    return () => {
+      if (typeof mq.removeEventListener === 'function') {
+        mq.removeEventListener('change', syncDeviceTheme);
+      } else if (typeof mq.removeListener === 'function') {
+        mq.removeListener(syncDeviceTheme);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.theme = theme;
+      document.documentElement.dataset.motion = reducedMotion ? 'reduced' : 'default';
     }
     try {
-      localStorage.setItem(THEME_KEY, theme);
+      localStorage.setItem(THEME_KEY, themeMode);
+      localStorage.setItem('amphoreus_reduce_motion_v1', String(reducedMotion));
     } catch {
       // Ignore
     }
-  }, [theme]);
-
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-  }, []);
+  }, [theme, themeMode, reducedMotion]);
 
   const broadcastRef = useRef(null);
 
@@ -172,6 +345,24 @@ export function AmphoreusProvider({ children }) {
       setToast((prev) => (prev && prev.id === id ? null : prev));
     }, 3800);
   }, []);
+
+  const toggleTheme = useCallback(() => {
+    const opposite = deviceTheme === 'dark' ? 'light' : 'dark';
+    const nextMode =
+      themeMode === 'system'
+        ? opposite
+        : themeMode === opposite
+          ? deviceTheme
+          : 'system';
+    setThemeMode(nextMode);
+    const nextLabel =
+      nextMode === 'system'
+        ? `Mengikuti Default Device (${deviceTheme === 'dark' ? 'Dark' : 'Light'})`
+        : nextMode === 'dark'
+          ? 'Dark Theme'
+          : 'Light Theme';
+    notify(`Theme: ${nextLabel}`, 'info');
+  }, [themeMode, deviceTheme, notify]);
 
   // Persist local preview store & broadcast across tabs when not using Firebase
   const persistAndBroadcast = useCallback(
@@ -192,13 +383,16 @@ export function AmphoreusProvider({ children }) {
         quests: nextPartial.quests ?? quests,
         adventurers: nextPartial.adventurers ?? adventurers,
         reputationLogs: nextPartial.reputationLogs ?? reputationLogs,
+        friendships: nextPartial.friendships ?? friendships,
+        chatThreads: nextPartial.chatThreads ?? chatThreads,
+        chatMessages: nextPartial.chatMessages ?? chatMessages,
       };
       saveLocalStore(snapshot);
       if (broadcastRef.current) {
         broadcastRef.current.postMessage({ type: 'SYNC_STATE', payload: snapshot });
       }
     },
-    [firebaseEnabled, staff, leaderboard, events, agenda, announcements, gallery, gamesConnections, botStatus, botConfig, activityStats, titles, quests, adventurers, reputationLogs]
+    [firebaseEnabled, staff, leaderboard, events, agenda, announcements, gallery, gamesConnections, botStatus, botConfig, activityStats, titles, quests, adventurers, reputationLogs, friendships, chatThreads, chatMessages]
   );
 
   // Cross-tab BroadcastChannel sync for local preview mode
@@ -223,6 +417,9 @@ export function AmphoreusProvider({ children }) {
         if (p.quests) setQuests(p.quests);
         if (p.adventurers) setAdventurers(p.adventurers);
         if (p.reputationLogs) setReputationLogs(p.reputationLogs);
+        if (p.friendships) setFriendships(p.friendships);
+        if (p.chatThreads) setChatThreads(p.chatThreads);
+        if (p.chatMessages) setChatMessages(p.chatMessages);
       }
     };
     return () => {
@@ -432,6 +629,15 @@ export function AmphoreusProvider({ children }) {
         },
         handleErr
       ),
+      subscribeCollection(
+        'friendships',
+        'updatedAt',
+        'desc',
+        (items) => {
+          setFriendships(items || []);
+        },
+        handleErr
+      ),
     ];
 
     return () => {
@@ -586,18 +792,15 @@ export function AmphoreusProvider({ children }) {
     [resolvedUser, notify]
   );
 
-  // Keep browser URL hash synced to #/home when unregistered users are gated
+  // Keep browser URL synced to root / when unregistered users are gated
   useEffect(() => {
-    if (
-      typeof window !== 'undefined' &&
-      adventurersHydrated &&
-      !isGuildRegistered &&
-      window.location.hash &&
-      window.location.hash !== '#/home' &&
-      !window.location.hash.includes('access_token=') &&
-      !window.location.hash.includes('error=')
-    ) {
-      window.history.replaceState(null, '', '#/home');
+    if (typeof window === 'undefined' || !adventurersHydrated || isGuildRegistered) return;
+    const rawHash = window.location.hash || '';
+    if (rawHash.includes('access_token=') || rawHash.includes('error=')) return;
+    const cleanPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+    const hasLegacyHash = rawHash.startsWith('#/');
+    if ((cleanPath && cleanPath !== 'home') || hasLegacyHash) {
+      window.history.replaceState(null, '', '/');
     }
   }, [adventurersHydrated, isGuildRegistered]);
 
@@ -662,7 +865,7 @@ export function AmphoreusProvider({ children }) {
         }
         if (!profile.isBot && (!existingAdv || !existingAdv.guildRace || !existingAdv.guildClass)) {
           setActivePage('home');
-          window.history.replaceState(null, '', '#/home');
+          window.history.replaceState(null, '', '/');
           notify(
             `Selamat datang, ${profile.displayName}! Pilih Ras & Class untuk menyelesaikan pendaftaran Guild.`,
             'info'
@@ -690,70 +893,97 @@ export function AmphoreusProvider({ children }) {
     }).catch(() => {});
   }, [firebaseEnabled, currentUser?.discordId, currentUser?.username, currentUser?.isBot]);
 
-  // Sync URL hash page route (#/page)
+  // Sync URL clean path routes (/leaderboard, /profile/<id>, etc.) with Browser Back/Forward (popstate)
   useEffect(() => {
-    const validPages = new Set([
-      'home',
-      'galery',
-      'games-connection',
-      'leaderboard',
-      'guild',
-      'staff',
-      'event',
-      'agenda',
-      'annocement',
-      'profile',
-      'admin',
-    ]);
-    const syncFromHash = () => {
-      const h = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-      if (h && validPages.has(h) && !h.includes('access_token=')) {
-        if (h !== 'home' && !isGuildRegistered) {
-          setActivePage('home');
-          window.history.replaceState(null, '', '#/home');
-          if (adventurersHydrated) {
-            promptGuildGate();
-          }
-          return;
-        }
-        setActivePage(h);
+    if (typeof window === 'undefined') return undefined;
+    const syncFromLocation = () => {
+      const rawHash = window.location.hash || '';
+      if (rawHash.includes('access_token=') || rawHash.includes('error=')) return;
+      const parsed = parseRouteFromLocation();
+      if (parsed.fromLegacyHash) {
+        const normalizedTarget =
+          parsed.page !== 'home' && adventurersHydrated && !isGuildRegistered
+            ? '/'
+            : buildRoutePath(parsed.page, parsed.profileId);
+        window.history.replaceState(null, '', normalizedTarget);
       }
+      if ((parsed.page !== 'home' || parsed.shouldOpenChat) && !isGuildRegistered) {
+        setActivePage('home');
+        if (adventurersHydrated) {
+          window.history.replaceState(null, '', '/');
+          promptGuildGate();
+        }
+        return;
+      }
+      if (parsed.shouldOpenChat) {
+        window.history.replaceState(null, '', '/');
+        const targetId = parsed.chatTargetId;
+        window.setTimeout(() => {
+          if (targetId) setActiveChatTargetId(targetId);
+          setChatDrawerOpen(true);
+        }, 40);
+      }
+      setProfileTargetId(parsed.page === 'profile' ? parsed.profileId : null);
+      setProfileSectionTab('overview');
+      setActivePage(parsed.page);
     };
-    syncFromHash();
-    window.addEventListener('hashchange', syncFromHash);
-    return () => window.removeEventListener('hashchange', syncFromHash);
+    syncFromLocation();
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
   }, [adventurersHydrated, isGuildRegistered, promptGuildGate]);
 
   const navigate = useCallback(
     (page) => {
-      const target = String(page || 'home');
+      const rawTarget = String(page || 'home').toLowerCase();
+      const target = VALID_ROUTE_PAGES.has(rawTarget) ? rawTarget : 'home';
       if (target !== 'home' && !isGuildRegistered) {
         setActivePage('home');
         if (typeof window !== 'undefined') {
-          window.history.replaceState(null, '', '#/home');
+          window.history.replaceState(null, '', '/');
         }
         promptGuildGate();
         return;
       }
+      if (target !== 'profile') {
+        setProfileTargetId(null);
+      }
       setActivePage(target);
       if (typeof window !== 'undefined') {
-        window.history.replaceState(null, '', `#/${target}`);
+        const nextPath = buildRoutePath(target, target === 'profile' ? profileTargetId : null);
+        const currentPath = window.location.pathname || '/';
+        if (currentPath !== nextPath || window.location.hash.startsWith('#/')) {
+          window.history.pushState({ page: target }, '', nextPath);
+        }
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [isGuildRegistered, promptGuildGate]
+    [isGuildRegistered, profileTargetId, promptGuildGate]
   );
 
   const openProfilePage = useCallback(
-    (discordId = null) => {
+    (discordId = null, sectionTab = 'overview') => {
       if (!isGuildRegistered) {
         promptGuildGate();
         return;
       }
-      setProfileTargetId(discordId);
-      navigate('profile');
+      const cleanId = discordId ? String(discordId).trim() : null;
+      const nextPath = buildRoutePath('profile', cleanId);
+      setProfileTargetId(cleanId);
+      setProfileSectionTab(sectionTab || 'overview');
+      setActivePage('profile');
+      if (typeof window !== 'undefined') {
+        const currentPath = window.location.pathname || '/';
+        if (currentPath !== nextPath || window.location.hash.startsWith('#/')) {
+          window.history.pushState({ page: 'profile', profileId: cleanId }, '', nextPath);
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     },
-    [isGuildRegistered, navigate, promptGuildGate]
+    [isGuildRegistered, promptGuildGate]
   );
 
   // Global Ctrl+K / Cmd+K shortcut for Command Palette
@@ -780,9 +1010,15 @@ export function AmphoreusProvider({ children }) {
   const logout = useCallback(() => {
     setCurrentUser(null);
     saveSession(null);
+    setChatDrawerOpen(false);
+    setActiveChatTargetId(null);
+    setChatThreads([]);
+    setChatMessages([]);
+    threadsHydratedRef.current = false;
+    seenThreadMsgAtRef.current.clear();
     setActivePage('home');
     if (typeof window !== 'undefined') {
-      window.history.replaceState(null, '', '#/home');
+      window.history.replaceState(null, '', '/');
     }
     notify('Disconnected Discord session.', 'info');
   }, [notify]);
@@ -813,6 +1049,7 @@ export function AmphoreusProvider({ children }) {
         const totalXp = m.xp ?? chatXp + voiceXp;
         return {
           ...m,
+          discordId: String(m.discordId || m.id || '').trim(),
           chatXp,
           voiceXp,
           xp: totalXp,
@@ -869,10 +1106,21 @@ export function AmphoreusProvider({ children }) {
 
   const getMemberStanding = useCallback(
     (discordId, username) => {
-      const match = (m) => (discordId && m.discordId === discordId) || (username && m.username === username);
-      const combinedIdx = sortedLeaderboard.findIndex(match);
-      const chatIdx = sortedChatLeaderboard.findIndex(match);
-      const voiceIdx = sortedVoiceLeaderboard.findIndex(match);
+      const targetId = String(discordId || '').trim();
+      const targetName = String(username || '').trim();
+      const byId = (m) => targetId && (m.discordId === targetId || m.id === targetId);
+      const byUsername = (m) => targetName && m.username === targetName;
+
+      let combinedIdx = targetId ? sortedLeaderboard.findIndex(byId) : -1;
+      let chatIdx = targetId ? sortedChatLeaderboard.findIndex(byId) : -1;
+      let voiceIdx = targetId ? sortedVoiceLeaderboard.findIndex(byId) : -1;
+
+      if (combinedIdx < 0 && targetName) {
+        combinedIdx = sortedLeaderboard.findIndex(byUsername);
+        chatIdx = sortedChatLeaderboard.findIndex(byUsername);
+        voiceIdx = sortedVoiceLeaderboard.findIndex(byUsername);
+      }
+
       const record = combinedIdx >= 0 ? sortedLeaderboard[combinedIdx] : null;
       return {
         record,
@@ -1878,6 +2126,28 @@ export function AmphoreusProvider({ children }) {
     [adventurers, firebaseEnabled, leaderboard, mutateLeaderboardRecord, notify, persistAndBroadcast, quests, resolvedUser]
   );
 
+  const myLastStipendAt = useMemo(() => {
+    const meId = resolvedUser?.discordId;
+    if (!meId) return '';
+    const advRec = adventurers.find((a) => a.discordId === meId || a.username === resolvedUser?.username);
+    const lbRec = leaderboard.find((m) => m.discordId === meId || m.username === resolvedUser?.username);
+    const candidates = [
+      advRec?.lastStipendClaimAt,
+      lbRec?.lastStipendClaimAt,
+      stipendClaimOverrides[meId],
+    ].filter(Boolean);
+    let latestMs = 0;
+    let latestIso = '';
+    for (const iso of candidates) {
+      const ms = new Date(iso).getTime();
+      if (!Number.isNaN(ms) && ms > latestMs) {
+        latestMs = ms;
+        latestIso = iso;
+      }
+    }
+    return latestIso;
+  }, [adventurers, leaderboard, resolvedUser?.discordId, resolvedUser?.username, stipendClaimOverrides]);
+
   const activateSanctumBlessing = useCallback(async () => {
     if (!resolvedUser) {
       setAuthModalOpen(true);
@@ -1890,22 +2160,38 @@ export function AmphoreusProvider({ children }) {
       return;
     }
     const adv = adventurers.find((a) => a.discordId === resolvedUser.discordId);
-    const todayKey = getDayKey();
-    if (adv?.lastBlessingDate === todayKey) {
-      notify('Sanctum Stipend harian sudah diklaim hari ini.', 'info');
+    const cooldown = evaluateStipendCooldown(myLastStipendAt, Date.now());
+    if (cooldown.onCooldown) {
+      notify(
+        `Sanctum Stipend sedang cooldown 24 jam (${cooldown.humanLabel} lagi, buka pukul ${cooldown.unlockTimeLabel}).`,
+        'info'
+      );
       return;
     }
 
     const coinReward = rep >= 500 ? 360 : rep >= 200 ? 250 : 150;
     const xpReward = rep >= 500 ? 220 : 140;
+    const claimedAtIso = new Date().toISOString();
+
+    setStipendClaimOverrides((prev) => {
+      const next = { ...prev, [resolvedUser.discordId]: claimedAtIso };
+      try {
+        localStorage.setItem('amphoreus_stipend_cd_v1', JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
 
     if (adv) {
       const nextAdv = adventurers.map((a) =>
-        a.discordId === resolvedUser.discordId ? { ...a, lastBlessingDate: todayKey } : a
+        a.discordId === resolvedUser.discordId ? { ...a, lastStipendClaimAt: claimedAtIso } : a
       );
       setAdventurers(nextAdv);
       persistAndBroadcast({ adventurers: nextAdv });
-      if (firebaseEnabled) await fbUpdateDoc('adventurers', adv.id, { lastBlessingDate: todayKey });
+      if (firebaseEnabled) {
+        await fbUpdateDoc('adventurers', adv.id, { lastStipendClaimAt: claimedAtIso }).catch(() => {});
+      }
     }
 
     await mutateLeaderboardRecord(
@@ -1914,11 +2200,12 @@ export function AmphoreusProvider({ children }) {
         chatXp: (cur.chatXp ?? 0) + xpReward,
         xp: (cur.xp ?? 0) + xpReward,
         coins: (cur.coins ?? 0) + coinReward,
+        lastStipendClaimAt: claimedAtIso,
       }),
       resolvedUser
     );
-    notify(`Sanctum Stipend aktif! +${coinReward} Coins & +${xpReward} XP.`, 'success');
-  }, [adventurers, firebaseEnabled, leaderboard, mutateLeaderboardRecord, notify, persistAndBroadcast, resolvedUser]);
+    notify(`Sanctum Stipend aktif! +${coinReward} Coins & +${xpReward} XP. Cooldown 24 jam dimulai.`, 'success');
+  }, [adventurers, firebaseEnabled, leaderboard, mutateLeaderboardRecord, myLastStipendAt, notify, persistAndBroadcast, resolvedUser]);
 
   const exchangeDarkRelic = useCallback(
     async (titleId, coinCost = 900) => {
@@ -1983,6 +2270,982 @@ export function AmphoreusProvider({ children }) {
     notify('Penebusan berhasil! Reputasi pulih +120 poin.', 'success');
   }, [leaderboard, mutateLeaderboardRecord, notify, recordReputationLog, resolvedUser]);
 
+  // ---------------- Citizen Search Directory & Friendlist System ----------------
+  const citizenDirectory = useMemo(
+    () =>
+      mergeCitizenDirectory({
+        leaderboard,
+        staff,
+        adventurers,
+        gamesConnections,
+        currentUser: resolvedUser,
+      }),
+    [leaderboard, staff, adventurers, gamesConnections, resolvedUser]
+  );
+
+  const getFriendRelation = useCallback(
+    (targetDiscordId) => getRelationshipState(friendships, resolvedUser?.discordId, targetDiscordId),
+    [friendships, resolvedUser?.discordId]
+  );
+
+  const buildProfileSnapshot = useCallback(
+    (target) => {
+      if (!target) return null;
+      const fromDir = citizenDirectory.find((c) => c.discordId === target.discordId);
+      const source = fromDir || target;
+      return {
+        discordId: String(source.discordId || ''),
+        username: String(source.username || ''),
+        displayName: String(source.displayName || source.username || 'Citizen'),
+        avatar: String(source.avatar || ''),
+        tier: String(source.tier || 'Mortal'),
+      };
+    },
+    [citizenDirectory]
+  );
+
+  const resolveFriendRecordCounterpart = useCallback(
+    (doc, meId) => {
+      const otherId = Array.isArray(doc.users) ? doc.users.find((u) => u !== meId) : '';
+      const dirMatch = citizenDirectory.find((c) => c.discordId === otherId);
+      const stored = doc.profiles?.[otherId] || {};
+      return {
+        discordId: otherId,
+        username: dirMatch?.username || stored.username || 'citizen',
+        displayName: dirMatch?.displayName || stored.displayName || stored.username || 'Citizen',
+        avatar: dirMatch?.avatar || stored.avatar || '',
+        tier: dirMatch?.tier || stored.tier || 'Mortal',
+        hasGodRole: Boolean(dirMatch?.hasGodRole),
+        level: dirMatch?.level || 1,
+        xp: dirMatch?.xp || 0,
+        guildRace: dirMatch?.guildRace || '',
+        guildClass: dirMatch?.guildClass || '',
+        guildRank: dirMatch?.guildRank || '',
+        favoriteGame: dirMatch?.favoriteGame || '',
+        linkedGames: dirMatch?.linkedGames || [],
+        isFavorite: Array.isArray(doc.favoriteBy) && doc.favoriteBy.includes(meId),
+        friendshipDoc: doc,
+      };
+    },
+    [citizenDirectory]
+  );
+
+  const myFriends = useMemo(() => {
+    const meId = resolvedUser?.discordId;
+    if (!meId) return [];
+    return friendships
+      .filter((f) => f.status === 'accepted' && Array.isArray(f.users) && f.users.includes(meId))
+      .map((f) => resolveFriendRecordCounterpart(f, meId))
+      .filter((item) => Boolean(item.discordId))
+      .sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite) || a.displayName.localeCompare(b.displayName));
+  }, [friendships, resolvedUser?.discordId, resolveFriendRecordCounterpart]);
+
+  const incomingFriendRequests = useMemo(() => {
+    const meId = resolvedUser?.discordId;
+    if (!meId) return [];
+    return friendships
+      .filter((f) => f.status === 'pending' && f.receiverId === meId)
+      .map((f) => resolveFriendRecordCounterpart(f, meId))
+      .filter((item) => Boolean(item.discordId));
+  }, [friendships, resolvedUser?.discordId, resolveFriendRecordCounterpart]);
+
+  const outgoingFriendRequests = useMemo(() => {
+    const meId = resolvedUser?.discordId;
+    if (!meId) return [];
+    return friendships
+      .filter((f) => f.status === 'pending' && f.requesterId === meId)
+      .map((f) => resolveFriendRecordCounterpart(f, meId))
+      .filter((item) => Boolean(item.discordId));
+  }, [friendships, resolvedUser?.discordId, resolveFriendRecordCounterpart]);
+
+  const blockedRelations = useMemo(() => {
+    const meId = resolvedUser?.discordId;
+    if (!meId) return [];
+    return friendships
+      .filter((f) => f.status === 'blocked' && f.blockedBy === meId)
+      .map((f) => resolveFriendRecordCounterpart(f, meId))
+      .filter((item) => Boolean(item.discordId));
+  }, [friendships, resolvedUser?.discordId, resolveFriendRecordCounterpart]);
+
+  const upsertFriendshipState = useCallback(
+    async (record) => {
+      const nextList = [record, ...friendships.filter((f) => f.id !== record.id)];
+      setFriendships(nextList);
+      persistAndBroadcast({ friendships: nextList });
+      if (firebaseEnabled) {
+        await fbSetDoc('friendships', record.id, record);
+      }
+      return record;
+    },
+    [firebaseEnabled, friendships, persistAndBroadcast]
+  );
+
+  const deleteFriendshipState = useCallback(
+    async (pairId) => {
+      const nextList = friendships.filter((f) => f.id !== pairId);
+      setFriendships(nextList);
+      persistAndBroadcast({ friendships: nextList });
+      if (firebaseEnabled) {
+        await fbDeleteDoc('friendships', pairId);
+      }
+    },
+    [firebaseEnabled, friendships, persistAndBroadcast]
+  );
+
+  const sendFriendRequest = useCallback(
+    async (targetUser) => {
+      if (!resolvedUser) {
+        setAuthModalOpen(true);
+        return;
+      }
+      if (!isGuildRegistered) {
+        promptGuildGate();
+        return;
+      }
+      const targetId = String(targetUser?.discordId || '').trim();
+      if (!targetId || targetId === resolvedUser.discordId) return;
+
+      const rel = getRelationshipState(friendships, resolvedUser.discordId, targetId);
+      if (rel.kind === 'friends') {
+        notify(`Anda sudah berteman dengan ${targetUser.displayName || targetUser.username}.`, 'info');
+        return;
+      }
+      if (rel.kind === 'outgoing_pending') {
+        notify(`Permintaan pertemanan ke ${targetUser.displayName || targetUser.username} sudah terkirim.`, 'info');
+        return;
+      }
+      if (rel.kind === 'blocked_by_me' || rel.kind === 'blocked_by_them') {
+        notify('Tidak dapat mengirim permintaan pertemanan karena status blokir aktif.', 'error');
+        return;
+      }
+      const targetPrivacy = resolveUserPrivacySettings(
+        leaderboard.find((m) => m.discordId === targetId) || targetUser
+      );
+      if (rel.kind === 'none' && targetPrivacy.autoRejectFriends) {
+        notify(
+          `${targetUser.displayName || targetUser.username} menonaktifkan permintaan pertemanan baru (Auto Reject).`,
+          'info'
+        );
+        return;
+      }
+
+      const pairId = buildFriendshipId(resolvedUser.discordId, targetId);
+      const nowIso = new Date().toISOString();
+
+      // Auto-accept when mutual pending request already exists from target
+      if (rel.kind === 'incoming_pending' && rel.doc) {
+        const accepted = {
+          ...rel.doc,
+          status: 'accepted',
+          acceptedAt: nowIso,
+          updatedAt: nowIso,
+        };
+        await upsertFriendshipState(accepted);
+        notify(`Permintaan diterima! Anda kini berteman dengan ${targetUser.displayName || targetUser.username}.`, 'success');
+        return;
+      }
+
+      const meSnap = buildProfileSnapshot(resolvedUser);
+      const targetSnap = buildProfileSnapshot(targetUser);
+      const nextDoc = {
+        id: pairId,
+        users: [resolvedUser.discordId, targetId].sort(),
+        requesterId: resolvedUser.discordId,
+        receiverId: targetId,
+        profiles: {
+          [resolvedUser.discordId]: meSnap,
+          [targetId]: targetSnap,
+        },
+        status: 'pending',
+        blockedBy: '',
+        favoriteBy: [],
+        lastWaveBy: '',
+        lastWaveAt: '',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await upsertFriendshipState(nextDoc);
+      notify(`Permintaan pertemanan dikirim ke ${targetSnap?.displayName || 'Citizen'}.`, 'success');
+    },
+    [
+      buildProfileSnapshot,
+      friendships,
+      isGuildRegistered,
+      leaderboard,
+      notify,
+      promptGuildGate,
+      resolvedUser,
+      upsertFriendshipState,
+    ]
+  );
+
+  const acceptFriendRequest = useCallback(
+    async (otherOrPairId) => {
+      if (!resolvedUser) return;
+      const doc =
+        friendships.find((f) => f.id === otherOrPairId) ||
+        friendships.find((f) => f.id === buildFriendshipId(resolvedUser.discordId, otherOrPairId));
+      if (!doc) return;
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...doc,
+        status: 'accepted',
+        acceptedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await upsertFriendshipState(updated);
+      const counterpart = resolveFriendRecordCounterpart(updated, resolvedUser.discordId);
+      notify(`Anda sekarang berteman dengan ${counterpart.displayName}!`, 'success');
+    },
+    [friendships, notify, resolveFriendRecordCounterpart, resolvedUser, upsertFriendshipState]
+  );
+
+  const declineOrCancelFriendRequest = useCallback(
+    async (otherOrPairId) => {
+      if (!resolvedUser) return;
+      const pairId = otherOrPairId.includes('__')
+        ? otherOrPairId
+        : buildFriendshipId(resolvedUser.discordId, otherOrPairId);
+      const existing = friendships.find((f) => f.id === pairId);
+      if (!existing) return;
+      const wasOutgoing = existing.requesterId === resolvedUser.discordId;
+      await deleteFriendshipState(pairId);
+      notify(wasOutgoing ? 'Permintaan pertemanan dibatalkan.' : 'Permintaan pertemanan ditolak.', 'info');
+    },
+    [deleteFriendshipState, friendships, notify, resolvedUser]
+  );
+
+  const removeFriend = useCallback(
+    async (otherDiscordId, label = '') => {
+      if (!resolvedUser || !otherDiscordId) return;
+      const pairId = buildFriendshipId(resolvedUser.discordId, otherDiscordId);
+      await deleteFriendshipState(pairId);
+      notify(label ? `${label} dihapus dari friendlist.` : 'Teman dihapus dari friendlist.', 'info');
+    },
+    [deleteFriendshipState, notify, resolvedUser]
+  );
+
+  const toggleBlockUser = useCallback(
+    async (targetUser) => {
+      if (!resolvedUser || !targetUser?.discordId || targetUser.discordId === resolvedUser.discordId) return;
+      const pairId = buildFriendshipId(resolvedUser.discordId, targetUser.discordId);
+      const existing = friendships.find((f) => f.id === pairId);
+      if (existing?.status === 'blocked' && existing.blockedBy === resolvedUser.discordId) {
+        await deleteFriendshipState(pairId);
+        notify(`Blokir untuk ${targetUser.displayName || targetUser.username} dibuka.`, 'info');
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      const blockedDoc = {
+        id: pairId,
+        users: [resolvedUser.discordId, targetUser.discordId].sort(),
+        requesterId: resolvedUser.discordId,
+        receiverId: targetUser.discordId,
+        profiles: {
+          [resolvedUser.discordId]: buildProfileSnapshot(resolvedUser),
+          [targetUser.discordId]: buildProfileSnapshot(targetUser),
+        },
+        status: 'blocked',
+        blockedBy: resolvedUser.discordId,
+        favoriteBy: [],
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+      await upsertFriendshipState(blockedDoc);
+      notify(`${targetUser.displayName || targetUser.username} diblokir.`, 'info');
+    },
+    [buildProfileSnapshot, deleteFriendshipState, friendships, notify, resolvedUser, upsertFriendshipState]
+  );
+
+  const toggleFavoriteFriend = useCallback(
+    async (otherDiscordId) => {
+      if (!resolvedUser || !otherDiscordId) return;
+      const pairId = buildFriendshipId(resolvedUser.discordId, otherDiscordId);
+      const doc = friendships.find((f) => f.id === pairId);
+      if (!doc || doc.status !== 'accepted') return;
+      const curFavs = Array.isArray(doc.favoriteBy) ? doc.favoriteBy : [];
+      const isFav = curFavs.includes(resolvedUser.discordId);
+      const nextFavs = isFav
+        ? curFavs.filter((id) => id !== resolvedUser.discordId)
+        : [...curFavs, resolvedUser.discordId];
+      await upsertFriendshipState({
+        ...doc,
+        favoriteBy: nextFavs,
+        updatedAt: new Date().toISOString(),
+      });
+      notify(isFav ? 'Dilepas dari Sahabat Prioritas.' : 'Ditandai sebagai Sahabat Prioritas.', 'success');
+    },
+    [friendships, notify, resolvedUser, upsertFriendshipState]
+  );
+
+  const sendFriendWave = useCallback(
+    async (targetUser) => {
+      if (!resolvedUser || !targetUser?.discordId) return;
+      const targetPrivacy = resolveUserPrivacySettings(
+        leaderboard.find((m) => m.discordId === targetUser.discordId) || targetUser
+      );
+      if (targetPrivacy.muteFriendWaves) {
+        notify(`${targetUser.displayName || targetUser.username} membisukan notifikasi sapaan pertemanan.`, 'info');
+        return;
+      }
+      const pairId = buildFriendshipId(resolvedUser.discordId, targetUser.discordId);
+      const doc = friendships.find((f) => f.id === pairId);
+      if (!doc || doc.status !== 'accepted') return;
+      const nowIso = new Date().toISOString();
+      await upsertFriendshipState({
+        ...doc,
+        lastWaveBy: resolvedUser.discordId,
+        lastWaveAt: nowIso,
+        updatedAt: nowIso,
+      });
+      setActivityStats((prev) =>
+        applyRealtimeActivityPulse(prev, {
+          pulse: {
+            type: 'chat',
+            actor: resolvedUser.displayName,
+            tier: resolvedUser.tier,
+            detail: `Mengirim sapaan persahabatan ke ${targetUser.displayName || targetUser.username}`,
+            metric: 'WAVE',
+          },
+        })
+      );
+      notify(`Sapaan persahabatan dikirim ke ${targetUser.displayName || targetUser.username}!`, 'success');
+    },
+    [friendships, leaderboard, notify, resolvedUser, upsertFriendshipState]
+  );
+
+  const getUserPrivacy = useCallback(
+    (targetDiscordId) => {
+      const id = String(targetDiscordId || '').trim();
+      if (!id) return { ...DEFAULT_PRIVACY_SETTINGS };
+      const lbRec = leaderboard.find((m) => m.discordId === id || m.id === id);
+      const override = privacyOverrides[id];
+      if (override && typeof override === 'object') {
+        return resolveUserPrivacySettings({ privacySettings: { ...(lbRec?.privacySettings || {}), ...override } });
+      }
+      return resolveUserPrivacySettings(lbRec);
+    },
+    [leaderboard, privacyOverrides]
+  );
+
+  const myPrivacySettings = useMemo(
+    () => (resolvedUser?.discordId ? getUserPrivacy(resolvedUser.discordId) : { ...DEFAULT_PRIVACY_SETTINGS }),
+    [resolvedUser, getUserPrivacy]
+  );
+
+  const updatePrivacySettings = useCallback(
+    async (patch) => {
+      if (!resolvedUser?.discordId) {
+        setAuthModalOpen(true);
+        return;
+      }
+      const meId = resolvedUser.discordId;
+      const next = resolveUserPrivacySettings({
+        privacySettings: {
+          ...myPrivacySettings,
+          ...patch,
+        },
+      });
+      setPrivacyOverrides((prev) => {
+        const nextMap = { ...prev, [meId]: next };
+        try {
+          localStorage.setItem('amphoreus_privacy_v1', JSON.stringify(nextMap));
+        } catch {
+          // Ignore storage error
+        }
+        return nextMap;
+      });
+      await mutateLeaderboardRecord(meId, () => ({ privacySettings: next }), resolvedUser);
+    },
+    [mutateLeaderboardRecord, myPrivacySettings, resolvedUser]
+  );
+
+  const getMemberStatus = useCallback(
+    (targetDiscordId) => {
+      const id = String(targetDiscordId || '').trim();
+      const lbRec = id ? leaderboard.find((m) => m.discordId === id || m.id === id) : null;
+      const staffRec = id ? staff.find((s) => s.discordId === id || s.id === id) : null;
+      const isSelf = Boolean(resolvedUser?.discordId && id && resolvedUser.discordId === id);
+      const localPref = id ? statusOverrides[id] : null;
+      return resolveUserStatus({
+        presencePreference: localPref || lbRec?.presencePreference || 'auto',
+        discordStatus: lbRec?.discordStatus || staffRec?.status || '',
+        discordActivity: lbRec?.discordActivity || staffRec?.discordActivity || '',
+        isSelf,
+      });
+    },
+    [leaderboard, staff, resolvedUser, statusOverrides]
+  );
+
+  const myStatusState = useMemo(
+    () => (resolvedUser?.discordId ? getMemberStatus(resolvedUser.discordId) : resolveUserStatus({ isSelf: false })),
+    [resolvedUser, getMemberStatus]
+  );
+
+  const updateUserStatusPreference = useCallback(
+    async (nextMode) => {
+      if (!resolvedUser?.discordId) {
+        setAuthModalOpen(true);
+        return;
+      }
+      const allowed = new Set(['auto', 'online', 'idle', 'dnd', 'invisible']);
+      const normalizedMode = allowed.has(String(nextMode)) ? String(nextMode) : 'auto';
+      const meId = resolvedUser.discordId;
+      setStatusOverrides((prev) => {
+        const nextMap = { ...prev, [meId]: normalizedMode };
+        try {
+          localStorage.setItem('amphoreus_user_status_v1', JSON.stringify(nextMap));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextMap;
+      });
+      await mutateLeaderboardRecord(
+        meId,
+        () => ({
+          presencePreference: normalizedMode,
+          manualStatus: normalizedMode === 'auto' ? '' : normalizedMode,
+        }),
+        resolvedUser
+      );
+    },
+    [mutateLeaderboardRecord, resolvedUser]
+  );
+
+  // Enforce Auto Reject Friends automatically on incoming pending requests
+  useEffect(() => {
+    if (!resolvedUser?.discordId || !myPrivacySettings.autoRejectFriends) return;
+    if (incomingFriendRequests.length === 0) return;
+
+    const pendingIds = incomingFriendRequests
+      .map((req) => req.friendshipDoc?.id)
+      .filter(Boolean);
+    if (pendingIds.length === 0) return;
+
+    const idSet = new Set(pendingIds);
+    const timer = window.setTimeout(async () => {
+      setFriendships((prev) => {
+        const next = prev.filter((f) => !idSet.has(f.id));
+        persistAndBroadcast({ friendships: next });
+        return next;
+      });
+      if (firebaseEnabled) {
+        await Promise.all(pendingIds.map((pid) => fbDeleteDoc('friendships', pid).catch(() => {})));
+      }
+    }, 120);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    firebaseEnabled,
+    incomingFriendRequests,
+    myPrivacySettings.autoRejectFriends,
+    persistAndBroadcast,
+    resolvedUser?.discordId,
+  ]);
+
+  // ---------------- Realtime Website Live Chat (DM antar User) ----------------
+  const activeChatThreadId = useMemo(() => {
+    const meId = resolvedUser?.discordId;
+    if (!meId || !activeChatTargetId || meId === activeChatTargetId) return '';
+    return buildFriendshipId(meId, activeChatTargetId);
+  }, [resolvedUser?.discordId, activeChatTargetId]);
+
+  useEffect(() => {
+    if (!firebaseEnabled) return undefined;
+    const meId = resolvedUser?.discordId;
+    if (!meId) return undefined;
+    return subscribeWhereCollection(
+      'chatThreads',
+      'participants',
+      'array-contains',
+      meId,
+      (items) => {
+        setChatNowMs(Date.now());
+        setChatThreads(items || []);
+      },
+      (err) => setFirebaseError(err?.message || 'Chat thread sync error')
+    );
+  }, [firebaseEnabled, resolvedUser?.discordId]);
+
+  useEffect(() => {
+    if (!firebaseEnabled || !activeChatThreadId) return undefined;
+    return subscribeWhereCollection(
+      'chatMessages',
+      'threadId',
+      '==',
+      activeChatThreadId,
+      (items) => {
+        setChatMessages((prev) => {
+          const otherThreads = prev.filter((m) => m.threadId !== activeChatThreadId);
+          return [...otherThreads, ...(items || [])];
+        });
+      },
+      (err) => setFirebaseError(err?.message || 'Chat message sync error')
+    );
+  }, [firebaseEnabled, activeChatThreadId]);
+
+  // Keep typing clock fresh while any chat thread shows active typing
+  const hasAnyTyping = useMemo(
+    () =>
+      chatThreads.some((t) =>
+        Object.values(t.typingAt || {}).some((iso) => Boolean(iso))
+      ),
+    [chatThreads]
+  );
+
+  useEffect(() => {
+    if (!hasAnyTyping) return undefined;
+    const id = window.setInterval(() => {
+      setChatNowMs(Date.now());
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [hasAnyTyping]);
+
+  const sortedChatThreads = useMemo(() => {
+    const meId = resolvedUser?.discordId;
+    if (!meId) return [];
+    return chatThreads
+      .filter((t) => Array.isArray(t.participants) && t.participants.includes(meId))
+      .map((t) => {
+        const otherId = t.participants.find((id) => id !== meId) || '';
+        const dirMatch = citizenDirectory.find((c) => c.discordId === otherId);
+        const snap = t.profiles?.[otherId] || {};
+        const counterpart = {
+          discordId: otherId,
+          username: dirMatch?.username || snap.username || 'citizen',
+          displayName: dirMatch?.displayName || snap.displayName || snap.username || 'Citizen',
+          avatar: dirMatch?.avatar || snap.avatar || '',
+          tier: dirMatch?.tier || snap.tier || 'Mortal',
+          hasGodRole: Boolean(dirMatch?.hasGodRole),
+        };
+        const rawUnread = t.unreadBy?.[meId];
+        let unreadCount = 0;
+        if (rawUnread !== undefined && rawUnread !== null) {
+          unreadCount = Math.max(0, Number(rawUnread) || 0);
+        } else if (t.lastMessageSenderId && t.lastMessageSenderId !== meId) {
+          const lastMsgMs = t.lastMessageAt ? new Date(t.lastMessageAt).getTime() : 0;
+          const myReadMs = t.lastReadAt?.[meId] ? new Date(t.lastReadAt[meId]).getTime() : 0;
+          if (!myReadMs || lastMsgMs > myReadMs) {
+            unreadCount = 1;
+          }
+        }
+        const otherPrivacy = getUserPrivacy(otherId);
+        const typingIso = t.typingAt?.[otherId];
+        const typingFresh =
+          Boolean(typingIso) &&
+          chatNowMs - new Date(typingIso).getTime() < 6000 &&
+          otherPrivacy.showTypingIndicator;
+        return {
+          ...t,
+          otherId,
+          counterpart,
+          unreadCount,
+          isOtherTyping: typingFresh,
+        };
+      })
+      .filter((t) => Boolean(t.otherId))
+      .sort(
+        (a, b) =>
+          new Date(b.lastMessageAt || b.updatedAt || b.createdAt || 0).getTime() -
+          new Date(a.lastMessageAt || a.updatedAt || a.createdAt || 0).getTime()
+      );
+  }, [chatThreads, resolvedUser?.discordId, citizenDirectory, getUserPrivacy, chatNowMs]);
+
+  const totalUnreadChatMessages = useMemo(
+    () => sortedChatThreads.reduce((sum, t) => sum + (t.unreadCount || 0), 0),
+    [sortedChatThreads]
+  );
+
+  const activeThreadMessages = useMemo(() => {
+    if (!activeChatThreadId) return [];
+    return chatMessages
+      .filter((m) => m.threadId === activeChatThreadId)
+      .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
+  }, [chatMessages, activeChatThreadId]);
+
+  const getChatAccessForTarget = useCallback(
+    (targetDiscordId) => {
+      const meId = resolvedUser?.discordId || '';
+      const rel = getRelationshipState(friendships, meId, targetDiscordId);
+      const targetPrivacy = getUserPrivacy(targetDiscordId);
+      return evaluateChatAccess({
+        viewerId: meId,
+        targetId: targetDiscordId,
+        targetPrivacy,
+        relationKind: rel.kind,
+      });
+    },
+    [friendships, getUserPrivacy, resolvedUser?.discordId]
+  );
+
+  const markChatThreadRead = useCallback(
+    async (targetDiscordId) => {
+      const meId = resolvedUser?.discordId;
+      const otherId = String(targetDiscordId || '').trim();
+      if (!meId || !otherId || meId === otherId) return;
+      const pairId = buildFriendshipId(meId, otherId);
+      const thread = chatThreads.find((t) => t.id === pairId);
+      if (!thread) return;
+
+      const curUnread = Number(thread.unreadBy?.[meId]) || 0;
+      const canEmitReceipt = myPrivacySettings.showReadReceipts;
+      const lastMsgTime = thread.lastMessageAt ? new Date(thread.lastMessageAt).getTime() : 0;
+      const myLastRead = thread.lastReadAt?.[meId] ? new Date(thread.lastReadAt[meId]).getTime() : 0;
+      const needsReceipt =
+        canEmitReceipt && thread.lastMessageSenderId === otherId && lastMsgTime > myLastRead;
+
+      if (curUnread === 0 && !needsReceipt) return;
+
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...thread,
+        unreadBy: {
+          ...(thread.unreadBy || {}),
+          [meId]: 0,
+        },
+        lastReadAt: canEmitReceipt
+          ? {
+              ...(thread.lastReadAt || {}),
+              [meId]: nowIso,
+            }
+          : thread.lastReadAt || {},
+      };
+
+      setChatThreads((prev) => {
+        const next = prev.map((t) => (t.id === pairId ? updated : t));
+        persistAndBroadcast({ chatThreads: next });
+        return next;
+      });
+      if (firebaseEnabled) {
+        await fbSetDoc('chatThreads', pairId, {
+          unreadBy: updated.unreadBy,
+          ...(canEmitReceipt ? { lastReadAt: updated.lastReadAt } : {}),
+        }).catch(() => {});
+      }
+    },
+    [
+      chatThreads,
+      firebaseEnabled,
+      myPrivacySettings.showReadReceipts,
+      persistAndBroadcast,
+      resolvedUser?.discordId,
+    ]
+  );
+
+  // Auto-mark active open thread read only when the browser tab is actually visible
+  useEffect(() => {
+    if (!chatDrawerOpen || !activeChatTargetId) return undefined;
+    let timer = null;
+    const scheduleRead = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        markChatThreadRead(activeChatTargetId);
+      }, 220);
+    };
+    scheduleRead();
+    const onVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        scheduleRead();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    window.addEventListener('focus', onVisible);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [activeChatTargetId, chatDrawerOpen, activeThreadMessages.length, markChatThreadRead]);
+
+  // Reflect unread Live Chat messages in browser tab title
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const baseTitle = 'Amphoreus Universe | Discord Community';
+    if (totalUnreadChatMessages > 0) {
+      const badge = totalUnreadChatMessages > 99 ? '99+' : totalUnreadChatMessages;
+      document.title = `(${badge}) Pesan Belum Dibaca · ${baseTitle}`;
+    } else {
+      document.title = baseTitle;
+    }
+  }, [totalUnreadChatMessages]);
+
+  // Toast alert for newly incoming DMs (respects muteChatAlerts)
+  useEffect(() => {
+    const meId = resolvedUser?.discordId;
+    if (!meId) return;
+    if (!threadsHydratedRef.current) {
+      if (sortedChatThreads.length > 0 || !firebaseEnabled) {
+        for (const t of sortedChatThreads) {
+          seenThreadMsgAtRef.current.set(t.id, t.lastMessageAt || '');
+        }
+        threadsHydratedRef.current = true;
+      }
+      return;
+    }
+
+    const pendingAlerts = [];
+    for (const t of sortedChatThreads) {
+      const prevAt = seenThreadMsgAtRef.current.get(t.id) || '';
+      const nextAt = t.lastMessageAt || '';
+      if (nextAt && nextAt !== prevAt) {
+        seenThreadMsgAtRef.current.set(t.id, nextAt);
+        const isIncoming = t.lastMessageSenderId && t.lastMessageSenderId !== meId;
+        const isOpenHere = chatDrawerOpen && activeChatTargetId === t.otherId;
+        if (isIncoming && !isOpenHere && !myPrivacySettings.muteChatAlerts) {
+          pendingAlerts.push(
+            `Pesan baru dari ${t.counterpart.displayName}: ${(t.lastMessageText || '').slice(0, 48)}`
+          );
+        }
+      }
+    }
+    if (pendingAlerts.length === 0) return undefined;
+    const alertMsg = pendingAlerts[0];
+    const timer = window.setTimeout(() => {
+      notify(alertMsg, 'info');
+    }, 40);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeChatTargetId,
+    chatDrawerOpen,
+    firebaseEnabled,
+    myPrivacySettings.muteChatAlerts,
+    notify,
+    resolvedUser?.discordId,
+    sortedChatThreads,
+  ]);
+
+  const openChatWithUser = useCallback(
+    (targetOrId = null) => {
+      if (!resolvedUser) {
+        setAuthModalOpen(true);
+        return;
+      }
+      if (!isGuildRegistered) {
+        promptGuildGate('Daftar Adventurer Guild terlebih dahulu untuk membuka Live Chat.');
+        return;
+      }
+      const nextTargetId =
+        typeof targetOrId === 'string'
+          ? targetOrId.trim()
+          : String(targetOrId?.discordId || targetOrId?.id || '').trim();
+      if (nextTargetId && nextTargetId !== resolvedUser.discordId) {
+        setActiveChatTargetId(nextTargetId);
+      } else {
+        setActiveChatTargetId(null);
+      }
+      setChatDrawerOpen(true);
+    },
+    [isGuildRegistered, promptGuildGate, resolvedUser]
+  );
+
+  const sendDirectMessage = useCallback(
+    async ({ targetDiscordId, text, replyTo = null }) => {
+      if (!resolvedUser) {
+        setAuthModalOpen(true);
+        return { ok: false };
+      }
+      if (!isGuildRegistered) {
+        promptGuildGate();
+        return { ok: false };
+      }
+      const targetId = String(targetDiscordId || '').trim();
+      const access = getChatAccessForTarget(targetId);
+      if (!access.allowed) {
+        notify(access.reason, 'error');
+        return { ok: false, reason: access.reason };
+      }
+      const cleanText = String(text || '').trim().slice(0, 1000);
+      if (!cleanText) return { ok: false };
+
+      const meId = resolvedUser.discordId;
+      const pairId = buildFriendshipId(meId, targetId);
+      const nowIso = new Date().toISOString();
+      const targetUser = citizenDirectory.find((c) => c.discordId === targetId) || { discordId: targetId };
+      const localThread = chatThreads.find((t) => t.id === pairId);
+      const existingThread =
+        localThread || (firebaseEnabled ? await fbGetDoc('chatThreads', pairId).catch(() => null) : null);
+
+      const firestorePayload = {
+        threadId: pairId,
+        participants: [meId, targetId].sort(),
+        senderId: meId,
+        senderName: resolvedUser.displayName,
+        senderAvatar: resolvedUser.avatar,
+        text: cleanText,
+        replyTo: replyTo
+          ? {
+              id: replyTo.id,
+              senderName: replyTo.senderName,
+              text: String(replyTo.text || '').slice(0, 110),
+            }
+          : null,
+        deleted: false,
+        createdAt: nowIso,
+      };
+      const localId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const newMsg = { id: localId, ...firestorePayload };
+
+      const nextUnread = {
+        ...(existingThread?.unreadBy || {}),
+        [meId]: 0,
+        [targetId]: (Number(existingThread?.unreadBy?.[targetId]) || 0) + 1,
+      };
+
+      const nextReadAt = myPrivacySettings.showReadReceipts
+        ? { ...(existingThread?.lastReadAt || {}), [meId]: nowIso }
+        : existingThread?.lastReadAt || {};
+
+      const nextThread = {
+        id: pairId,
+        participants: [meId, targetId].sort(),
+        profiles: {
+          [meId]: buildProfileSnapshot(resolvedUser),
+          [targetId]: buildProfileSnapshot(targetUser),
+        },
+        lastMessageText: cleanText,
+        lastMessageSenderId: meId,
+        lastMessageAt: nowIso,
+        unreadBy: nextUnread,
+        lastReadAt: nextReadAt,
+        typingAt: {
+          ...(existingThread?.typingAt || {}),
+          [meId]: '',
+        },
+        createdAt: existingThread?.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+
+      seenThreadMsgAtRef.current.set(pairId, nowIso);
+      const nextMsgs = [...chatMessages, newMsg];
+      const nextThreads = [nextThread, ...chatThreads.filter((t) => t.id !== pairId)];
+      setChatMessages(nextMsgs);
+      setChatThreads(nextThreads);
+      persistAndBroadcast({ chatMessages: nextMsgs, chatThreads: nextThreads });
+
+      if (firebaseEnabled) {
+        const createdId = await fbCreateDoc('chatMessages', firestorePayload);
+        if (createdId) {
+          setChatMessages((prev) => prev.map((m) => (m.id === localId ? { ...m, id: createdId } : m)));
+        }
+        await fbSetDoc('chatThreads', pairId, nextThread);
+        if (botConfig.chatDmNotifyEnabled !== false && /^\d{17,22}$/.test(targetId)) {
+          queueBotOutbox('CHAT_MESSAGE_NOTIFY', {
+            threadId: pairId,
+            messageId: createdId || localId,
+            senderId: meId,
+            senderName: resolvedUser.displayName,
+            senderUsername: resolvedUser.username,
+            senderAvatar: resolvedUser.avatar,
+            senderTier: resolvedUser.tier,
+            receiverId: targetId,
+            receiverName: targetUser.displayName || targetUser.username || 'Citizen',
+            previewText: cleanText.slice(0, 180),
+            createdAt: nowIso,
+          }).catch(() => {});
+        }
+      }
+
+      return { ok: true };
+    },
+    [
+      botConfig.chatDmNotifyEnabled,
+      buildProfileSnapshot,
+      chatMessages,
+      chatThreads,
+      citizenDirectory,
+      firebaseEnabled,
+      getChatAccessForTarget,
+      isGuildRegistered,
+      myPrivacySettings.showReadReceipts,
+      notify,
+      persistAndBroadcast,
+      promptGuildGate,
+      resolvedUser,
+    ]
+  );
+
+  const setChatTypingState = useCallback(
+    async (targetDiscordId, isTyping) => {
+      const meId = resolvedUser?.discordId;
+      const targetId = String(targetDiscordId || '').trim();
+      if (!meId || !targetId || meId === targetId) return;
+      if (isTyping && !myPrivacySettings.showTypingIndicator) return;
+      const access = getChatAccessForTarget(targetId);
+      if (!access.allowed) return;
+
+      const pairId = buildFriendshipId(meId, targetId);
+      const thread = chatThreads.find((t) => t.id === pairId);
+      if (!thread) return;
+
+      const now = Date.now();
+      const lastSent = typingThrottleRef.current.get(pairId) || 0;
+      if (isTyping && now - lastSent < 2200) return;
+      typingThrottleRef.current.set(pairId, isTyping ? now : 0);
+
+      const typingIso = isTyping ? new Date(now).toISOString() : '';
+      const nextTyping = {
+        ...(thread.typingAt || {}),
+        [meId]: typingIso,
+      };
+      setChatThreads((prev) => {
+        const next = prev.map((t) => (t.id === pairId ? { ...t, typingAt: nextTyping } : t));
+        persistAndBroadcast({ chatThreads: next });
+        return next;
+      });
+      if (firebaseEnabled) {
+        await fbSetDoc('chatThreads', pairId, { typingAt: nextTyping }).catch(() => {});
+      }
+    },
+    [
+      chatThreads,
+      firebaseEnabled,
+      getChatAccessForTarget,
+      myPrivacySettings.showTypingIndicator,
+      persistAndBroadcast,
+      resolvedUser?.discordId,
+    ]
+  );
+
+  const deleteDirectMessage = useCallback(
+    async (messageId) => {
+      const meId = resolvedUser?.discordId;
+      if (!meId || !messageId) return;
+      const targetMsg = chatMessages.find((m) => m.id === messageId);
+      if (!targetMsg || targetMsg.senderId !== meId || targetMsg.deleted) return;
+
+      const nextMsgs = chatMessages.map((m) =>
+        m.id === messageId ? { ...m, deleted: true, text: '' } : m
+      );
+      setChatMessages(nextMsgs);
+
+      const thread = chatThreads.find((t) => t.id === targetMsg.threadId);
+      let nextThreads = chatThreads;
+      const isLatest = thread && thread.lastMessageAt === targetMsg.createdAt;
+      if (isLatest) {
+        nextThreads = chatThreads.map((t) =>
+          t.id === thread.id ? { ...t, lastMessageText: 'Pesan ditarik oleh pengirim' } : t
+        );
+        setChatThreads(nextThreads);
+      }
+      persistAndBroadcast({ chatMessages: nextMsgs, chatThreads: nextThreads });
+
+      if (firebaseEnabled) {
+        await fbUpdateDoc('chatMessages', messageId, { deleted: true, text: '' }).catch(() => {});
+        if (isLatest && thread) {
+          await fbUpdateDoc('chatThreads', thread.id, {
+            lastMessageText: 'Pesan ditarik oleh pengirim',
+          }).catch(() => {});
+        }
+      }
+    },
+    [chatMessages, chatThreads, firebaseEnabled, persistAndBroadcast, resolvedUser?.discordId]
+  );
+
   const updateBotConfig = useCallback(
     async (patch) => {
       const nextConfig = {
@@ -2022,6 +3285,7 @@ export function AmphoreusProvider({ children }) {
       await queueBotOutbox(actionType, {
         ...payload,
         requestedBy: resolvedUser?.displayName || 'GOD Admin',
+        requestedByDiscordId: resolvedUser?.discordId || '',
       });
       notify(`Dispatched ${actionType} to Discord Bot.`, 'success');
     },
@@ -2060,6 +3324,9 @@ export function AmphoreusProvider({ children }) {
     setQuests([]);
     setAdventurers([]);
     setReputationLogs([]);
+    setFriendships([]);
+    setChatThreads([]);
+    setChatMessages([]);
     saveLocalStore({
       staff: [],
       leaderboard: [],
@@ -2075,6 +3342,9 @@ export function AmphoreusProvider({ children }) {
       quests: [],
       adventurers: [],
       reputationLogs: [],
+      friendships: [],
+      chatThreads: [],
+      chatMessages: [],
     });
     notify('Local cache dibersihkan — tidak ada data dummy.', 'info');
   }, [firebaseEnabled, notify]);
@@ -2099,6 +3369,33 @@ export function AmphoreusProvider({ children }) {
     quests,
     adventurers,
     reputationLogs,
+    friendships,
+    citizenDirectory,
+    myFriends,
+    incomingFriendRequests,
+    outgoingFriendRequests,
+    blockedRelations,
+    getFriendRelation,
+    myPrivacySettings,
+    getUserPrivacy,
+    updatePrivacySettings,
+    myStatusState,
+    getMemberStatus,
+    updateUserStatusPreference,
+    chatDrawerOpen,
+    setChatDrawerOpen,
+    activeChatTargetId,
+    setActiveChatTargetId,
+    activeChatThreadId,
+    chatThreads: sortedChatThreads,
+    activeThreadMessages,
+    totalUnreadChatMessages,
+    getChatAccessForTarget,
+    openChatWithUser,
+    markChatThreadRead,
+    sendDirectMessage,
+    setChatTypingState,
+    deleteDirectMessage,
     getTitleById,
     getMemberAdventurer,
     liveSyncSource,
@@ -2118,9 +3415,16 @@ export function AmphoreusProvider({ children }) {
     setAdminTab,
     profileTargetId,
     setProfileTargetId,
+    profileSectionTab,
+    setProfileSectionTab,
     openProfilePage,
     theme,
+    deviceTheme,
+    themeMode,
+    setThemeMode,
     toggleTheme,
+    reducedMotion,
+    setReducedMotion,
     commandPaletteOpen,
     setCommandPaletteOpen,
     authModalOpen,
@@ -2131,6 +3435,8 @@ export function AmphoreusProvider({ children }) {
     promptGuildGate,
     telemetryOpen,
     setTelemetryOpen,
+    settingsOpen,
+    setSettingsOpen,
     toast,
     notify,
 
@@ -2153,8 +3459,16 @@ export function AmphoreusProvider({ children }) {
     requestRankPromotion,
     claimQuestReward,
     activateSanctumBlessing,
+    myLastStipendAt,
     exchangeDarkRelic,
     performAtonement,
+    sendFriendRequest,
+    acceptFriendRequest,
+    declineOrCancelFriendRequest,
+    removeFriend,
+    toggleBlockUser,
+    toggleFavoriteFriend,
+    sendFriendWave,
 
     // Admin actions
     createEvent,

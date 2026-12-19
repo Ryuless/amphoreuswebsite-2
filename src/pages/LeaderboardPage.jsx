@@ -1,11 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
-import { MessageSquare, Mic, Radio, Search, Trophy, User, X } from 'lucide-react';
+import { Check, Clock, Lock, MessageCircle, MessageSquare, Mic, Radio, Search, Trophy, User, UserCheck, UserPlus, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
+import { canViewTargetProfile } from '../utils/friendHelpers';
 import { RadialProgress, Reveal } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
 import ReputationBadge from '../components/ReputationBadge';
 import TierBadge, { GodBadge } from '../components/TierBadge';
 import TitleChip from '../components/TitleChip';
+import { UserStatusDot, UserStatusPill } from '../components/UserStatusDot';
 
 const PAGE_SIZE = 10;
 
@@ -25,6 +27,15 @@ export default function LeaderboardPage() {
     getMemberAdventurer,
     openProfilePage,
     gamesConnections,
+    friendships,
+    currentUser,
+    getFriendRelation,
+    getUserPrivacy,
+    getMemberStatus,
+    sendFriendRequest,
+    acceptFriendRequest,
+    declineOrCancelFriendRequest,
+    openChatWithUser,
     botStatus,
     liveSyncSource,
   } = useAmphoreus();
@@ -122,14 +133,7 @@ export default function LeaderboardPage() {
         <div className="wrap">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '26px' }}>
             <div
-              style={{
-                display: 'inline-flex',
-                gap: '4px',
-                padding: '4px',
-                borderRadius: '999px',
-                background: 'var(--surface-nav-capsule)',
-                border: '1px solid var(--rule-hairline)',
-              }}
+              className="leaderboard-mode-switch"
               role="tablist"
               aria-label="Leaderboard divisions"
             >
@@ -142,22 +146,10 @@ export default function LeaderboardPage() {
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    className={`leaderboard-mode-btn ${active ? 'active' : ''}`}
                     onClick={() => {
                       setMode(m.id);
                       setPage(1);
-                    }}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '8px 16px',
-                      borderRadius: '999px',
-                      fontSize: '0.82rem',
-                      fontWeight: active ? 600 : 500,
-                      background: active ? 'var(--surface-nav-active)' : 'transparent',
-                      color: active ? 'var(--ink-primary)' : 'var(--ink-secondary)',
-                      border: active ? '1px solid var(--rule-hairline)' : '1px solid transparent',
-                      transition: 'all 0.22s ease',
                     }}
                   >
                     <Icon size={14} />
@@ -173,19 +165,25 @@ export default function LeaderboardPage() {
           </div>
 
           <div key={mode} className="standings-showcase page-transition">
-            {topThree.map((member, idx) => (
+            {topThree.map((member, idx) => {
+              const memberStatus = getMemberStatus(member.discordId);
+              return (
               <Reveal key={`${mode}-${member.id}`} delay={idx * 65}>
                 <article className="standing-row" onClick={() => setSelectedCitizen(member)}>
-                  <span className="monument-numeral">0{idx + 1}</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    <img
-                      src={member.avatar}
-                      alt={member.displayName}
-                      className="avatar-circle"
-                      style={{ width: '50px', height: '50px' }}
-                    />
-                    <div>
-                      <h2 style={{ fontSize: '1.9rem', lineHeight: 1.05 }}>{member.displayName}</h2>
+                  <span className="monument-numeral standing-rank">0{idx + 1}</span>
+                  <div className="standing-identity">
+                    <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+                      <img
+                        src={member.avatar}
+                        alt={member.displayName}
+                        className="avatar-circle standing-avatar"
+                      />
+                      <span className="avatar-status-corner">
+                        <UserStatusDot status={memberStatus.status} size="md" />
+                      </span>
+                    </span>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <h2 className="standing-name">{member.displayName}</h2>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
                         <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
                           @{member.username}
@@ -196,17 +194,18 @@ export default function LeaderboardPage() {
                       </div>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <div className="standing-badges">
                     <GodBadge hasGodRole={member.hasGodRole} tier={member.tier} compact />
                     <TierBadge tier={member.tier} showRank />
                   </div>
-                  <div className="mono" style={{ fontWeight: 600, fontSize: '0.96rem', color: 'var(--accent-cobalt)' }}>
+                  <div className="mono standing-metric">
                     {formatMetricValue(member)}
                   </div>
-                  <span className="action-subtle">Inspect</span>
+                  <span className="action-subtle standing-inspect">Inspect</span>
                 </article>
               </Reveal>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
@@ -246,7 +245,7 @@ export default function LeaderboardPage() {
             </div>
           </div>
 
-          <div className="ledger-table-wrap">
+          <div className="ledger-table-wrap desktop-ledger-only">
             <table className="ledger-table">
               <thead>
                 <tr>
@@ -271,6 +270,7 @@ export default function LeaderboardPage() {
                 ) : (
                   paginated.map((m) => {
                   const pct = Math.max(6, Math.round(((m[metricKey] || 0) / maxMetric) * 100));
+                  const rowStatus = getMemberStatus(m.discordId);
                   return (
                     <tr key={m.id} className="clickable-row" onClick={() => setSelectedCitizen(m)}>
                       <td className="mono" style={{ fontWeight: 600, color: m.modeRank <= 3 ? 'var(--accent-terracotta)' : 'var(--ink-muted)' }}>
@@ -278,11 +278,16 @@ export default function LeaderboardPage() {
                       </td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <img
-                            src={m.avatar}
-                            alt={m.displayName}
-                            className={`avatar-circle ${(m.reputation ?? 0) >= 500 ? 'avatar-sanctified' : (m.reputation ?? 0) <= -50 ? 'avatar-dark-veil' : ''}`}
-                          />
+                          <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+                            <img
+                              src={m.avatar}
+                              alt={m.displayName}
+                              className={`avatar-circle ${(m.reputation ?? 0) >= 500 ? 'avatar-sanctified' : (m.reputation ?? 0) <= -50 ? 'avatar-dark-veil' : ''}`}
+                            />
+                            <span className="avatar-status-corner">
+                              <UserStatusDot status={rowStatus.status} size="sm" />
+                            </span>
+                          </span>
                           <div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                               <span style={{ fontWeight: 600 }}>{m.displayName}</span>
@@ -326,6 +331,83 @@ export default function LeaderboardPage() {
             </table>
           </div>
 
+          <div className="mobile-ledger-list" role="list" aria-label="Leaderboard mobile list">
+            {paginated.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--ink-muted)', fontSize: '0.88rem' }}>
+                Tidak ada user yang cocok dengan filter ini.
+              </div>
+            ) : (
+              paginated.map((m) => {
+                const pct = Math.max(6, Math.round(((m[metricKey] || 0) / maxMetric) * 100));
+                const rowStatus = getMemberStatus(m.discordId);
+                const equippedTitle = getTitleById(m.equippedTitleId);
+                const voiceH = Math.floor((m.voiceMinutes || 0) / 60);
+                const voiceM = (m.voiceMinutes || 0) % 60;
+                return (
+                  <article
+                    key={`mob-${m.id}`}
+                    role="listitem"
+                    className="mobile-ledger-row"
+                    onClick={() => setSelectedCitizen(m)}
+                  >
+                    <div className="mobile-ledger-head">
+                      <span
+                        className="mobile-ledger-rank mono"
+                        style={{ color: m.modeRank <= 3 ? 'var(--accent-terracotta)' : 'var(--ink-muted)' }}
+                      >
+                        #{String(m.modeRank).padStart(2, '0')}
+                      </span>
+
+                      <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+                        <img
+                          src={m.avatar}
+                          alt={m.displayName}
+                          className={`avatar-circle ${(m.reputation ?? 0) >= 500 ? 'avatar-sanctified' : (m.reputation ?? 0) <= -50 ? 'avatar-dark-veil' : ''}`}
+                          style={{ width: '40px', height: '40px' }}
+                        />
+                        <span className="avatar-status-corner">
+                          <UserStatusDot status={rowStatus.status} size="sm" />
+                        </span>
+                      </span>
+
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 600, fontSize: '0.95rem', lineHeight: 1.2, wordBreak: 'break-word' }}>
+                          {m.displayName}
+                        </div>
+                        <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
+                          @{m.username} · LV {m.level}
+                        </div>
+                      </div>
+
+                      <div className="mobile-ledger-xp-col">
+                        <span className="mono" style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-cobalt)' }}>
+                          {(m[metricKey] || 0).toLocaleString()} XP
+                        </span>
+                        <div className="xp-track" style={{ width: '78px', marginTop: '4px' }}>
+                          <div className="xp-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mobile-ledger-tags">
+                      <GodBadge hasGodRole={m.hasGodRole} tier={m.tier} compact />
+                      <TierBadge tier={m.tier} />
+                      {equippedTitle && <TitleChip title={equippedTitle} compact />}
+                      <ReputationBadge reputation={m.reputation ?? 0} showScore={false} />
+                    </div>
+
+                    <div className="mobile-ledger-stats mono">
+                      <span>{(m.messages || 0).toLocaleString()} Chat</span>
+                      <span>{voiceH}h {voiceM}m Voice</span>
+                      <span>{m.streakDays || 1}d Streak</span>
+                      <span>{m.favoriteGame || 'Amphoreus'}</span>
+                    </div>
+                  </article>
+                );
+              })
+            )}
+          </div>
+
           <PaginationBar
             page={safePage}
             totalItems={filtered.length}
@@ -340,101 +422,257 @@ export default function LeaderboardPage() {
       {selectedCitizen && selectedStanding && (
         <div className="scrim-backdrop" role="dialog" aria-modal="true" onClick={() => setSelectedCitizen(null)}>
           <aside className="side-drawer" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                <img
-                  src={selectedCitizen.avatar}
-                  alt={selectedCitizen.displayName}
-                  className="avatar-circle"
-                  style={{ width: '54px', height: '54px' }}
-                />
-                <div>
-                  <span className="kicker">Citizen Chronicle</span>
-                  <h2 style={{ fontSize: '2.1rem', lineHeight: 1 }}>{selectedCitizen.displayName}</h2>
-                  <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
-                    @{selectedCitizen.username}
-                  </div>
-                </div>
-              </div>
-              <button type="button" onClick={() => setSelectedCitizen(null)} aria-label="Close drawer">
-                <X size={20} color="var(--ink-secondary)" />
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '24px', padding: '18px 0', borderTop: '1px solid var(--rule-hairline)', borderBottom: '1px solid var(--rule-hairline)' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <GodBadge hasGodRole={selectedCitizen.hasGodRole} tier={selectedCitizen.tier} compact />
-                  <TierBadge tier={selectedCitizen.tier} showRank />
-                  {getTitleById(selectedCitizen.equippedTitleId) && (
-                    <TitleChip title={getTitleById(selectedCitizen.equippedTitleId)} compact />
-                  )}
-                  <ReputationBadge reputation={selectedCitizen.reputation ?? 0} />
-                </div>
-                <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.5rem', marginTop: '6px' }}>
-                  {(selectedCitizen.xp || 0).toLocaleString()} XP
-                </div>
-                <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                  Combined #{selectedStanding.combinedRank} | Chat #{selectedStanding.chatRank} | Voice #{selectedStanding.voiceRank}
-                </span>
-              </div>
-              <RadialProgress
-                progress={((selectedCitizen.xp % 1200) / 1200)}
-                label={`LV ${selectedCitizen.level}`}
-              />
-            </div>
-
-            <div className="stream-list" style={{ marginTop: '8px' }}>
-              {[
-                ['Chat Points', `${(selectedCitizen.chatXp || 0).toLocaleString()} XP`],
-                ['Total Messages', (selectedCitizen.messages || 0).toLocaleString()],
-                ['Voice Points', `${(selectedCitizen.voiceXp || 0).toLocaleString()} XP`],
-                ['Voice Lounge Time', `${Math.floor((selectedCitizen.voiceMinutes || 0) / 60)}h ${(selectedCitizen.voiceMinutes || 0) % 60}m`],
-                ['Amphoreus Coins', `${(selectedCitizen.coins ?? 250).toLocaleString()} Coins`],
-                [
-                  'Adventurer Guild',
-                  (() => {
-                    const adv = getMemberAdventurer(selectedCitizen.discordId, selectedCitizen.username);
-                    return adv ? `${adv.guildRace || 'Human'} · ${adv.guildClass}` : 'Not Registered';
-                  })(),
-                ],
-                ['Daily Streak', `${selectedCitizen.streakDays || 1} Days`],
-                ['Primary Realm Game', selectedCitizen.favoriteGame],
-              ].map(([k, v]) => (
-                <div key={k} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
-                  <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>{k}</span>
-                  <span className="mono" style={{ fontWeight: 600, fontSize: '0.86rem' }}>{v}</span>
-                </div>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              className="action-primary"
-              style={{ marginTop: '22px', width: '100%', justifyContent: 'center' }}
-              onClick={() => {
-                const id = selectedCitizen.discordId;
-                setSelectedCitizen(null);
-                openProfilePage(id);
-              }}
-            >
-              <User size={15} />
-              <span>Open Full Profile Page</span>
-            </button>
-
-            {citizenGames.length > 0 && (
-              <div style={{ marginTop: '26px' }}>
-                <span className="kicker">Linked Game Accounts</span>
-                <div className="stream-list" style={{ marginTop: '8px' }}>
-                  {citizenGames.map((g) => (
-                    <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
-                      <span>{g.game}</span>
-                      <span className="mono" style={{ color: 'var(--accent-cobalt)', fontWeight: 600 }}>{g.uid}</span>
+            {(() => {
+              const drawerStatus = getMemberStatus(selectedCitizen.discordId);
+              return (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+                      <img
+                        src={selectedCitizen.avatar}
+                        alt={selectedCitizen.displayName}
+                        className="avatar-circle"
+                        style={{ width: '54px', height: '54px' }}
+                      />
+                      <span className="avatar-status-corner">
+                        <UserStatusDot status={drawerStatus.status} size="md" />
+                      </span>
+                    </span>
+                    <div>
+                      <span className="kicker">Citizen Chronicle</span>
+                      <h2 style={{ fontSize: '2.1rem', lineHeight: 1 }}>{selectedCitizen.displayName}</h2>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
+                        <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                          @{selectedCitizen.username}
+                        </span>
+                        <UserStatusPill
+                          status={drawerStatus.status}
+                          mode={drawerStatus.mode}
+                          activityText={drawerStatus.activityText}
+                          showMode
+                          compact
+                        />
+                      </div>
                     </div>
-                  ))}
+                  </div>
+                  <button type="button" onClick={() => setSelectedCitizen(null)} aria-label="Close drawer">
+                    <X size={20} color="var(--ink-secondary)" />
+                  </button>
                 </div>
-              </div>
-            )}
+              );
+            })()}
+
+            {(() => {
+              const selPrivacy = getUserPrivacy(selectedCitizen.discordId);
+              const selRel = getFriendRelation(selectedCitizen.discordId);
+              const selIsSelf = currentUser?.discordId === selectedCitizen.discordId;
+              const selCanView = canViewTargetProfile({
+                targetPrivacy: selPrivacy,
+                isOwnProfile: selIsSelf,
+                isFriend: selRel.kind === 'friends',
+              });
+              const selCanViewUids =
+                selIsSelf || (selCanView && (!selPrivacy.hideGameUids || selRel.kind === 'friends'));
+
+              return (
+                <>
+                  {!selCanView ? (
+                    <div style={{ marginTop: '24px', padding: '20px 0', borderTop: '1px solid var(--rule-hairline)', borderBottom: '1px solid var(--rule-hairline)' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', color: 'var(--accent-bronze)' }}>
+                        <Lock size={14} aria-hidden="true" />
+                        <span className="kicker">Private Profile</span>
+                      </div>
+                      <p style={{ color: 'var(--ink-secondary)', marginTop: '8px', fontSize: '0.88rem', lineHeight: 1.6 }}>
+                        Warga ini mengaktifkan mode Private Profile. Statistik rinci dan riwayat aktivitas disembunyikan.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '24px', padding: '18px 0', borderTop: '1px solid var(--rule-hairline)', borderBottom: '1px solid var(--rule-hairline)' }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <GodBadge hasGodRole={selectedCitizen.hasGodRole} tier={selectedCitizen.tier} compact />
+                            <TierBadge tier={selectedCitizen.tier} showRank />
+                            {getTitleById(selectedCitizen.equippedTitleId) && (
+                              <TitleChip title={getTitleById(selectedCitizen.equippedTitleId)} compact />
+                            )}
+                            <ReputationBadge reputation={selectedCitizen.reputation ?? 0} />
+                          </div>
+                          <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.5rem', marginTop: '6px' }}>
+                            {(selectedCitizen.xp || 0).toLocaleString()} XP
+                          </div>
+                          <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                            Combined #{selectedStanding.combinedRank} | Chat #{selectedStanding.chatRank} | Voice #{selectedStanding.voiceRank}
+                          </span>
+                        </div>
+                        <RadialProgress
+                          progress={((selectedCitizen.xp % 1200) / 1200)}
+                          label={`LV ${selectedCitizen.level}`}
+                        />
+                      </div>
+
+                      <div className="stream-list" style={{ marginTop: '8px' }}>
+                        {[
+                          ['Chat Points', `${(selectedCitizen.chatXp || 0).toLocaleString()} XP`],
+                          ['Total Messages', (selectedCitizen.messages || 0).toLocaleString()],
+                          ['Voice Points', `${(selectedCitizen.voiceXp || 0).toLocaleString()} XP`],
+                          ['Voice Lounge Time', `${Math.floor((selectedCitizen.voiceMinutes || 0) / 60)}h ${(selectedCitizen.voiceMinutes || 0) % 60}m`],
+                          ['Amphoreus Coins', `${(selectedCitizen.coins ?? 250).toLocaleString()} Coins`],
+                          [
+                            'Adventurer Guild',
+                            (() => {
+                              const adv = getMemberAdventurer(selectedCitizen.discordId, selectedCitizen.username);
+                              return adv ? `${adv.guildRace || 'Human'} · ${adv.guildClass}` : 'Not Registered';
+                            })(),
+                          ],
+                          ['Daily Streak', `${selectedCitizen.streakDays || 1} Days`],
+                          ['Primary Realm Game', selectedCitizen.favoriteGame],
+                        ].map(([k, v]) => (
+                          <div key={k} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
+                            <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>{k}</span>
+                            <span className="mono" style={{ fontWeight: 600, fontSize: '0.86rem' }}>{v}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '10px', marginTop: '22px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="action-primary"
+                      style={{ flex: 1, justifyContent: 'center' }}
+                      onClick={() => {
+                        const id = selectedCitizen.discordId || selectedCitizen.id;
+                        setSelectedCitizen(null);
+                        openProfilePage(id, 'overview');
+                      }}
+                    >
+                      <User size={15} />
+                      <span>Open Full Profile</span>
+                    </button>
+
+                    {currentUser && currentUser.discordId !== selectedCitizen.discordId && (
+                      <button
+                        type="button"
+                        className="action-outline"
+                        onClick={() => {
+                          const target = selectedCitizen;
+                          setSelectedCitizen(null);
+                          openChatWithUser(target);
+                        }}
+                      >
+                        <MessageCircle size={15} />
+                        <span>Live Chat</span>
+                      </button>
+                    )}
+
+                    {(() => {
+                      if (selRel.kind === 'self' || !currentUser) return null;
+                      if (selRel.kind === 'friends') {
+                        return (
+                          <button
+                            type="button"
+                            className="action-outline"
+                            onClick={() => {
+                              const id = selectedCitizen.discordId || selectedCitizen.id;
+                              setSelectedCitizen(null);
+                              openProfilePage(id, 'friends');
+                            }}
+                          >
+                            <UserCheck size={15} color="var(--accent-laurel)" />
+                            <span>Teman</span>
+                          </button>
+                        );
+                      }
+                      if (selRel.kind === 'outgoing_pending') {
+                        return (
+                          <button
+                            type="button"
+                            className="action-outline"
+                            onClick={() => declineOrCancelFriendRequest(selectedCitizen.discordId)}
+                          >
+                            <Clock size={15} />
+                            <span>Batalkan</span>
+                          </button>
+                        );
+                      }
+                      if (selRel.kind === 'incoming_pending') {
+                        return (
+                          <button
+                            type="button"
+                            className="action-primary"
+                            onClick={() => acceptFriendRequest(selectedCitizen.discordId)}
+                          >
+                            <Check size={15} />
+                            <span>Terima Teman</span>
+                          </button>
+                        );
+                      }
+                      if (selRel.kind === 'blocked_by_me' || selRel.kind === 'blocked_by_them') {
+                        return null;
+                      }
+                      if (selPrivacy.autoRejectFriends) {
+                        return (
+                          <span className="friend-chip mono" style={{ color: 'var(--ink-muted)' }}>
+                            <Lock size={12} aria-hidden="true" />
+                            <span>Auto-Reject</span>
+                          </span>
+                        );
+                      }
+                      return (
+                        <button
+                          type="button"
+                          className="action-outline"
+                          onClick={() => sendFriendRequest(selectedCitizen)}
+                        >
+                          <UserPlus size={15} />
+                          <span>Add Friend</span>
+                        </button>
+                      );
+                    })()}
+                  </div>
+
+                  {currentUser && currentUser.discordId !== selectedCitizen.discordId && (
+                    <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '8px' }}>
+                      {(() => {
+                        const mutualCount = friendships.filter(
+                          (f) =>
+                            f.status === 'accepted' &&
+                            Array.isArray(f.users) &&
+                            f.users.includes(currentUser.discordId) &&
+                            friendships.some(
+                              (f2) =>
+                                f2.status === 'accepted' &&
+                                Array.isArray(f2.users) &&
+                                f2.users.includes(selectedCitizen.discordId) &&
+                                f2.users.find((u) => u !== selectedCitizen.discordId) ===
+                                  f.users.find((u) => u !== currentUser.discordId)
+                            )
+                        ).length;
+                        return `${mutualCount} mutual friends di Amphoreus`;
+                      })()}
+                    </div>
+                  )}
+
+                  {selCanView && citizenGames.length > 0 && (
+                    <div style={{ marginTop: '26px' }}>
+                      <span className="kicker">Linked Game Accounts</span>
+                      <div className="stream-list" style={{ marginTop: '8px' }}>
+                        {citizenGames.map((g) => (
+                          <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
+                            <span>{g.game}</span>
+                            <span className="mono" style={{ color: selCanViewUids ? 'var(--accent-cobalt)' : 'var(--ink-muted)', fontWeight: 600 }}>
+                              {selCanViewUids ? g.uid : 'Terlindungi Privasi'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </aside>
         </div>
       )}

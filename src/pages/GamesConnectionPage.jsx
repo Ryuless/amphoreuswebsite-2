@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Gamepad2, Plus, Search, Swords, Trash2, User, X } from 'lucide-react';
+import { Check, Copy, Gamepad2, Lock, MessageCircle, Plus, Search, Swords, Trash2, User, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
+import { canViewTargetProfile } from '../utils/friendHelpers';
 import CustomSelect from '../components/CustomSelect';
 import TierBadge, { GodBadge } from '../components/TierBadge';
 import ToggleSwitch from '../components/ToggleSwitch';
+import { UserStatusDot, UserStatusPill } from '../components/UserStatusDot';
 
 const GAMES = [
   'All',
@@ -49,6 +51,10 @@ export default function GamesConnectionPage() {
     upsertGameConnection,
     deleteGameConnection,
     openProfilePage,
+    getUserPrivacy,
+    getFriendRelation,
+    getMemberStatus,
+    openChatWithUser,
     currentUser,
     setAuthModalOpen,
     notify,
@@ -103,14 +109,21 @@ export default function GamesConnectionPage() {
         !showCompetitiveFilter ||
         playModeFilter === 'All' ||
         item.playPreference === playModeFilter;
+      const isMine = Boolean(currentUser && currentUser.discordId === item.discordId);
+      const priv = getUserPrivacy(item.discordId);
+      const isFriend = getFriendRelation(item.discordId).kind === 'friends';
+      const uidHidden =
+        !isMine &&
+        ((priv.hideGameUids && !isFriend) ||
+          !canViewTargetProfile({ targetPrivacy: priv, isOwnProfile: isMine, isFriend }));
       const qOk =
         !q ||
         item.username.toLowerCase().includes(q) ||
-        item.uid.toLowerCase().includes(q) ||
+        (!uidHidden && item.uid.toLowerCase().includes(q)) ||
         (item.roleOrMain || '').toLowerCase().includes(q);
       return gOk && statusOk && modeOk && qOk;
     });
-  }, [gamesConnections, gameFilter, statusFilter, playModeFilter, showCompetitiveFilter, search]);
+  }, [gamesConnections, gameFilter, statusFilter, playModeFilter, showCompetitiveFilter, search, currentUser, getUserPrivacy, getFriendRelation]);
 
   const playerGames = useMemo(() => {
     if (!inspectPlayer) return [];
@@ -261,7 +274,7 @@ export default function GamesConnectionPage() {
             </div>
           </div>
 
-          <div className="ledger-table-wrap">
+          <div className="ledger-table-wrap desktop-ledger-only">
             <table className="ledger-table">
               <thead>
                 <tr>
@@ -285,13 +298,25 @@ export default function GamesConnectionPage() {
                 ) : (
                   filtered.map((item) => {
                     const isMine = currentUser && currentUser.discordId === item.discordId;
+                    const priv = getUserPrivacy(item.discordId);
+                    const isFriend = getFriendRelation(item.discordId).kind === 'friends';
+                    const uidProtected =
+                      !isMine &&
+                      ((priv.hideGameUids && !isFriend) ||
+                        !canViewTargetProfile({ targetPrivacy: priv, isOwnProfile: isMine, isFriend }));
                     const st = getConnectionStatuses(item);
                     const isCompGame = COMPETITIVE_GAMES.has(item.game);
+                    const rowStatus = getMemberStatus(item.discordId);
                     return (
                       <tr key={item.id} className="clickable-row" onClick={() => setInspectPlayer(item)}>
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <img src={item.avatar} alt={item.username} className="avatar-circle" />
+                            <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+                              <img src={item.avatar} alt={item.username} className="avatar-circle" />
+                              <span className="avatar-status-corner">
+                                <UserStatusDot status={rowStatus.status} size="sm" />
+                              </span>
+                            </span>
                             <div>
                               <div style={{ fontWeight: 600 }}>@{item.username}</div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '2px' }}>
@@ -307,8 +332,8 @@ export default function GamesConnectionPage() {
                             {item.serverRegion}
                           </div>
                         </td>
-                        <td className="mono" style={{ color: 'var(--accent-cobalt)', fontWeight: 600 }}>
-                          {item.uid}
+                        <td className="mono" style={{ color: uidProtected ? 'var(--ink-muted)' : 'var(--accent-cobalt)', fontWeight: 600 }}>
+                          {uidProtected ? 'Terlindungi Privasi' : item.uid}
                         </td>
                         <td>
                           <div>{item.roleOrMain || 'Open Squad'}</div>
@@ -384,15 +409,22 @@ export default function GamesConnectionPage() {
                         </td>
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <button
-                              type="button"
-                              className="action-outline"
-                              style={{ padding: '5px 8px', fontSize: '0.76rem' }}
-                              onClick={(e) => copyUid(e, item.id, item.uid)}
-                            >
-                              {copiedId === item.id ? <Check size={13} /> : <Copy size={13} />}
-                              <span>{copiedId === item.id ? 'Copied' : 'Copy'}</span>
-                            </button>
+                            {uidProtected ? (
+                              <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                                <Lock size={12} aria-hidden="true" />
+                                <span>Private</span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="action-outline"
+                                style={{ padding: '5px 8px', fontSize: '0.76rem' }}
+                                onClick={(e) => copyUid(e, item.id, item.uid)}
+                              >
+                                {copiedId === item.id ? <Check size={13} /> : <Copy size={13} />}
+                                <span>{copiedId === item.id ? 'Copied' : 'Copy'}</span>
+                              </button>
+                            )}
                             {isMine && (
                               <button
                                 type="button"
@@ -415,6 +447,114 @@ export default function GamesConnectionPage() {
                 )}
               </tbody>
             </table>
+          </div>
+
+          <div className="mobile-ledger-list" role="list" aria-label="Games Connection mobile list">
+            {filtered.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--ink-muted)', fontSize: '0.88rem' }}>
+                {gamesConnections.length === 0
+                  ? 'Belum ada data Game Connection realtime. Klik Link Your Game UID atau jalankan /games link di Discord.'
+                  : 'Tidak ada Game Connection yang cocok dengan filter pencarian.'}
+              </div>
+            ) : (
+              filtered.map((item) => {
+                const isMine = currentUser && currentUser.discordId === item.discordId;
+                const priv = getUserPrivacy(item.discordId);
+                const isFriend = getFriendRelation(item.discordId).kind === 'friends';
+                const uidProtected =
+                  !isMine &&
+                  ((priv.hideGameUids && !isFriend) ||
+                    !canViewTargetProfile({ targetPrivacy: priv, isOwnProfile: isMine, isFriend }));
+                const st = getConnectionStatuses(item);
+                const isCompGame = COMPETITIVE_GAMES.has(item.game);
+                const rowStatus = getMemberStatus(item.discordId);
+                return (
+                  <article
+                    key={`game-mob-${item.id}`}
+                    role="listitem"
+                    className="mobile-ledger-row"
+                    onClick={() => setInspectPlayer(item)}
+                  >
+                    <div className="mobile-ledger-head">
+                      <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+                        <img
+                          src={item.avatar}
+                          alt={item.username}
+                          className="avatar-circle"
+                          style={{ width: '38px', height: '38px' }}
+                        />
+                        <span className="avatar-status-corner">
+                          <UserStatusDot status={rowStatus.status} size="sm" />
+                        </span>
+                      </span>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 600, fontSize: '0.94rem' }}>@{item.username}</div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', marginTop: '2px' }}>
+                          {item.game} · <span className="mono">{item.serverRegion}</span>
+                        </div>
+                      </div>
+                      <div onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                        {uidProtected ? (
+                          <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                            <Lock size={11} aria-hidden="true" />
+                            <span>Private</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="friend-action-btn"
+                            onClick={(e) => copyUid(e, item.id, item.uid)}
+                          >
+                            {copiedId === item.id ? <Check size={12} /> : <Copy size={12} />}
+                            <span>{copiedId === item.id ? 'Copied' : item.uid}</span>
+                          </button>
+                        )}
+                        {isMine && (
+                          <button
+                            type="button"
+                            className="icon-action"
+                            title="Remove my UID"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteGameConnection(item.id);
+                            }}
+                            style={{ color: 'var(--accent-terracotta)' }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mobile-ledger-tags">
+                      <GodBadge hasGodRole={item.hasGodRole} tier={item.tier} compact />
+                      <TierBadge tier={item.tier} />
+                      {st.lfp && <span className="friend-chip mono" style={{ color: 'var(--accent-laurel)', borderColor: 'var(--accent-laurel)' }}>LFP · PARTY</span>}
+                      {st.lfg && <span className="friend-chip mono" style={{ color: 'var(--accent-bronze)', borderColor: 'var(--accent-bronze)' }}>LFG · GUILD</span>}
+                      {st.solo && <span className="friend-chip mono">SOLO PLAY</span>}
+                      {isCompGame && item.playPreference && (
+                        <span
+                          className="friend-chip mono"
+                          style={{
+                            color: item.playPreference === 'Competitive' ? 'var(--accent-terracotta)' : 'var(--accent-cobalt)',
+                            borderColor: item.playPreference === 'Competitive' ? 'var(--accent-terracotta)' : 'var(--accent-cobalt)',
+                          }}
+                        >
+                          {item.playPreference.toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+
+                    {(item.roleOrMain || item.note) && (
+                      <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                        {item.roleOrMain || 'Open Squad'}
+                        {item.note ? ` · ${item.note}` : ''}
+                      </div>
+                    )}
+                  </article>
+                );
+              })
+            )}
           </div>
         </div>
       </section>
@@ -607,25 +747,48 @@ export default function GamesConnectionPage() {
       {inspectPlayer && (
         <div className="scrim-backdrop" role="dialog" aria-modal="true" onClick={() => setInspectPlayer(null)}>
           <aside className="side-drawer" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                <img src={inspectPlayer.avatar} alt={inspectPlayer.username} className="avatar-circle" style={{ width: '48px', height: '48px' }} />
-                <div>
-                  <span className="kicker">Squad Briefing</span>
-                  <h2 style={{ fontSize: '1.9rem', lineHeight: 1 }}>@{inspectPlayer.username}</h2>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
-                    <GodBadge hasGodRole={inspectPlayer.hasGodRole} tier={inspectPlayer.tier} compact />
-                    <TierBadge tier={inspectPlayer.tier} showRank />
+            {(() => {
+              const drawerStatus = getMemberStatus(inspectPlayer.discordId);
+              return (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+                      <img src={inspectPlayer.avatar} alt={inspectPlayer.username} className="avatar-circle" style={{ width: '48px', height: '48px' }} />
+                      <span className="avatar-status-corner">
+                        <UserStatusDot status={drawerStatus.status} size="md" />
+                      </span>
+                    </span>
+                    <div>
+                      <span className="kicker">Squad Briefing</span>
+                      <h2 style={{ fontSize: '1.9rem', lineHeight: 1 }}>@{inspectPlayer.username}</h2>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                        <GodBadge hasGodRole={inspectPlayer.hasGodRole} tier={inspectPlayer.tier} compact />
+                        <TierBadge tier={inspectPlayer.tier} showRank />
+                        <UserStatusPill
+                          status={drawerStatus.status}
+                          mode={drawerStatus.mode}
+                          activityText={drawerStatus.activityText}
+                          compact
+                        />
+                      </div>
+                    </div>
                   </div>
+                  <button type="button" onClick={() => setInspectPlayer(null)} aria-label="Close briefing">
+                    <X size={20} color="var(--ink-secondary)" />
+                  </button>
                 </div>
-              </div>
-              <button type="button" onClick={() => setInspectPlayer(null)} aria-label="Close briefing">
-                <X size={20} color="var(--ink-secondary)" />
-              </button>
-            </div>
+              );
+            })()}
 
             <div className="stream-list" style={{ marginTop: '28px' }}>
               {playerGames.map((g) => {
+                const isDrawerMine = currentUser && currentUser.discordId === g.discordId;
+                const drawerPriv = getUserPrivacy(g.discordId);
+                const drawerIsFriend = getFriendRelation(g.discordId).kind === 'friends';
+                const drawerUidProtected =
+                  !isDrawerMine &&
+                  ((drawerPriv.hideGameUids && !drawerIsFriend) ||
+                    !canViewTargetProfile({ targetPrivacy: drawerPriv, isOwnProfile: isDrawerMine, isFriend: drawerIsFriend }));
                 const st = getConnectionStatuses(g);
                 const statusLabels = [
                   st.lfp ? 'LFP (Looking For Party)' : null,
@@ -640,18 +803,25 @@ export default function GamesConnectionPage() {
                       <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>{g.serverRegion}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px' }}>
-                      <span className="mono" style={{ fontSize: '1rem', color: 'var(--accent-cobalt)', fontWeight: 600 }}>
-                        {g.uid}
+                      <span className="mono" style={{ fontSize: '1rem', color: drawerUidProtected ? 'var(--ink-muted)' : 'var(--accent-cobalt)', fontWeight: 600 }}>
+                        {drawerUidProtected ? 'Terlindungi Privasi' : g.uid}
                       </span>
-                      <button
-                        type="button"
-                        className="action-outline"
-                        style={{ padding: '4px 8px', fontSize: '0.76rem' }}
-                        onClick={(e) => copyUid(e, g.id, g.uid)}
-                      >
-                        {copiedId === g.id ? <Check size={13} /> : <Copy size={13} />}
-                        <span>{copiedId === g.id ? 'Copied' : 'Copy UID'}</span>
-                      </button>
+                      {drawerUidProtected ? (
+                        <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                          <Lock size={12} aria-hidden="true" />
+                          <span>Private</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="action-outline"
+                          style={{ padding: '4px 8px', fontSize: '0.76rem' }}
+                          onClick={(e) => copyUid(e, g.id, g.uid)}
+                        >
+                          {copiedId === g.id ? <Check size={13} /> : <Copy size={13} />}
+                          <span>{copiedId === g.id ? 'Copied' : 'Copy UID'}</span>
+                        </button>
+                      )}
                     </div>
                     {statusLabels.length > 0 && (
                       <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-laurel)', marginTop: '8px' }}>
@@ -673,19 +843,36 @@ export default function GamesConnectionPage() {
               })}
             </div>
 
-            <button
-              type="button"
-              className="action-primary"
-              style={{ marginTop: '24px', width: '100%', justifyContent: 'center' }}
-              onClick={() => {
-                const id = inspectPlayer.discordId;
-                setInspectPlayer(null);
-                openProfilePage(id);
-              }}
-            >
-              <User size={15} />
-              <span>Open Full Profile Page</span>
-            </button>
+            <div style={{ display: 'flex', gap: '10px', marginTop: '24px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="action-primary"
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => {
+                  const id = inspectPlayer.discordId || inspectPlayer.id;
+                  setInspectPlayer(null);
+                  openProfilePage(id, 'overview');
+                }}
+              >
+                <User size={15} />
+                <span>Open Full Profile Page</span>
+              </button>
+
+              {currentUser && currentUser.discordId !== (inspectPlayer.discordId || inspectPlayer.id) && (
+                <button
+                  type="button"
+                  className="action-outline"
+                  onClick={() => {
+                    const target = inspectPlayer;
+                    setInspectPlayer(null);
+                    openChatWithUser(target);
+                  }}
+                >
+                  <MessageCircle size={15} />
+                  <span>Live Chat</span>
+                </button>
+              )}
+            </div>
           </aside>
         </div>
       )}

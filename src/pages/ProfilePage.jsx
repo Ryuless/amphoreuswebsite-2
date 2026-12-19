@@ -1,20 +1,27 @@
-import { useMemo, useState } from 'react';
-import { Award, Calendar, Check, Coins, Compass, Copy, Edit3, Gamepad2, MessageSquare, Mic, Scale, Shield, ShieldAlert, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Award, Ban, Calendar, Check, Clock, Coins, Compass, Copy, Edit3, Gamepad2, Lock, MessageCircle, MessageSquare, Mic, Scale, Search, Send, Shield, ShieldAlert, Sparkles, Star, UserCheck, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { isGodTier } from '../data/seedData';
 import { pickHighestTier } from '../utils/discordAuth';
+import { canViewTargetProfile, getAcceptedFriendIds, getMutualFriendIds, getSharedGamesList, searchCitizens } from '../utils/friendHelpers';
 import { computeGuildRank, evaluateReputationAccess } from '../utils/reputationHelpers';
 import { AnimatedNumber, FilmstripTrack, RadialProgress, Reveal } from '../components/MotionPrimitives';
+import PaginationBar from '../components/PaginationBar';
 import ReputationBadge from '../components/ReputationBadge';
 import TierBadge, { GodBadge } from '../components/TierBadge';
 import TitleChip from '../components/TitleChip';
+import { UserStatusDot, UserStatusPill } from '../components/UserStatusDot';
+
+const SOCIAL_PAGE_SIZE = 8;
 
 export default function ProfilePage() {
   const {
     currentUser,
     canAccessAdmin,
     profileTargetId,
-    setProfileTargetId,
+    profileSectionTab,
+    setProfileSectionTab,
+    openProfilePage,
     leaderboard,
     getMemberStanding,
     getTitleById,
@@ -26,18 +33,84 @@ export default function ProfilePage() {
     events,
     gallery,
     staff,
+    friendships,
+    citizenDirectory,
+    myFriends,
+    incomingFriendRequests,
+    outgoingFriendRequests,
+    blockedRelations,
+    getFriendRelation,
+    getUserPrivacy,
+    getMemberStatus,
+    sendFriendRequest,
+    acceptFriendRequest,
+    declineOrCancelFriendRequest,
+    removeFriend,
+    toggleBlockUser,
+    toggleFavoriteFriend,
+    sendFriendWave,
+    openChatWithUser,
     updateMemberProfile,
     setAuthModalOpen,
     navigate,
     notify,
   } = useAmphoreus();
 
-  const targetId = profileTargetId || currentUser?.discordId || leaderboard[0]?.discordId;
-  const standing = getMemberStanding(targetId, currentUser?.username);
+  const cleanTargetId = String(profileTargetId || '').trim();
+  const meId = String(currentUser?.discordId || '').trim();
+  const isViewingExplicitOther = Boolean(cleanTargetId && cleanTargetId !== meId);
+  const targetId = cleanTargetId || meId || leaderboard[0]?.discordId || '';
+
+  const directoryMatch = useMemo(() => {
+    if (!cleanTargetId) return null;
+    return citizenDirectory.find((c) => c.discordId === cleanTargetId) || null;
+  }, [citizenDirectory, cleanTargetId]);
+
+  const friendshipSnapshot = useMemo(() => {
+    if (!cleanTargetId) return null;
+    for (const f of friendships) {
+      if (Array.isArray(f.users) && f.users.includes(cleanTargetId)) {
+        const snap = f.profiles?.[cleanTargetId];
+        if (snap) return snap;
+      }
+    }
+    return null;
+  }, [friendships, cleanTargetId]);
+
+  const lookupUsername = isViewingExplicitOther
+    ? directoryMatch?.username || friendshipSnapshot?.username || undefined
+    : currentUser?.username;
+  const standing = getMemberStanding(targetId, lookupUsername);
 
   const member = useMemo(() => {
     if (standing.record) return standing.record;
-    if (currentUser && (!profileTargetId || profileTargetId === currentUser.discordId)) {
+    if (isViewingExplicitOther) {
+      const source = directoryMatch || friendshipSnapshot;
+      const fallbackHandle = source?.username || `citizen_${cleanTargetId.slice(-4) || 'user'}`;
+      return {
+        discordId: cleanTargetId,
+        username: fallbackHandle,
+        displayName: source?.displayName || source?.username || fallbackHandle,
+        avatar: source?.avatar || '',
+        tier: source?.tier || 'Mortal',
+        hasGodRole: Boolean(source?.hasGodRole),
+        chatXp: Number(source?.chatXp) || 0,
+        voiceXp: Number(source?.voiceXp) || 0,
+        xp: Number(source?.xp) || 0,
+        level: Number(source?.level) || 1,
+        messages: Number(source?.messages) || 0,
+        voiceMinutes: Number(source?.voiceMinutes) || 0,
+        streakDays: 1,
+        reputation: Number(source?.reputation) || 0,
+        coins: 250,
+        unlockedTitles: [],
+        equippedTitleId: '',
+        favoriteGame: source?.favoriteGame || source?.linkedGames?.[0]?.game || 'Amphoreus',
+        bio: source?.bio || 'Citizen of the Amphoreus Universe Discord realm.',
+        updatedAt: source?.updatedAt || new Date().toISOString(),
+      };
+    }
+    if (currentUser) {
       return {
         discordId: currentUser.discordId,
         username: currentUser.username,
@@ -58,7 +131,7 @@ export default function ProfilePage() {
       };
     }
     return leaderboard[0] || null;
-  }, [standing.record, currentUser, profileTargetId, leaderboard]);
+  }, [standing.record, isViewingExplicitOther, directoryMatch, friendshipSnapshot, cleanTargetId, currentUser, leaderboard]);
 
   const isOwnProfile = Boolean(currentUser && member && currentUser.discordId === member.discordId);
   const staffRecord = useMemo(
@@ -77,6 +150,126 @@ export default function ProfilePage() {
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({ favoriteGame: '', bio: '' });
   const [copied, setCopied] = useState(false);
+  const [socialTab, setSocialTab] = useState('friends');
+  const [socialQuery, setSocialQuery] = useState('');
+  const [socialPage, setSocialPage] = useState(1);
+  const friendsHubRef = useRef(null);
+
+  useEffect(() => {
+    if (profileSectionTab === 'friends' && friendsHubRef.current) {
+      friendsHubRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [profileSectionTab]);
+
+  const effectiveSocialTab =
+    !isOwnProfile && !['friends', 'discover'].includes(socialTab) ? 'friends' : socialTab;
+  const meDiscordId = currentUser?.discordId || '';
+  const profileMemberId = member?.discordId || '';
+  const targetPrivacy = getUserPrivacy(profileMemberId);
+  const targetRelation = getFriendRelation(profileMemberId);
+  const isTargetFriend = targetRelation.kind === 'friends';
+  const canViewProfileDetails = canViewTargetProfile({
+    targetPrivacy,
+    isOwnProfile,
+    isFriend: isTargetFriend,
+  });
+  const canViewGameUids =
+    isOwnProfile || (canViewProfileDetails && (!targetPrivacy.hideGameUids || isTargetFriend));
+  const canViewFriendlist = isOwnProfile || (canViewProfileDetails && !targetPrivacy.hideFriendlist);
+
+  const targetMutualIds = useMemo(
+    () =>
+      !isOwnProfile && meDiscordId && profileMemberId
+        ? getMutualFriendIds(friendships, meDiscordId, profileMemberId)
+        : [],
+    [isOwnProfile, meDiscordId, profileMemberId, friendships]
+  );
+
+  const targetSharedGames = useMemo(
+    () =>
+      !isOwnProfile && meDiscordId && profileMemberId
+        ? getSharedGamesList(gamesConnections, meDiscordId, profileMemberId)
+        : [],
+    [isOwnProfile, meDiscordId, profileMemberId, gamesConnections]
+  );
+
+  const viewedProfileFriends = useMemo(() => {
+    if (!profileMemberId) return [];
+    if (isOwnProfile) return myFriends;
+    const acceptedSet = getAcceptedFriendIds(friendships, profileMemberId);
+    const list = [];
+    for (const fid of acceptedSet) {
+      const fromDir = citizenDirectory.find((c) => c.discordId === fid);
+      if (fromDir) {
+        list.push(fromDir);
+      } else {
+        const relDoc = friendships.find(
+          (f) => f.status === 'accepted' && Array.isArray(f.users) && f.users.includes(profileMemberId) && f.users.includes(fid)
+        );
+        const snap = relDoc?.profiles?.[fid];
+        if (snap) list.push(snap);
+      }
+    }
+    return list.sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''));
+  }, [profileMemberId, isOwnProfile, myFriends, friendships, citizenDirectory]);
+
+  const discoverList = useMemo(() => {
+    const pool = citizenDirectory.filter((c) => {
+      if (c.discordId === meDiscordId) return false;
+      if (c.privacySettings?.hideFromSearch) {
+        return Boolean(meDiscordId && getFriendRelation(c.discordId).kind === 'friends');
+      }
+      return true;
+    });
+    const filtered = searchCitizens(pool, socialQuery);
+    if (socialQuery.trim()) return filtered;
+    return [...filtered].sort((a, b) => {
+      const sharedB = meDiscordId ? getSharedGamesList(gamesConnections, meDiscordId, b.discordId).length : 0;
+      const sharedA = meDiscordId ? getSharedGamesList(gamesConnections, meDiscordId, a.discordId).length : 0;
+      if (sharedB !== sharedA) return sharedB - sharedA;
+      const mutB = meDiscordId ? getMutualFriendIds(friendships, meDiscordId, b.discordId).length : 0;
+      const mutA = meDiscordId ? getMutualFriendIds(friendships, meDiscordId, a.discordId).length : 0;
+      if (mutB !== mutA) return mutB - mutA;
+      return (b.xp || 0) - (a.xp || 0);
+    });
+  }, [citizenDirectory, meDiscordId, socialQuery, gamesConnections, friendships, getFriendRelation]);
+
+  const activeSocialList = useMemo(() => {
+    if (effectiveSocialTab === 'requests') {
+      return searchCitizens(incomingFriendRequests, socialQuery);
+    }
+    if (effectiveSocialTab === 'outgoing') {
+      return searchCitizens(outgoingFriendRequests, socialQuery);
+    }
+    if (effectiveSocialTab === 'blocked') {
+      return searchCitizens(blockedRelations, socialQuery);
+    }
+    if (effectiveSocialTab === 'discover') {
+      return discoverList;
+    }
+    return searchCitizens(viewedProfileFriends, socialQuery);
+  }, [
+    effectiveSocialTab,
+    incomingFriendRequests,
+    outgoingFriendRequests,
+    blockedRelations,
+    discoverList,
+    viewedProfileFriends,
+    socialQuery,
+  ]);
+
+  const socialTotalPages = Math.max(1, Math.ceil(activeSocialList.length / SOCIAL_PAGE_SIZE));
+  const safeSocialPage = Math.min(socialPage, socialTotalPages);
+  const paginatedSocial = useMemo(() => {
+    const start = (safeSocialPage - 1) * SOCIAL_PAGE_SIZE;
+    return activeSocialList.slice(start, start + SOCIAL_PAGE_SIZE);
+  }, [activeSocialList, safeSocialPage]);
+
+  const scrollToFriends = (targetSubTab = 'friends') => {
+    setSocialTab(targetSubTab);
+    setSocialPage(1);
+    friendsHubRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const toggleEditing = () => {
     if (!editing && member) {
@@ -194,6 +387,8 @@ export default function ProfilePage() {
     setEditing(false);
   };
 
+  const memberStatus = getMemberStatus(member.discordId);
+
   const copyHandle = async () => {
     try {
       await navigator.clipboard.writeText(`@${member.username}`);
@@ -212,18 +407,38 @@ export default function ProfilePage() {
         <div className="wrap">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '28px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '22px', flexWrap: 'wrap' }}>
-              <img
-                src={member.avatar}
-                alt={member.displayName}
-                className={`avatar-circle ${repAccess.canAccessCelestialHalo ? 'avatar-sanctified' : repAccess.canAccessShadowVeil ? 'avatar-dark-veil' : ''}`}
-                style={{ width: '92px', height: '92px', borderWidth: '2px' }}
-              />
+              <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+                {member.avatar ? (
+                  <img
+                    src={member.avatar}
+                    alt={member.displayName}
+                    className={`avatar-circle ${repAccess.canAccessCelestialHalo ? 'avatar-sanctified' : repAccess.canAccessShadowVeil ? 'avatar-dark-veil' : ''}`}
+                    style={{ width: '92px', height: '92px', borderWidth: '2px' }}
+                  />
+                ) : (
+                  <span
+                    className={`admin-operator-fallback ${repAccess.canAccessCelestialHalo ? 'avatar-sanctified' : repAccess.canAccessShadowVeil ? 'avatar-dark-veil' : ''}`}
+                    style={{ width: '92px', height: '92px', fontSize: '2rem', borderWidth: '2px' }}
+                  >
+                    {member.displayName?.charAt(0).toUpperCase() || 'C'}
+                  </span>
+                )}
+                <span className="avatar-status-corner">
+                  <UserStatusDot status={memberStatus.status} size="lg" />
+                </span>
+              </span>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                   <GodBadge hasGodRole={hasGodBadge} tier={effectiveTier} />
                   <TierBadge tier={effectiveTier} showRank />
                   {equippedTitle && <TitleChip title={equippedTitle} />}
                   <ReputationBadge reputation={memberRep} />
+                  <UserStatusPill
+                    status={memberStatus.status}
+                    mode={memberStatus.mode}
+                    activityText={memberStatus.activityText}
+                    showMode
+                  />
                   {staffRecord && (
                     <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
                       {staffRecord.title}
@@ -245,32 +460,192 @@ export default function ProfilePage() {
                     Primary Game: {member.favoriteGame || 'Amphoreus'}
                   </span>
                 </div>
+                {!isOwnProfile && currentUser && (
+                  <div className="mono" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginTop: '8px', fontSize: '0.72rem', color: 'var(--ink-secondary)' }}>
+                    <span>{targetMutualIds.length} Mutual Friends</span>
+                    {targetSharedGames.length > 0 && (
+                      <span style={{ color: 'var(--accent-cobalt)', fontWeight: 600 }}>
+                        Main bersama: {targetSharedGames.join(', ')}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flexWrap: 'wrap' }}>
-              <RadialProgress
-                progress={(member.xp % 1200) / 1200}
-                size={96}
-                label={`LV ${member.level}`}
-              />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-start' }}>
+            <div className="profile-hero-aside">
+              <div className="profile-dock-row">
                 {isOwnProfile && (
-                  <button type="button" className="action-outline" onClick={toggleEditing}>
-                    <Edit3 size={14} />
-                    <span>{editing ? 'Cancel Edit' : 'Edit Profile'}</span>
-                  </button>
-                )}
-                {isOwnProfile && canAccessAdmin && (
-                  <button type="button" className="action-primary" onClick={() => navigate('admin')}>
-                    <Shield size={15} />
-                    <span>Admin Dashboard</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className={`profile-dock-btn ${editing ? 'is-active' : ''}`}
+                      onClick={toggleEditing}
+                    >
+                      <Edit3 size={14} aria-hidden="true" />
+                      <span>{editing ? 'Cancel Edit' : 'Edit Profile'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="profile-dock-btn"
+                      onClick={() => scrollToFriends(incomingFriendRequests.length > 0 ? 'requests' : 'friends')}
+                    >
+                      <Users size={14} aria-hidden="true" />
+                      <span>
+                        Friendlist ({myFriends.length})
+                        {incomingFriendRequests.length > 0 ? ` · +${incomingFriendRequests.length}` : ''}
+                      </span>
+                    </button>
+                    {canAccessAdmin && (
+                      <button
+                        type="button"
+                        className="profile-dock-btn is-primary"
+                        onClick={() => navigate('admin')}
+                      >
+                        <Shield size={14} aria-hidden="true" />
+                        <span>Admin Dashboard</span>
+                      </button>
+                    )}
+                  </>
                 )}
                 {!isOwnProfile && currentUser && (
-                  <button type="button" className="action-outline" onClick={() => setProfileTargetId(currentUser.discordId)}>
-                    <span>View My Own Profile</span>
-                  </button>
+                  <>
+                    {(() => {
+                      const rel = getFriendRelation(member.discordId);
+                      if (rel.kind === 'friends') {
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              className="profile-dock-btn is-primary"
+                              onClick={() => sendFriendWave(member)}
+                            >
+                              <Send size={14} aria-hidden="true" />
+                              <span>Sapa Teman</span>
+                            </button>
+                            <button
+                              type="button"
+                              className={`profile-dock-btn ${rel.isFavorite ? 'is-active' : ''}`}
+                              onClick={() => toggleFavoriteFriend(member.discordId)}
+                              title="Tandai Sahabat Prioritas"
+                            >
+                              <Star
+                                size={14}
+                                color={rel.isFavorite ? 'var(--accent-bronze)' : undefined}
+                                fill={rel.isFavorite ? 'var(--accent-bronze)' : 'none'}
+                                aria-hidden="true"
+                              />
+                              <span>{rel.isFavorite ? 'Prioritas' : 'Favorit'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="profile-dock-btn is-danger"
+                              onClick={() => removeFriend(member.discordId, member.displayName)}
+                            >
+                              <UserMinus size={14} aria-hidden="true" />
+                              <span>Hapus Teman</span>
+                            </button>
+                          </>
+                        );
+                      }
+                      if (rel.kind === 'outgoing_pending') {
+                        return (
+                          <button
+                            type="button"
+                            className="profile-dock-btn"
+                            onClick={() => declineOrCancelFriendRequest(member.discordId)}
+                          >
+                            <Clock size={14} aria-hidden="true" />
+                            <span>Batalkan Permintaan</span>
+                          </button>
+                        );
+                      }
+                      if (rel.kind === 'incoming_pending') {
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              className="profile-dock-btn is-primary"
+                              onClick={() => acceptFriendRequest(member.discordId)}
+                            >
+                              <Check size={14} aria-hidden="true" />
+                              <span>Terima Teman</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="profile-dock-btn is-danger"
+                              onClick={() => declineOrCancelFriendRequest(member.discordId)}
+                            >
+                              <X size={14} aria-hidden="true" />
+                              <span>Tolak</span>
+                            </button>
+                          </>
+                        );
+                      }
+                      if (rel.kind === 'blocked_by_me') {
+                        return (
+                          <button
+                            type="button"
+                            className="profile-dock-btn"
+                            onClick={() => toggleBlockUser(member)}
+                          >
+                            <Ban size={14} aria-hidden="true" />
+                            <span>Buka Blokir</span>
+                          </button>
+                        );
+                      }
+                      if (rel.kind === 'blocked_by_them') {
+                        return (
+                          <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                            Akses pertemanan dibatasi
+                          </span>
+                        );
+                      }
+                      return (
+                        <>
+                          {targetPrivacy.autoRejectFriends ? (
+                            <span className="profile-dock-btn" style={{ color: 'var(--ink-muted)', cursor: 'default' }}>
+                              <Lock size={14} aria-hidden="true" />
+                              <span>Auto-Reject Aktif</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="profile-dock-btn is-primary"
+                              onClick={() => sendFriendRequest(member)}
+                            >
+                              <UserPlus size={14} aria-hidden="true" />
+                              <span>Add Friend</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="profile-dock-btn is-danger"
+                            onClick={() => toggleBlockUser(member)}
+                            title="Blokir pengguna ini"
+                          >
+                            <Ban size={14} aria-hidden="true" />
+                            <span>Blokir</span>
+                          </button>
+                        </>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      className="profile-dock-btn"
+                      onClick={() => openChatWithUser(member)}
+                    >
+                      <MessageCircle size={14} aria-hidden="true" />
+                      <span>Live Chat</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="profile-dock-btn"
+                      onClick={() => openProfilePage(currentUser.discordId, 'overview')}
+                    >
+                      <span>Profil Saya</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -285,7 +660,7 @@ export default function ProfilePage() {
       </section>
 
       {/* Inline Profile Editor */}
-      <div className={`accordion-body ${editing ? 'open' : ''}`}>
+      <div className={`accordion-body ${editing && isOwnProfile ? 'open' : ''}`}>
         <div className="accordion-inner">
           <section className="band-deep" style={{ padding: '32px 0' }}>
             <div className="wrap">
@@ -318,13 +693,42 @@ export default function ProfilePage() {
         </div>
       </div>
 
+      {/* Private Profile Veil vs Open Stats & Activity */}
+      {!canViewProfileDetails ? (
+        <section className="band-base">
+          <div className="wrap" style={{ padding: '48px 0', maxWidth: '640px' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--accent-bronze)' }}>
+              <Lock size={16} aria-hidden="true" />
+              <span className="kicker">Private Sanctuary</span>
+            </div>
+            <h2 className="section-title" style={{ marginTop: '8px' }}>Profil Ini Disetel Privat</h2>
+            <p style={{ color: 'var(--ink-secondary)', marginTop: '14px', lineHeight: 1.7 }}>
+              {member.displayName} membatasi visibilitas statistik aktivitas, Title Arsenal, Game UID, dan arsip profil lainnya.
+              {targetPrivacy.allowFriendsViewPrivate && !isTargetFriend && !targetPrivacy.autoRejectFriends
+                ? ' Tambahkan sebagai teman untuk meminta akses melihat profil lengkapnya.'
+                : ''}
+            </p>
+          </div>
+        </section>
+      ) : (
+        <>
       {/* 3-Mode Leaderboard Positions & Chat/Voice Split */}
       <section className="band-base">
         <div className="wrap">
-          <div className="section-bar">
-            <div>
-              <span className="kicker">Discord Telemetry</span>
-              <h2 className="section-title" style={{ marginTop: '6px' }}>Rankings & Activity</h2>
+          <div className="section-bar" style={{ alignItems: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
+              <RadialProgress
+                progress={(member.xp % 1200) / 1200}
+                size={84}
+                label={`LV ${member.level}`}
+              />
+              <div>
+                <span className="kicker">Discord Telemetry</span>
+                <h2 className="section-title" style={{ marginTop: '6px' }}>Rankings &amp; Activity</h2>
+                <div className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
+                  {(member.xp % 1200).toLocaleString()} / 1,200 XP menuju LV {(member.level || 1) + 1}
+                </div>
+              </div>
             </div>
             <button type="button" className="action-outline" onClick={() => navigate('leaderboard')}>
               Open Full Leaderboard
@@ -575,7 +979,9 @@ export default function ProfilePage() {
                         <div style={{ fontWeight: 600 }}>{g.game}</div>
                         <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>{g.serverRegion} | {g.roleOrMain || 'Player'}</div>
                       </div>
-                      <span className="mono" style={{ color: 'var(--accent-cobalt)', fontWeight: 600 }}>{g.uid}</span>
+                      <span className="mono" style={{ color: canViewGameUids ? 'var(--accent-cobalt)' : 'var(--ink-muted)', fontWeight: 600 }}>
+                        {canViewGameUids ? g.uid : 'Terlindungi Privasi'}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -619,6 +1025,407 @@ export default function ProfilePage() {
           </div>
         </div>
       </section>
+        </>
+      )}
+
+      {/* Citizen Search & Friendlist Hub */}
+      {(isOwnProfile || canViewProfileDetails) && (
+      <section ref={friendsHubRef} id="friends-hub" className="band-base">
+        <div className="wrap">
+          <div className="section-bar" style={{ marginBottom: '22px' }}>
+            <div>
+              <span className="kicker">Social Constellation &amp; Directory</span>
+              <h2 className="section-title" style={{ marginTop: '6px' }}>
+                {isOwnProfile ? 'Friendlist & Pencarian Warga' : `Jaringan Teman · ${member.displayName}`}
+              </h2>
+            </div>
+
+            <div className="friends-search-box">
+              <Search size={15} color="var(--ink-muted)" aria-hidden="true" />
+              <input
+                value={socialQuery}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSocialQuery(val);
+                  setSocialPage(1);
+                  if (val.trim() && isOwnProfile && effectiveSocialTab === 'friends' && viewedProfileFriends.length === 0) {
+                    setSocialTab('discover');
+                  }
+                }}
+                placeholder="Cari nama user, @username, Ras, Class, atau Game..."
+                aria-label="Cari nama user"
+              />
+              {socialQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSocialQuery('');
+                    setSocialPage(1);
+                  }}
+                  aria-label="Bersihkan pencarian"
+                  style={{ color: 'var(--ink-muted)' }}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="friends-tab-bar">
+            <div className="stats-pill-group" role="tablist" aria-label="Friendlist sections">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveSocialTab === 'friends'}
+                className={`stats-pill-btn ${effectiveSocialTab === 'friends' ? 'active' : ''}`}
+                onClick={() => {
+                  setSocialTab('friends');
+                  setSocialPage(1);
+                  setProfileSectionTab('friends');
+                }}
+              >
+                Teman ({viewedProfileFriends.length})
+              </button>
+
+              {isOwnProfile && (
+                <>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveSocialTab === 'requests'}
+                    className={`stats-pill-btn ${effectiveSocialTab === 'requests' ? 'active' : ''}`}
+                    onClick={() => {
+                      setSocialTab('requests');
+                      setSocialPage(1);
+                      setProfileSectionTab('friends');
+                    }}
+                  >
+                    Permintaan Masuk ({incomingFriendRequests.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveSocialTab === 'outgoing'}
+                    className={`stats-pill-btn ${effectiveSocialTab === 'outgoing' ? 'active' : ''}`}
+                    onClick={() => {
+                      setSocialTab('outgoing');
+                      setSocialPage(1);
+                      setProfileSectionTab('friends');
+                    }}
+                  >
+                    Terkirim ({outgoingFriendRequests.length})
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveSocialTab === 'discover'}
+                className={`stats-pill-btn ${effectiveSocialTab === 'discover' ? 'active' : ''}`}
+                onClick={() => {
+                  setSocialTab('discover');
+                  setSocialPage(1);
+                  setProfileSectionTab('friends');
+                }}
+              >
+                Cari &amp; Rekomendasi Warga ({citizenDirectory.length})
+              </button>
+
+              {isOwnProfile && blockedRelations.length > 0 && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveSocialTab === 'blocked'}
+                  className={`stats-pill-btn ${effectiveSocialTab === 'blocked' ? 'active' : ''}`}
+                  onClick={() => {
+                    setSocialTab('blocked');
+                    setSocialPage(1);
+                  }}
+                >
+                  Diblokir ({blockedRelations.length})
+                </button>
+              )}
+            </div>
+
+            {isOwnProfile && (
+              <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                {myFriends.length} Teman · {incomingFriendRequests.length} Masuk · {outgoingFriendRequests.length} Terkirim
+              </span>
+            )}
+          </div>
+
+          <div className="stream-list" style={{ marginTop: '14px', borderTop: '1px solid var(--rule-hairline)' }}>
+            {effectiveSocialTab === 'friends' && !canViewFriendlist ? (
+              <div style={{ padding: '28px 0', display: 'inline-flex', alignItems: 'center', gap: '10px', color: 'var(--ink-muted)' }}>
+                <Lock size={15} aria-hidden="true" />
+                <span>{member.displayName} menyembunyikan daftar temannya berdasarkan pengaturan privasi.</span>
+              </div>
+            ) : paginatedSocial.length === 0 ? (
+              <div style={{ padding: '32px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+                <p style={{ color: 'var(--ink-muted)' }}>
+                  {socialQuery.trim()
+                    ? `Tidak ditemukan user dengan kata kunci "${socialQuery}" di tab ini.`
+                    : effectiveSocialTab === 'requests'
+                      ? 'Tidak ada permintaan pertemanan masuk saat ini.'
+                      : effectiveSocialTab === 'outgoing'
+                        ? 'Tidak ada permintaan pertemanan terkirim yang menunggu.'
+                        : effectiveSocialTab === 'blocked'
+                          ? 'Daftar blokir bersih.'
+                          : isOwnProfile
+                            ? 'Friendlist Anda masih kosong. Cari warga Amphoreus atau tambahkan dari saran di sebelah.'
+                            : `${member.displayName} belum memiliki teman terdaftar.`}
+                </p>
+                {effectiveSocialTab !== 'discover' && (
+                  <button
+                    type="button"
+                    className="action-outline"
+                    onClick={() => {
+                      setSocialTab('discover');
+                      setSocialPage(1);
+                    }}
+                  >
+                    <UserPlus size={14} />
+                    <span>Cari &amp; Tambah Teman</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              paginatedSocial.map((citizen) => {
+                const rel = getFriendRelation(citizen.discordId);
+                const citizenStatus = getMemberStatus(citizen.discordId);
+                const mutuals = currentUser?.discordId && citizen.discordId !== currentUser.discordId
+                  ? getMutualFriendIds(friendships, currentUser.discordId, citizen.discordId)
+                  : [];
+                const sharedGames = currentUser?.discordId && citizen.discordId !== currentUser.discordId
+                  ? getSharedGamesList(gamesConnections, currentUser.discordId, citizen.discordId)
+                  : [];
+                const lastWaveTime = rel.doc?.lastWaveAt
+                  ? new Date(rel.doc.lastWaveAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                  : '';
+
+                return (
+                  <div key={citizen.discordId} className="stream-row friends-row">
+                    <div
+                      className="friends-row-main"
+                      onClick={() => openProfilePage(citizen.discordId, 'overview')}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openProfilePage(citizen.discordId, 'overview');
+                        }
+                      }}
+                    >
+                      <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+                        {citizen.avatar ? (
+                          <img
+                            src={citizen.avatar}
+                            alt={citizen.displayName}
+                            className="avatar-circle"
+                            style={{ width: '44px', height: '44px', flexShrink: 0 }}
+                          />
+                        ) : (
+                          <span className="admin-operator-fallback" style={{ width: '44px', height: '44px', flexShrink: 0 }}>
+                            {citizen.displayName?.charAt(0).toUpperCase() || 'C'}
+                          </span>
+                        )}
+                        <span className="avatar-status-corner">
+                          <UserStatusDot status={citizenStatus.status} size="md" />
+                        </span>
+                      </span>
+
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: '1rem' }}>{citizen.displayName}</strong>
+                          {rel.isFavorite && (
+                            <span className="friend-chip is-fav mono" title="Sahabat Prioritas">
+                              <Star size={11} fill="currentColor" aria-hidden="true" />
+                              <span>Prioritas</span>
+                            </span>
+                          )}
+                          <GodBadge hasGodRole={citizen.hasGodRole} tier={citizen.tier} compact />
+                          <TierBadge tier={citizen.tier} />
+                          <UserStatusPill
+                            status={citizenStatus.status}
+                            mode={citizenStatus.mode}
+                            activityText={citizenStatus.activityText}
+                            compact
+                          />
+                        </div>
+
+                        <div className="mono" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '3px' }}>
+                          <span>@{citizen.username || 'citizen'}</span>
+                          {citizen.guildRace && (
+                            <span>
+                              {citizen.guildRace} · {citizen.guildClass}
+                              {citizen.guildRank ? ` (Rank ${citizen.guildRank})` : ''}
+                            </span>
+                          )}
+                          {citizen.level > 0 && <span>LV {citizen.level}</span>}
+                          {mutuals.length > 0 && (
+                            <span style={{ color: 'var(--accent-cobalt)', fontWeight: 600 }}>
+                              {mutuals.length} Mutual
+                            </span>
+                          )}
+                          {sharedGames.length > 0 && (
+                            <span style={{ color: 'var(--accent-laurel)', fontWeight: 600 }}>
+                              Game sama: {sharedGames.slice(0, 2).join(', ')}
+                            </span>
+                          )}
+                          {rel.kind === 'friends' && lastWaveTime && (
+                            <span style={{ color: 'var(--accent-bronze)' }}>
+                              {rel.doc?.lastWaveBy === currentUser?.discordId
+                                ? `Anda menyapa ${lastWaveTime}`
+                                : `Menyapa Anda ${lastWaveTime}`}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="friends-row-actions">
+                      {currentUser && rel.kind !== 'self' && rel.kind !== 'blocked_by_me' && rel.kind !== 'blocked_by_them' && (
+                        <button
+                          type="button"
+                          className="friend-action-btn"
+                          onClick={() => openChatWithUser(citizen)}
+                          title="Kirim Live Chat"
+                        >
+                          <MessageCircle size={13} aria-hidden="true" />
+                          <span>Chat</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="friend-action-btn"
+                        onClick={() => openProfilePage(citizen.discordId, 'overview')}
+                      >
+                        <span>Profil</span>
+                      </button>
+
+                      {currentUser && rel.kind === 'friends' && (
+                        <>
+                          <button
+                            type="button"
+                            className="friend-action-btn"
+                            onClick={() => sendFriendWave(citizen)}
+                            title="Kirim sapaan persahabatan"
+                          >
+                            <Send size={13} aria-hidden="true" />
+                            <span>Sapa</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={`friend-action-btn ${rel.isFavorite ? 'is-gold' : ''}`}
+                            onClick={() => toggleFavoriteFriend(citizen.discordId)}
+                            title={rel.isFavorite ? 'Lepas Prioritas' : 'Tandai Prioritas'}
+                            aria-label="Toggle sahabat prioritas"
+                          >
+                            <Star size={13} fill={rel.isFavorite ? 'currentColor' : 'none'} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="friend-action-btn is-danger"
+                            onClick={() => removeFriend(citizen.discordId, citizen.displayName)}
+                            title="Hapus dari Friendlist"
+                          >
+                            <UserMinus size={13} aria-hidden="true" />
+                            <span>Hapus</span>
+                          </button>
+                        </>
+                      )}
+
+                      {currentUser && rel.kind === 'incoming_pending' && (
+                        <>
+                          <button
+                            type="button"
+                            className="friend-action-btn is-primary"
+                            onClick={() => acceptFriendRequest(citizen.discordId)}
+                          >
+                            <Check size={13} aria-hidden="true" />
+                            <span>Terima</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="friend-action-btn is-danger"
+                            onClick={() => declineOrCancelFriendRequest(citizen.discordId)}
+                          >
+                            <X size={13} aria-hidden="true" />
+                            <span>Tolak</span>
+                          </button>
+                        </>
+                      )}
+
+                      {currentUser && rel.kind === 'outgoing_pending' && (
+                        <button
+                          type="button"
+                          className="friend-action-btn"
+                          onClick={() => declineOrCancelFriendRequest(citizen.discordId)}
+                        >
+                          <Clock size={13} aria-hidden="true" />
+                          <span>Batalkan</span>
+                        </button>
+                      )}
+
+                      {currentUser && rel.kind === 'blocked_by_me' && (
+                        <button
+                          type="button"
+                          className="friend-action-btn"
+                          onClick={() => toggleBlockUser(citizen)}
+                        >
+                          <UserCheck size={13} aria-hidden="true" />
+                          <span>Buka Blokir</span>
+                        </button>
+                      )}
+
+                      {currentUser && rel.kind === 'none' && (
+                        <>
+                          {citizen.privacySettings?.autoRejectFriends ? (
+                            <span className="friend-chip mono" style={{ color: 'var(--ink-muted)' }}>
+                              <Lock size={11} aria-hidden="true" />
+                              <span>Auto-Reject</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="friend-action-btn is-primary"
+                              onClick={() => sendFriendRequest(citizen)}
+                            >
+                              <UserPlus size={13} aria-hidden="true" />
+                              <span>Add Friend</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="friend-action-btn is-danger"
+                            onClick={() => toggleBlockUser(citizen)}
+                            title="Blokir pengguna"
+                            aria-label="Blokir pengguna"
+                          >
+                            <Ban size={13} aria-hidden="true" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <PaginationBar
+            currentPage={safeSocialPage}
+            totalPages={socialTotalPages}
+            onPageChange={setSocialPage}
+            totalItems={activeSocialList.length}
+            pageSize={SOCIAL_PAGE_SIZE}
+            itemLabel={effectiveSocialTab === 'discover' ? 'warga' : 'entri'}
+          />
+        </div>
+      </section>
+      )}
     </div>
   );
 }

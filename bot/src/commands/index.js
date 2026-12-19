@@ -1035,7 +1035,7 @@ export async function handleSlashCommand(interaction) {
     const page = interaction.options.getString('page') || 'home';
     const pageMeta = WEB_PAGES.find((p) => p.value === page) || WEB_PAGES[0];
     const targetPath = page === 'home' ? '' : page;
-    const targetUrl = page === 'home' ? siteUrl : `${siteUrl}/#/${page}`;
+    const targetUrl = page === 'home' ? siteUrl : `${siteUrl}/${page}`;
 
     const embed = createAmphoreusEmbed({
       section: 'Community Portal',

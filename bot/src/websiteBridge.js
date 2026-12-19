@@ -28,6 +28,7 @@ import {
 
 const ONLINE_STATUSES = new Set(['online', 'idle', 'dnd']);
 const knownBotIds = new Set();
+const chatDmCooldownMap = new Map();
 let cachedGuildCounts = { guildId: '', fetchedAt: 0, memberCount: 0, approxPresenceCount: 0 };
 
 const GOLD = EMBED_COLORS.GOLD;
@@ -236,6 +237,70 @@ function buildBoostEmbed({ mention, username, avatar, serverName, boostCount, bo
     footerText: 'Amphoreus Boost Celebration',
     pagePath: 'leaderboard',
   });
+}
+
+function buildChatDmNotificationEmbed({
+  receiverName,
+  senderId,
+  senderName,
+  senderUsername,
+  senderAvatar,
+  senderTier,
+  serverName,
+  previewText,
+  includePreview,
+  template,
+  isTest = false,
+}) {
+  const safeSender = senderName || senderUsername || 'Warga Amphoreus';
+  const safeReceiver = receiverName || 'Citizen';
+  const cleanPreview = String(previewText || '').trim();
+  const baseLine = applyTemplate(
+    template || 'Halo {receiver}, Anda menerima pesan baru di Website Live Chat dari {sender}.',
+    {
+      receiver: safeReceiver,
+      sender: safeSender,
+      senderTag: senderUsername ? `@${senderUsername}` : safeSender,
+      server: serverName || 'Amphoreus Universe',
+      preview: includePreview && cleanPreview ? cleanPreview : '(isi pesan disembunyikan)',
+    }
+  );
+
+  const excerptBlock =
+    includePreview && cleanPreview
+      ? `\n\n> ${cleanPreview.replace(/\n+/g, '\n> ').slice(0, 240)}`
+      : '\n\n> *Cuplikan isi pesan disembunyikan oleh pengaturan privasi bot. Buka website untuk membaca.*';
+
+  const embed = createAmphoreusEmbed({
+    section: isTest ? 'Website Live Chat (Simulasi)' : 'Website Live Chat',
+    color: SAPPHIRE,
+    title: `Pesan Live Chat Baru · ${safeSender}`,
+    description: `${baseLine}${excerptBlock}`,
+    fields: [
+      {
+        name: '▸ Pengirim',
+        value: `**${safeSender}**${senderUsername ? ` (\`@${senderUsername}\`)` : ''}\n${formatTierCrest(senderTier || 'Mortal', false)}`,
+        inline: true,
+      },
+      {
+        name: '▸ Jalur Pesan',
+        value: 'Website Realtime DM\nKlik tombol di bawah untuk membalas',
+        inline: true,
+      },
+    ],
+    thumbnailUrl: senderAvatar || null,
+    withLogoThumbnail: !senderAvatar,
+    footerText: isTest ? 'Simulasi Notifikasi DM · Setting Bot' : 'Amphoreus Website Live Chat · Notifikasi DM',
+    pagePath: senderId ? `chat/${senderId}` : 'chat',
+  });
+
+  const actionLinks = [
+    { label: 'Balas di Live Chat', pagePath: senderId ? `chat/${senderId}` : 'chat' },
+    ...(senderId ? [{ label: 'Profil Pengirim', pagePath: `profile/${senderId}` }] : []),
+  ];
+  const row = buildWebLinkRow(actionLinks);
+
+  return { embed, row };
 }
 
 export async function publishBotLog(client, title, description) {
@@ -711,6 +776,95 @@ export function startWebsiteBridge(client) {
                 }
               }
               await change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() });
+              continue;
+            }
+
+            if (type === 'CHAT_MESSAGE_NOTIFY' || type === 'TEST_CHAT_DM_NOTIFY') {
+              const isTest = type === 'TEST_CHAT_DM_NOTIFY';
+              if (!cfg.connected) {
+                await change.doc.ref.update({ status: 'skipped_paused', dispatchedAt: new Date().toISOString() });
+                continue;
+              }
+              if (!isTest && cfg.chatDmNotifyEnabled === false) {
+                await change.doc.ref.update({ status: 'skipped_disabled', dispatchedAt: new Date().toISOString() });
+                continue;
+              }
+
+              const receiverId = String(
+                (isTest ? payload?.requestedByDiscordId : payload?.receiverId) || ''
+              ).trim();
+              const senderId = String(
+                (isTest ? payload?.requestedByDiscordId : payload?.senderId) || ''
+              ).trim();
+
+              if (!/^\d{17,22}$/.test(receiverId)) {
+                await change.doc.ref.update({ status: 'skipped_invalid_target', dispatchedAt: new Date().toISOString() });
+                continue;
+              }
+
+              if (!isTest && cfg.chatDmRespectUserMute !== false) {
+                const receiverSnap = await db.collection('leaderboard').doc(receiverId).get().catch(() => null);
+                const receiverData = receiverSnap?.exists ? receiverSnap.data() : null;
+                if (receiverData?.privacySettings?.muteChatAlerts) {
+                  await change.doc.ref.update({ status: 'skipped_user_muted', dispatchedAt: new Date().toISOString() });
+                  continue;
+                }
+              }
+
+              const cooldownSec = Math.max(0, Number(cfg.chatDmCooldownSeconds ?? 60) || 0);
+              const pairKey = `${senderId}__${receiverId}`;
+              if (!isTest && cooldownSec > 0) {
+                const lastDmAt = chatDmCooldownMap.get(pairKey) || 0;
+                if (Date.now() - lastDmAt < cooldownSec * 1000) {
+                  await change.doc.ref.update({ status: 'skipped_cooldown', dispatchedAt: new Date().toISOString() });
+                  continue;
+                }
+              }
+
+              const targetUser = await client.users.fetch(receiverId).catch(() => null);
+              if (!targetUser || targetUser.bot) {
+                await change.doc.ref.update({ status: 'skipped_no_user', dispatchedAt: new Date().toISOString() });
+                continue;
+              }
+
+              const guild = getActiveGuild(client);
+              const { embed, row } = buildChatDmNotificationEmbed({
+                receiverName: isTest
+                  ? targetUser.displayName || targetUser.username
+                  : payload?.receiverName || targetUser.displayName || targetUser.username,
+                senderId: isTest ? '' : senderId,
+                senderName: isTest
+                  ? `${payload?.requestedBy || targetUser.username} (Simulasi)`
+                  : payload?.senderName,
+                senderUsername: isTest ? targetUser.username : payload?.senderUsername,
+                senderAvatar: isTest
+                  ? targetUser.displayAvatarURL({ size: 256, extension: 'png' })
+                  : payload?.senderAvatar,
+                senderTier: isTest ? 'Primodial' : payload?.senderTier,
+                serverName: guild?.name || cfg.activeGuildName,
+                previewText: isTest
+                  ? 'Ini adalah simulasi notifikasi DM Discord untuk pesan baru Website Live Chat.'
+                  : payload?.previewText,
+                includePreview: cfg.chatDmIncludePreview !== false,
+                template: cfg.chatDmTemplate,
+                isTest,
+              });
+
+              try {
+                await targetUser.send({
+                  embeds: [embed],
+                  ...(row ? { components: [row] } : {}),
+                });
+                if (!isTest) {
+                  chatDmCooldownMap.set(pairKey, Date.now());
+                }
+                await change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() });
+              } catch (dmErr) {
+                await change.doc.ref.update({
+                  status: 'failed_dm_closed',
+                  error: dmErr?.message || 'DM closed by user privacy settings',
+                });
+              }
               continue;
             }
 

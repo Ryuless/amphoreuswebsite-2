@@ -291,9 +291,9 @@ function AdventurerVerificationRow({ adv, memberRec, verifyPromoteAdventurer }) 
   return (
     <div className="stream-row" style={{ padding: '18px 0' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', minWidth: '260px', flex: 1 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', minWidth: 0, flex: '1 1 240px' }}>
           <img src={adv.avatar} alt={adv.displayName} className="avatar-circle" />
-          <div style={{ flex: 1 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <strong>{adv.displayName}</strong>
               <span className="tier-mark mono" style={{ '--tier-color': evalRes.currentMeta.color }}>
@@ -326,8 +326,8 @@ function AdventurerVerificationRow({ adv, memberRec, verifyPromoteAdventurer }) 
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <div style={{ width: '215px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: '1 1 260px' }}>
+          <div style={{ width: 'min(215px, 100%)', flex: '1 1 160px' }}>
             <CustomSelect
               value={targetRank}
               onChange={setTargetRank}
@@ -339,7 +339,7 @@ function AdventurerVerificationRow({ adv, memberRec, verifyPromoteAdventurer }) 
             placeholder="Catatan verifikasi GOD..."
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            style={{ width: '190px', padding: '8px 4px', fontSize: '0.82rem' }}
+            style={{ width: 'min(190px, 100%)', flex: '1 1 140px', padding: '8px 4px', fontSize: '0.82rem' }}
           />
           <button
             type="button"

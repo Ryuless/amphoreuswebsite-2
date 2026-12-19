@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, ArrowUpRight, BarChart3, Folder, Hash, Link2, Pin, Plus, Power, Radio, RefreshCw, Save, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Volume2 } from 'lucide-react';
+import { Activity, ArrowUpRight, BarChart3, Folder, Hash, Link2, MessageCircle, Pin, Plus, Power, Radio, RefreshCw, Save, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { GOD_HIERARCHY } from '../data/seedData';
 import AmphoreusLogo from '../components/AmphoreusLogo';
@@ -282,6 +282,11 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
       boostTagGodStaff: cfg.boostTagGodStaff,
       boostBonusXp: Number(cfg.boostBonusXp) || 0,
       boostMessageTemplate: cfg.boostMessageTemplate,
+      chatDmNotifyEnabled: cfg.chatDmNotifyEnabled !== false,
+      chatDmIncludePreview: cfg.chatDmIncludePreview !== false,
+      chatDmRespectUserMute: cfg.chatDmRespectUserMute !== false,
+      chatDmCooldownSeconds: Math.max(0, Number(cfg.chatDmCooldownSeconds ?? 60) || 0),
+      chatDmTemplate: cfg.chatDmTemplate,
       autoRoleMemberId: cfg.autoRoleMemberId,
       channels: cfg.channels,
       roles: cfg.roles,
@@ -605,6 +610,80 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
             className="field-line"
             value={cfg.boostMessageTemplate || ''}
             onChange={(e) => setCfg({ ...cfg, boostMessageTemplate: e.target.value })}
+          />
+        </div>
+      </div>
+
+      {/* 6B. Website Live Chat -> Discord DM Notification */}
+      <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <MessageCircle size={13} /> Realtime Live Chat Alert
+            </span>
+            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Notifikasi DM Live Chat Website</h3>
+            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '62ch' }}>
+              Bot otomatis mengirimkan DM Discord ke penerima ketika mendapat pesan Live Chat baru di website.
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+            <ToggleSwitch
+              checked={cfg.chatDmNotifyEnabled !== false}
+              onChange={(val) => setCfg({ ...cfg, chatDmNotifyEnabled: val })}
+              label="Aktifkan Notifikasi DM"
+            />
+            <button
+              type="button"
+              className="action-outline"
+              style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+              onClick={() => triggerBotAction('TEST_CHAT_DM_NOTIFY')}
+            >
+              <Send size={13} />
+              <span>Test DM ke Saya</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="inline-form-grid">
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-chat-dm-cd">Cooldown Notifikasi per Pengirim (detik)</label>
+            <input
+              id="bs-chat-dm-cd"
+              type="number"
+              min={0}
+              className="field-line mono"
+              value={cfg.chatDmCooldownSeconds ?? 60}
+              onChange={(e) => setCfg({ ...cfg, chatDmCooldownSeconds: e.target.value })}
+            />
+          </div>
+          <div className="field-stack" style={{ justifyContent: 'center', gap: '10px' }}>
+            <ToggleSwitch
+              compact
+              checked={cfg.chatDmIncludePreview !== false}
+              onChange={(val) => setCfg({ ...cfg, chatDmIncludePreview: val })}
+              label="Sertakan Cuplikan Pesan di DM"
+              hint="Matikan jika hanya ingin mengirim pemberitahuan tanpa isi teks"
+            />
+            <ToggleSwitch
+              compact
+              checked={cfg.chatDmRespectUserMute !== false}
+              onChange={(val) => setCfg({ ...cfg, chatDmRespectUserMute: val })}
+              label="Hormati Settingan Mute Notifikasi User"
+              hint="Skip DM jika penerima mengaktifkan Mute Chat Alerts di Settings"
+            />
+          </div>
+        </div>
+
+        <div className="field-stack">
+          <label className="field-label" htmlFor="bs-chat-dm-tpl">
+            Template Pesan Notifikasi DM ({'{receiver}'}, {'{sender}'}, {'{senderTag}'}, {'{server}'})
+          </label>
+          <textarea
+            id="bs-chat-dm-tpl"
+            rows={2}
+            className="field-line"
+            value={cfg.chatDmTemplate || ''}
+            onChange={(e) => setCfg({ ...cfg, chatDmTemplate: e.target.value })}
           />
         </div>
       </div>

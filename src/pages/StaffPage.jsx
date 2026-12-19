@@ -5,6 +5,7 @@ import { GOD_HIERARCHY } from '../data/seedData';
 import AmphoreusLogo from '../components/AmphoreusLogo';
 import { Reveal } from '../components/MotionPrimitives';
 import TierBadge, { GodBadge } from '../components/TierBadge';
+import { UserStatusDot, UserStatusPill } from '../components/UserStatusDot';
 import { stripDiscordEmoji } from '../utils/discordAuth';
 
 function formatDiscordJoinDate(raw) {
@@ -19,7 +20,7 @@ function formatDiscordJoinDate(raw) {
 }
 
 export default function StaffPage() {
-  const { staff, theme, botStatus, canAccessAdmin, triggerBotAction, openProfilePage, notify } = useAmphoreus();
+  const { staff, citizenDirectory, theme, botStatus, canAccessAdmin, triggerBotAction, openProfilePage, getMemberStatus, notify } = useAmphoreus();
   const [activeTierFilter, setActiveTierFilter] = useState('All');
   const [expandedId, setExpandedId] = useState(null);
   const [copiedHandle, setCopiedHandle] = useState(null);
@@ -145,50 +146,44 @@ export default function StaffPage() {
                   members.map((member, mIdx) => {
                     const isOpen = expandedId === member.id;
                     const roleList = Array.isArray(member.discordRoleNames) ? member.discordRoleNames : [];
+                    const memberStatus = getMemberStatus(member.discordId || member.id);
                     return (
                       <Reveal key={member.id} delay={mIdx * 60}>
                         <article
                           className="stream-row interactive"
                           onClick={() => setExpandedId(isOpen ? null : member.id)}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0 }}>
-                              <img
-                                src={member.avatar}
-                                alt={member.name}
-                                className="avatar-circle"
-                                style={{ width: '54px', height: '54px' }}
-                              />
-                              <div style={{ minWidth: 0 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                                  <h3 style={{ fontSize: '1.85rem', lineHeight: 1.05 }}>{member.name}</h3>
+                          <div className="staff-row-head">
+                            <div className="staff-row-identity">
+                              <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
+                                <img
+                                  src={member.avatar}
+                                  alt={member.name}
+                                  className="avatar-circle staff-row-avatar"
+                                />
+                                <span className="avatar-status-corner">
+                                  <UserStatusDot status={memberStatus.status} size="md" />
+                                </span>
+                              </span>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                  <h3 className="staff-member-name">{member.name}</h3>
                                   <GodBadge hasGodRole={member.hasGodRole} tier={member.tier} compact />
                                   <TierBadge tier={member.tier} showRank />
                                 </div>
-                                <div className="mono" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                                <div className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)', marginTop: '4px', wordBreak: 'break-word' }}>
                                   {member.handle} · {member.title || `${member.tier} · Discord GOD`}
                                 </div>
                               </div>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexShrink: 0 }}>
-                              <span
-                                className="mono"
-                                style={{
-                                  fontSize: '0.72rem',
-                                  fontWeight: 600,
-                                  color:
-                                    member.status === 'online'
-                                      ? 'var(--accent-laurel)'
-                                      : member.status === 'dnd'
-                                        ? 'var(--accent-terracotta)'
-                                        : member.status === 'idle'
-                                          ? 'var(--accent-bronze)'
-                                          : 'var(--ink-muted)',
-                                }}
-                              >
-                                {(member.status || 'synced').toUpperCase()}
-                              </span>
+                            <div className="staff-row-aside">
+                              <UserStatusPill
+                                status={memberStatus.status}
+                                mode={memberStatus.mode}
+                                activityText={memberStatus.activityText}
+                                compact
+                              />
                               <ChevronDown
                                 size={17}
                                 style={{
@@ -202,7 +197,7 @@ export default function StaffPage() {
 
                           <div className={`accordion-body ${isOpen ? 'open' : ''}`}>
                             <div className="accordion-inner">
-                              <div style={{ paddingTop: '18px', paddingLeft: '70px' }}>
+                              <div className="staff-accordion-body">
                                 {member.loreQuote && (
                                   <p style={{ fontFamily: 'var(--font-display)', fontStyle: 'italic', fontSize: '1.25rem', color: 'var(--ink-primary)' }}>
                                     "{member.loreQuote}"
@@ -236,7 +231,13 @@ export default function StaffPage() {
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        openProfilePage(member.discordId);
+                                        const cleanHandle = String(member.handle || '').replace(/^@/, '').toLowerCase();
+                                        const targetId =
+                                          member.discordId ||
+                                          (/^\d{15,22}$/.test(String(member.id || '')) ? String(member.id) : '') ||
+                                          citizenDirectory.find((c) => c.username?.toLowerCase() === cleanHandle)?.discordId ||
+                                          member.id;
+                                        openProfilePage(targetId, 'overview');
                                       }}
                                       style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}
                                     >

@@ -505,7 +505,7 @@ export default function HomePage() {
             </div>
           </Reveal>
 
-          <div className="ledger-table-wrap">
+          <div className="ledger-table-wrap desktop-ledger-only">
             <table className="ledger-table">
               <thead>
                 <tr>
@@ -554,6 +554,57 @@ export default function HomePage() {
                 })}
               </tbody>
             </table>
+          </div>
+
+          <div className="mobile-ledger-list" role="list" aria-label="Vanguard Standings mobile list">
+            {topFive.map((member, index) => {
+              const pct = Math.max(8, Math.round(((member[homeLbMetric] || 0) / maxXp) * 100));
+              const voiceH = Math.floor((member.voiceMinutes || 0) / 60);
+              const voiceM = (member.voiceMinutes || 0) % 60;
+              return (
+                <article
+                  key={`home-mob-${member.id}`}
+                  role="listitem"
+                  className="mobile-ledger-row"
+                  onClick={() => navigate('leaderboard')}
+                >
+                  <div className="mobile-ledger-head">
+                    <span
+                      className="mobile-ledger-rank mono"
+                      style={{ color: index === 0 ? 'var(--accent-terracotta)' : 'var(--ink-muted)' }}
+                    >
+                      #{String(index + 1).padStart(2, '0')}
+                    </span>
+                    <img
+                      src={member.avatar}
+                      alt={member.displayName}
+                      className="avatar-circle"
+                      style={{ width: '38px', height: '38px', flexShrink: 0 }}
+                    />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontWeight: 600, fontSize: '0.94rem', lineHeight: 1.2, wordBreak: 'break-word' }}>
+                        {member.displayName}
+                      </div>
+                      <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
+                        @{member.username} · LV {member.level}
+                      </div>
+                    </div>
+                    <div className="mobile-ledger-xp-col">
+                      <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent-cobalt)' }}>
+                        {(member[homeLbMetric] || 0).toLocaleString()} XP
+                      </span>
+                      <div className="xp-track" style={{ width: '74px', marginTop: '4px' }}>
+                        <div className="xp-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mobile-ledger-stats mono">
+                    <TierBadge tier={member.tier} />
+                    <span>{voiceH}h {voiceM}m Voice</span>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       </section>

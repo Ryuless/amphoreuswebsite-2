@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Lock, Menu, Moon, Search, Sun, X } from 'lucide-react';
+import { Lock, LogIn, Menu, MessageCircle, Search, Settings, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import AmphoreusLogo from './AmphoreusLogo';
 import ProfileDropdown from './ProfileDropdown';
@@ -19,20 +19,40 @@ export default function HeaderShell() {
   const {
     activePage,
     navigate,
-    theme,
-    toggleTheme,
     botStatus,
     currentUser,
     isGuildRegistered,
     setAuthModalOpen,
     setCommandPaletteOpen,
     setTelemetryOpen,
+    setSettingsOpen,
+    openChatWithUser,
+    totalUnreadChatMessages,
   } = useAmphoreus();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pillStyle, setPillStyle] = useState({ left: 0, width: 0, opacity: 0 });
+  const headerRef = useRef(null);
   const navRef = useRef(null);
   const linkRefs = useRef({});
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (headerRef.current && !headerRef.current.contains(e.target)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   const updatePill = useCallback(() => {
     const activeEl = linkRefs.current[activePage];
@@ -67,7 +87,7 @@ export default function HeaderShell() {
   };
 
   return (
-    <header className="site-header">
+    <header className="site-header" ref={headerRef}>
       <div className="header-main">
         <button
           type="button"
@@ -128,20 +148,46 @@ export default function HeaderShell() {
 
           <button
             type="button"
-            className="icon-action"
-            onClick={toggleTheme}
-            aria-label={`Switch to ${theme === 'light' ? 'Dark' : 'Light'} theme`}
-            title={theme === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme'}
+            className={`icon-action has-badge ${totalUnreadChatMessages > 0 ? 'is-unread' : ''}`}
+            onClick={() => openChatWithUser()}
+            aria-label={
+              totalUnreadChatMessages > 0
+                ? `Buka Live Chat (${totalUnreadChatMessages} pesan belum dibaca)`
+                : 'Open Live Chat'
+            }
+            title={
+              totalUnreadChatMessages > 0
+                ? `${totalUnreadChatMessages} pesan Live Chat belum dibaca`
+                : 'Live Chat Antar User'
+            }
           >
-            {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+            <MessageCircle size={16} aria-hidden="true" />
+            {totalUnreadChatMessages > 0 && (
+              <>
+                <span className="header-unread-halo" aria-hidden="true" />
+                <span className="header-unread-badge mono">
+                  {totalUnreadChatMessages > 9 ? '9+' : totalUnreadChatMessages}
+                </span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className="icon-action settings-trigger"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Open Website Settings"
+            title="Pengaturan Website & Tema"
+          >
+            <Settings size={16} />
           </button>
 
           <button
             type="button"
             className="icon-action"
             onClick={() => setCommandPaletteOpen(true)}
-            aria-label="Open command search"
-            title="Search (Ctrl+K)"
+            aria-label="Search users and pages"
+            title="Cari User, Friendlist & Halaman (Ctrl+K)"
           >
             <Search size={16} />
           </button>
@@ -154,7 +200,9 @@ export default function HeaderShell() {
               className="action-primary header-login-btn"
               onClick={() => setAuthModalOpen(true)}
             >
-              Login Discord
+              <LogIn size={13} className="header-login-icon" aria-hidden="true" />
+              <span className="header-login-full">Login Discord</span>
+              <span className="header-login-short">Login</span>
             </button>
           )}
 
@@ -163,8 +211,9 @@ export default function HeaderShell() {
             className="mobile-menu-btn icon-action"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label="Toggle navigation menu"
+            aria-expanded={mobileMenuOpen}
           >
-            {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+            {mobileMenuOpen ? <X size={16} /> : <Menu size={16} />}
           </button>
         </div>
       </div>

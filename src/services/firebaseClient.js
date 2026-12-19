@@ -11,6 +11,7 @@ import {
   updateDoc,
   deleteDoc,
   query,
+  where,
   orderBy,
   serverTimestamp,
 } from 'firebase/firestore';
@@ -66,6 +67,28 @@ export function subscribeCollection(collectionName, sortField, sortDir, onData, 
   const colRef = collection(db, collectionName);
   const q = sortField ? query(colRef, orderBy(sortField, sortDir || 'desc')) : colRef;
 
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...d.data(),
+      }));
+      onData(items);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+export function subscribeWhereCollection(collectionName, field, op, value, onData, onError) {
+  const db = getDb();
+  if (!db || !field || value === undefined || value === null || value === '') {
+    return () => {};
+  }
+
+  const q = query(collection(db, collectionName), where(field, op, value));
   return onSnapshot(
     q,
     (snapshot) => {
