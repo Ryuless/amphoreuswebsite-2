@@ -1,5 +1,5 @@
-import { EmbedBuilder } from 'discord.js';
 import { db } from './firebase.js';
+import { EMBED_COLORS, createAmphoreusEmbed } from './ui/amphoreusEmbeds.js';
 
 const registeredAdventurers = new Map();
 let cacheInitialized = false;
@@ -108,26 +108,29 @@ export async function ensureUserGuildRegistered(discordId) {
   return { registered: false, adventurer: null };
 }
 
-export function buildGuildRegistrationRequiredPayload({ siteUrl, commandName, buildWebLinkRow, applyEmbedSiteMeta }) {
-  const embed = new EmbedBuilder()
-    .setColor(0xe66e5e)
-    .setTitle('Pendaftaran Adventurer Guild Diperlukan')
-    .setDescription(
-      [
-        commandName
-          ? `Perintah \`/${commandName}\` terkunci karena akun Anda belum terdaftar di **Amphoreus Adventurer Guild**.`
-          : 'Akses fitur Discord Bot terkunci hingga Anda menyelesaikan pendaftaran **Amphoreus Adventurer Guild**.',
-        '',
-        '**Cara Membuka Seluruh Command & Halaman Website:**',
-        '1. Jalankan command **`/guild register`** lalu pilih **Ras** dan **Class** Anda.',
-        `2. Atau login Discord & lengkapi pendaftaran Guild di website (**${siteUrl}**).`,
-        '',
-        '_Status sinkronisasi antara Discord dan Website berjalan real-time._',
-      ].join('\n')
-    )
-    .setTimestamp();
+export function buildGuildRegistrationRequiredPayload({ siteUrl, commandName, buildWebLinkRow }) {
+  const embed = createAmphoreusEmbed({
+    section: 'Guild Gate',
+    color: EMBED_COLORS.TERRACOTTA,
+    title: 'Pendaftaran Adventurer Guild Diperlukan',
+    description: [
+      commandName
+        ? `Perintah \`/${commandName}\` terkunci sementara hingga akun Anda terdaftar di **Amphoreus Adventurer Guild**.`
+        : 'Akses fitur Discord Bot terkunci hingga Anda menyelesaikan pendaftaran **Amphoreus Adventurer Guild**.',
+      '',
+      '**Langkah Membuka Akses Penuh:**',
+      '▸ Jalankan **`/guild register`** lalu pilih **Ras** dan **Class** Anda.',
+      `▸ Atau login via Discord di portal web (**${siteUrl}**) untuk mendaftar langsung.`,
+    ].join('\n'),
+    fields: [
+      { name: '◆ Reward Awal', value: '`+250/+265 Coins` · `+25 Rep` · `Rank F`', inline: true },
+      { name: '◆ Sinkronisasi', value: 'Realtime Firebase & Website', inline: true },
+    ],
+    withLogoThumbnail: true,
+    footerText: 'Amphoreus Adventurer Guild Gate',
+    pagePath: '',
+  });
 
-  applyEmbedSiteMeta(embed, 'Amphoreus Adventurer Guild Gate', { pagePath: '' });
   const row = buildWebLinkRow([{ label: 'Buka Website & Daftar Guild', pagePath: '' }]);
 
   return {

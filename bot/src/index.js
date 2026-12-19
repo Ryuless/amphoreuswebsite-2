@@ -7,6 +7,13 @@ import { reconcileActiveVoiceSessions, registerXpEngine } from './xpEngine.js';
 import { registerProfileSyncListeners, syncGuildProfiles } from './profileSync.js';
 import { buildEventEmbed, buildEventRsvpRow, startWebsiteBridge } from './websiteBridge.js';
 import {
+  EMBED_COLORS,
+  buildDeniedEmbed,
+  buildNoticeEmbed,
+  buildWebLinkRow,
+  createAmphoreusEmbed,
+} from './ui/amphoreusEmbeds.js';
+import {
   ensureUserGuildRegistered,
   isUserCachedAsRegistered,
   startGuildRegistryListener,
@@ -112,13 +119,27 @@ function createConfiguredClient(intents) {
     if (!message.guild || message.author.bot || !client.user) return;
     if (message.mentions.has(client.user, { ignoreEveryone: true, ignoreRoles: true })) {
       const registered = isUserCachedAsRegistered(message.author.id);
-      await message
-        .reply(
-          registered
-            ? 'Amphoreus Oracle aktif. Gunakan slash commands seperti `/help`, `/ping`, `/server-connect`, `/leaderboard`, `/profile`, `/daily`, `/quest status`, atau `/guild status`.'
-            : 'Anda belum terdaftar di **Adventurer Guild**. Jalankan **`/guild register`** (pilih Ras & Class) terlebih dahulu untuk membuka semua command bot dan seluruh halaman website!'
-        )
-        .catch(() => {});
+      const embed = createAmphoreusEmbed({
+        section: 'Oracle Core',
+        color: registered ? EMBED_COLORS.GOLD : EMBED_COLORS.TERRACOTTA,
+        title: registered ? 'Amphoreus Oracle Aktif' : 'Pendaftaran Guild Diperlukan',
+        description: registered
+          ? 'Gunakan slash commands berikut untuk berinteraksi dengan ekosistem Amphoreus Universe:'
+          : 'Akun Anda belum terdaftar di **Adventurer Guild**. Daftarkan Ras & Class untuk membuka semua command bot serta halaman website.',
+        fields: registered
+          ? [
+              { name: '▸ Utilitas', value: '`/help` · `/ping` · `/website` · `/bot-info`', inline: true },
+              { name: '▸ Progres & Guild', value: '`/profile` · `/daily` · `/quest status` · `/leaderboard`', inline: true },
+            ]
+          : [
+              { name: '▸ Langkah Aktivasi', value: 'Jalankan **`/guild register`** sekarang untuk memilih **Ras** dan **Class**.', inline: false },
+            ],
+        withLogoThumbnail: true,
+        footerText: 'Amphoreus Universe · Realtime Bridge',
+        pagePath: '',
+      });
+      const row = buildWebLinkRow([{ label: 'Buka Portal Amphoreus', pagePath: '' }]);
+      await message.reply({ embeds: [embed], ...(row ? { components: [row] } : {}) }).catch(() => {});
     }
   });
 
@@ -136,7 +157,14 @@ function createConfiguredClient(intents) {
         const { registered } = await ensureUserGuildRegistered(interaction.user.id);
         if (!registered) {
           await interaction.reply({
-            content: 'Akses ditolak: Anda belum terdaftar di **Adventurer Guild**. Jalankan `/guild register` terlebih dahulu untuk RSVP & memakai fitur bot.',
+            embeds: [
+              buildDeniedEmbed({
+                section: 'Guild Gate',
+                title: 'Pendaftaran Guild Diperlukan',
+                description: 'Anda belum terdaftar di **Adventurer Guild**.',
+                hint: 'Jalankan `/guild register` terlebih dahulu untuk melakukan RSVP & memakai fitur bot.',
+              }),
+            ],
             ephemeral: true,
           });
           return;
@@ -146,7 +174,17 @@ function createConfiguredClient(intents) {
         const snap = await evtRef.get();
 
         if (!snap.exists) {
-          await interaction.reply({ content: 'This event no longer exists in Firebase.', ephemeral: true });
+          await interaction.reply({
+            embeds: [
+              buildNoticeEmbed({
+                section: 'Event Archive',
+                title: 'Event Tidak Ditemukan',
+                description: 'Event ini sudah tidak tersedia atau telah dihapus dari Firebase.',
+                color: EMBED_COLORS.TERRACOTTA,
+              }),
+            ],
+            ephemeral: true,
+          });
           return;
         }
 
@@ -169,10 +207,15 @@ function createConfiguredClient(intents) {
       }
     } catch (err) {
       console.error('[Interaction Error]', err);
+      const errEmbed = buildDeniedEmbed({
+        section: 'System Fault',
+        title: 'Terjadi Kesalahan Sinkronisasi',
+        description: 'Gagal memproses permintaan ke Firebase Firestore. Silakan coba beberapa saat lagi.',
+      });
       if (interaction.deferred || interaction.replied) {
-        await interaction.followUp({ content: 'An error occurred while syncing with Firebase.', ephemeral: true }).catch(() => {});
+        await interaction.followUp({ embeds: [errEmbed], ephemeral: true }).catch(() => {});
       } else {
-        await interaction.reply({ content: 'An error occurred while syncing with Firebase.', ephemeral: true }).catch(() => {});
+        await interaction.reply({ embeds: [errEmbed], ephemeral: true }).catch(() => {});
       }
     }
   });

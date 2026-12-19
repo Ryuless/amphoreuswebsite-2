@@ -36,6 +36,11 @@ import {
   resolveGodHierarchyFromRoleIds,
   saveSession,
 } from '../utils/discordAuth';
+import {
+  buildNetworkTelemetry,
+  getBrowserConnectionApi,
+  measureLiveNetworkSpeed,
+} from '../utils/networkTelemetry';
 
 const STORAGE_KEY = 'amphoreus_realtime_store_v5';
 const LEGACY_STORAGE_KEY = 'amphoreus_realtime_store_v4';
@@ -112,6 +117,15 @@ export function AmphoreusProvider({ children }) {
   const [initialOAuth] = useState(() => parseDiscordHashToken());
   const [initialOAuthError] = useState(() => parseDiscordHashError());
   const [adventurersHydrated, setAdventurersHydrated] = useState(!firebaseEnabled);
+  const [hydrationState, setHydrationState] = useState(() => ({
+    hydratedCount: firebaseEnabled ? 0 : 7,
+    totalStreams: 7,
+    bridgeReady: !firebaseEnabled,
+  }));
+  const settledStreamsRef = useRef(new Set());
+  const [networkTelemetry, setNetworkTelemetry] = useState(() => buildNetworkTelemetry());
+  const [networkSceneOpen, setNetworkSceneOpen] = useState(true);
+  const [networkSceneCycle, setNetworkSceneCycle] = useState(0);
   const [activePage, setActivePage] = useState('home');
   const [adminTab, setAdminTab] = useState('overview');
   const [profileTargetId, setProfileTargetId] = useState(null);
@@ -221,6 +235,18 @@ export function AmphoreusProvider({ children }) {
   useEffect(() => {
     if (!firebaseEnabled) return undefined;
 
+    settledStreamsRef.current = new Set();
+    const markStreamSettled = (key) => {
+      if (settledStreamsRef.current.has(key)) return;
+      settledStreamsRef.current.add(key);
+      const count = settledStreamsRef.current.size;
+      setHydrationState({
+        hydratedCount: count,
+        totalStreams: 7,
+        bridgeReady: count >= 7,
+      });
+    };
+
     const handleErr = (err) => {
       setFirebaseError(err?.message || 'Firestore connection error');
     };
@@ -236,8 +262,12 @@ export function AmphoreusProvider({ children }) {
           );
           setStaff(syncedDiscordGods);
           setLiveSyncSource('firebase');
+          markStreamSettled('staff');
         },
-        handleErr
+        (err) => {
+          markStreamSettled('staff');
+          handleErr(err);
+        }
       ),
       subscribeCollection(
         'leaderboard',
@@ -248,8 +278,12 @@ export function AmphoreusProvider({ children }) {
             (m) => /^\d{17,22}$/.test(String(m.discordId || m.id || '')) && !m.isBot
           );
           setLeaderboard(syncedCitizens);
+          markStreamSettled('leaderboard');
         },
-        handleErr
+        (err) => {
+          markStreamSettled('leaderboard');
+          handleErr(err);
+        }
       ),
       subscribeCollection(
         'events',
@@ -257,8 +291,12 @@ export function AmphoreusProvider({ children }) {
         'asc',
         (items) => {
           setEvents(items || []);
+          markStreamSettled('events');
         },
-        handleErr
+        (err) => {
+          markStreamSettled('events');
+          handleErr(err);
+        }
       ),
       subscribeCollection(
         'agenda',
@@ -266,8 +304,12 @@ export function AmphoreusProvider({ children }) {
         'asc',
         (items) => {
           setAgenda(items || []);
+          markStreamSettled('agenda');
         },
-        handleErr
+        (err) => {
+          markStreamSettled('agenda');
+          handleErr(err);
+        }
       ),
       subscribeCollection(
         'announcements',
@@ -275,8 +317,12 @@ export function AmphoreusProvider({ children }) {
         'desc',
         (items) => {
           setAnnouncements(items || []);
+          markStreamSettled('announcements');
         },
-        handleErr
+        (err) => {
+          markStreamSettled('announcements');
+          handleErr(err);
+        }
       ),
       subscribeCollection(
         'gallery',
@@ -284,8 +330,12 @@ export function AmphoreusProvider({ children }) {
         'desc',
         (items) => {
           setGallery(items || []);
+          markStreamSettled('gallery');
         },
-        handleErr
+        (err) => {
+          markStreamSettled('gallery');
+          handleErr(err);
+        }
       ),
       subscribeCollection(
         'gamesConnections',
@@ -365,9 +415,11 @@ export function AmphoreusProvider({ children }) {
         (items) => {
           setAdventurers(items || []);
           setAdventurersHydrated(true);
+          markStreamSettled('adventurers');
         },
         (err) => {
           setAdventurersHydrated(true);
+          markStreamSettled('adventurers');
           handleErr(err);
         }
       ),
@@ -388,6 +440,57 @@ export function AmphoreusProvider({ children }) {
       });
     };
   }, [firebaseEnabled]);
+
+  // Realtime network speed monitoring & adaptive loading probe
+  useEffect(() => {
+    let active = true;
+    const refreshNetworkStats = async () => {
+      const next = await measureLiveNetworkSpeed();
+      if (active) setNetworkTelemetry(next);
+    };
+
+    refreshNetworkStats();
+
+    const conn = getBrowserConnectionApi();
+    const handleConnChange = () => {
+      if (active) setNetworkTelemetry((prev) => buildNetworkTelemetry({ online: prev.online }));
+      refreshNetworkStats();
+    };
+    const handleOnline = () => {
+      refreshNetworkStats();
+    };
+    const handleOffline = () => {
+      if (active) setNetworkTelemetry(buildNetworkTelemetry({ online: false }));
+    };
+
+    if (conn && typeof conn.addEventListener === 'function') {
+      conn.addEventListener('change', handleConnChange);
+    }
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    const intervalId = window.setInterval(refreshNetworkStats, networkSceneOpen ? 2200 : 18000);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      if (conn && typeof conn.removeEventListener === 'function') {
+        conn.removeEventListener('change', handleConnChange);
+      }
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [networkSceneOpen, networkSceneCycle]);
+
+  const dismissNetworkScene = useCallback(() => {
+    setNetworkSceneOpen(false);
+  }, []);
+
+  const replayNetworkScene = useCallback(() => {
+    setNetworkTelemetry(buildNetworkTelemetry());
+    setNetworkSceneCycle((c) => c + 1);
+    setNetworkSceneOpen(true);
+  }, []);
 
   const getMemberAdventurer = useCallback(
     (discordId, username) =>
@@ -2001,6 +2104,12 @@ export function AmphoreusProvider({ children }) {
     liveSyncSource,
     firebaseEnabled,
     firebaseError,
+    networkTelemetry,
+    hydrationState,
+    networkSceneOpen,
+    networkSceneCycle,
+    dismissNetworkScene,
+    replayNetworkScene,
 
     // Navigation & UI
     activePage: effectiveActivePage,

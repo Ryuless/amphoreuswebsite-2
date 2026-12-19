@@ -1,4 +1,4 @@
-import { Radio, Shield, X } from 'lucide-react';
+import { Radio, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import AmphoreusLogo from './AmphoreusLogo';
 
@@ -9,11 +9,10 @@ export default function TelemetryDrawer() {
     botStatus,
     staff,
     liveSyncSource,
-    canAccessAdmin,
-    navigate,
     leaderboard,
     events,
     gamesConnections,
+    networkTelemetry,
   } = useAmphoreus();
 
   if (!telemetryOpen) return null;
@@ -72,6 +71,12 @@ export default function TelemetryDrawer() {
             ['Tracked Citizens', `${leaderboard.length}`],
             ['Active Events', `${events.length}`],
             ['Linked Game UIDs', `${gamesConnections.length}`],
+            [
+              'Client Network',
+              networkTelemetry
+                ? `${networkTelemetry.effectiveLabel} · ${networkTelemetry.downlinkLabel} · ${networkTelemetry.rttMs} ms`
+                : 'Calibrating...',
+            ],
             ['Last Heartbeat', botStatus.lastHeartbeat ? new Date(botStatus.lastHeartbeat).toLocaleTimeString() : 'Menunggu...'],
           ].map(([label, val]) => (
             <div
@@ -95,21 +100,6 @@ export default function TelemetryDrawer() {
             ))}
           </div>
         </div>
-
-        {canAccessAdmin && (
-          <button
-            type="button"
-            className="action-primary"
-            style={{ marginTop: '30px', width: '100%', justifyContent: 'center' }}
-            onClick={() => {
-              setTelemetryOpen(false);
-              navigate('admin');
-            }}
-          >
-            <Shield size={16} />
-            <span>Open GOD Admin Console</span>
-          </button>
-        )}
       </aside>
     </div>
   );

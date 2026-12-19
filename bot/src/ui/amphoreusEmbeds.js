@@ -1,0 +1,225 @@
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import { getPublicSiteUrl, isPublicDiscordUrl } from '../botConfigStore.js';
+
+export const EMBED_COLORS = {
+  GOLD: 0xd9ae5f,
+  LAUREL: 0x48c78e,
+  COBALT: 0x6aa6e8,
+  TERRACOTTA: 0xe66e5e,
+  BRONZE: 0xa46e26,
+  OBSIDIAN: 0x7c5cdb,
+  BOOST: 0xe384c8,
+  SLATE: 0x6e7687,
+};
+
+export const TIER_CRESTS = {
+  Primodial: { numeral: 'I', label: 'I · PRIMODIAL', marker: '◆' },
+  Titan: { numeral: 'II', label: 'II · TITAN', marker: '◆' },
+  Olimpus: { numeral: 'III', label: 'III · OLIMPUS', marker: '◆' },
+  Demigod: { numeral: 'IV', label: 'IV · DEMIGOD', marker: '◆' },
+  Mortal: { numeral: 'V', label: 'V · MORTAL', marker: '◇' },
+};
+
+export function filterPublicUrl(rawUrl) {
+  return isPublicDiscordUrl(rawUrl) ? String(rawUrl) : null;
+}
+
+export function getPublicLogoUrl() {
+  const publicUrl = getPublicSiteUrl();
+  return publicUrl ? `${publicUrl}/amphoreus-logo.png` : null;
+}
+
+export function formatTierCrest(tier = 'Mortal', hasGodRole = false) {
+  const key = Object.keys(TIER_CRESTS).find(
+    (t) => t.toLowerCase() === String(tier || 'Mortal').toLowerCase()
+  );
+  const meta = TIER_CRESTS[key || 'Mortal'];
+  return hasGodRole && key && key !== 'Mortal'
+    ? `${meta.marker} GOD · ${meta.label}`
+    : `${meta.marker} ${meta.label}`;
+}
+
+export function buildMeterBar(percent, width = 10) {
+  const clamped = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+  const filled = Math.round((clamped / 100) * width);
+  const empty = Math.max(0, width - filled);
+  return `\`${'▰'.repeat(filled)}${'▱'.repeat(empty)}\` **${clamped}%**`;
+}
+
+export function buildSplitBar(leftVal = 0, rightVal = 0, width = 12) {
+  const l = Math.max(0, Number(leftVal) || 0);
+  const r = Math.max(0, Number(rightVal) || 0);
+  const sum = l + r;
+  if (sum <= 0) {
+    return `\`${'▱'.repeat(width)}\` **0% / 0%**`;
+  }
+  const leftPct = Math.round((l / sum) * 100);
+  const rightPct = 100 - leftPct;
+  const filled = Math.max(l > 0 ? 1 : 0, Math.min(width - (r > 0 ? 1 : 0), Math.round((l / sum) * width)));
+  const empty = Math.max(0, width - filled);
+  return `\`${'▰'.repeat(filled)}${'▱'.repeat(empty)}\` **${leftPct}%** Chat · **${rightPct}%** Voice`;
+}
+
+export function buildReputationSpectrum(rep = 0) {
+  const clamped = Math.max(-1000, Math.min(1000, Math.round(Number(rep) || 0)));
+  const ratio = (clamped + 1000) / 2000;
+  const slots = 11;
+  const pos = Math.min(slots - 1, Math.max(0, Math.round(ratio * (slots - 1))));
+  const chars = Array.from({ length: slots }, (_, idx) => {
+    if (idx === pos) return '◆';
+    if (idx === 5) return '┃';
+    return '▱';
+  });
+  return `\`[${chars.join('')}]\``;
+}
+
+export function formatLevelProgress(xp = 0, level = 1) {
+  const safeXp = Math.max(0, Number(xp) || 0);
+  const lvl = Math.max(1, Number(level) || 1);
+  const curBase = Math.pow(lvl - 1, 2) * 25;
+  const nextBase = Math.pow(lvl, 2) * 25;
+  const span = Math.max(25, nextBase - curBase);
+  const gained = Math.max(0, safeXp - curBase);
+  const pct = Math.min(100, Math.round((gained / span) * 100));
+  return {
+    pct,
+    bar: buildMeterBar(pct, 10),
+    nextTotalXp: nextBase,
+  };
+}
+
+export function applyEmbedSiteMeta(embed, footerText, { pagePath = '', withThumbnail = false } = {}) {
+  const publicUrl = getPublicSiteUrl();
+  const logoUrl = publicUrl ? `${publicUrl}/amphoreus-logo.png` : null;
+
+  if (publicUrl) {
+    if (pagePath !== null) {
+      const target = pagePath ? `${publicUrl}/#/${pagePath}` : publicUrl;
+      embed.setURL(target);
+    }
+    if (withThumbnail && logoUrl) {
+      embed.setThumbnail(logoUrl);
+    }
+  }
+
+  if (footerText) {
+    embed.setFooter(logoUrl ? { text: footerText, iconURL: logoUrl } : { text: footerText });
+  }
+
+  return embed;
+}
+
+export function buildWebLinkRow(links = []) {
+  const publicUrl = getPublicSiteUrl();
+  if (!publicUrl) return null;
+  const buttons = links.slice(0, 5).map(({ label, pagePath = '' }) => {
+    const url = pagePath ? `${publicUrl}/#/${pagePath}` : publicUrl;
+    return new ButtonBuilder().setLabel(label).setStyle(ButtonStyle.Link).setURL(url);
+  });
+  return buttons.length > 0 ? new ActionRowBuilder().addComponents(...buttons) : null;
+}
+
+export function createAmphoreusEmbed({
+  section = 'Oracle',
+  title,
+  description,
+  color = EMBED_COLORS.GOLD,
+  fields = [],
+  thumbnailUrl = null,
+  imageUrl = null,
+  authorName = null,
+  authorIconUrl = null,
+  footerText = 'Amphoreus Universe · Firebase Synchronized',
+  pagePath = '',
+  withLogoThumbnail = false,
+  timestamp = true,
+} = {}) {
+  const logoUrl = getPublicLogoUrl();
+  const embed = new EmbedBuilder().setColor(color);
+
+  const resolvedAuthorName = authorName || `AMPHOREUS UNIVERSE · ${String(section).toUpperCase()}`;
+  const safeAuthorIcon = filterPublicUrl(authorIconUrl) || logoUrl;
+  embed.setAuthor(safeAuthorIcon ? { name: resolvedAuthorName, iconURL: safeAuthorIcon } : { name: resolvedAuthorName });
+
+  if (title) embed.setTitle(String(title).slice(0, 256));
+  if (description) embed.setDescription(String(description).slice(0, 4096));
+  if (Array.isArray(fields) && fields.length > 0) {
+    embed.addFields(fields.slice(0, 25));
+  }
+
+  const safeThumb = filterPublicUrl(thumbnailUrl);
+  if (safeThumb) {
+    embed.setThumbnail(safeThumb);
+  }
+
+  const safeImg = filterPublicUrl(imageUrl);
+  if (safeImg) {
+    embed.setImage(safeImg);
+  }
+
+  if (timestamp) {
+    embed.setTimestamp();
+  }
+
+  return applyEmbedSiteMeta(embed, footerText, {
+    pagePath,
+    withThumbnail: Boolean(withLogoThumbnail && !safeThumb),
+  });
+}
+
+export function buildNoticeEmbed({
+  section = 'Notice',
+  title,
+  description,
+  fields = [],
+  color = EMBED_COLORS.GOLD,
+  pagePath = null,
+  footerText = 'Amphoreus Universe · Sanctuary Notice',
+} = {}) {
+  return createAmphoreusEmbed({
+    section,
+    title,
+    description,
+    color,
+    fields,
+    pagePath,
+    footerText,
+  });
+}
+
+export function buildSuccessEmbed({
+  section = 'Confirmed',
+  title,
+  description,
+  fields = [],
+  pagePath = '',
+  footerText = 'Amphoreus Universe · Action Recorded',
+} = {}) {
+  return createAmphoreusEmbed({
+    section,
+    title,
+    description,
+    color: EMBED_COLORS.LAUREL,
+    fields,
+    pagePath,
+    footerText,
+  });
+}
+
+export function buildDeniedEmbed({
+  section = 'Access Restricted',
+  title = 'Akses Ditolak',
+  description,
+  hint = '',
+  pagePath = null,
+} = {}) {
+  const body = hint ? `${description}\n\n**Tindakan:** ${hint}` : description;
+  return createAmphoreusEmbed({
+    section,
+    title,
+    description: body,
+    color: EMBED_COLORS.TERRACOTTA,
+    pagePath,
+    footerText: 'Amphoreus Universe · Council Security',
+  });
+}

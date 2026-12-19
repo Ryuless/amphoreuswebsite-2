@@ -6,6 +6,7 @@ import DiscordAuthModal from './components/DiscordAuthModal';
 import GuildRegistrationModal from './components/GuildRegistrationModal';
 import CommandPalette from './components/CommandPalette';
 import TelemetryDrawer from './components/TelemetryDrawer';
+import NetworkLoadingScene from './components/NetworkLoadingScene';
 import HomePage from './pages/HomePage';
 import GaleryPage from './pages/GaleryPage';
 import GamesConnectionPage from './pages/GamesConnectionPage';
@@ -19,7 +20,7 @@ import AdminDashboardPage from './pages/AdminDashboardPage';
 import AdventurerGuildPage from './pages/AdventurerGuildPage';
 
 function AmphoreusShell() {
-  const { activePage, isGuildRegistered, toast } = useAmphoreus();
+  const { activePage, isGuildRegistered, toast, networkSceneCycle } = useAmphoreus();
   const safePage = isGuildRegistered ? activePage : 'home';
 
   const renderPage = () => {
@@ -52,6 +53,7 @@ function AmphoreusShell() {
 
   return (
     <>
+      <NetworkLoadingScene key={networkSceneCycle} />
       <HeaderShell />
       <main className="main-content">{renderPage()}</main>
       <FooterShell />

@@ -1,4 +1,4 @@
-import { EmbedBuilder, GatewayIntentBits, SlashCommandBuilder } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, GatewayIntentBits, SlashCommandBuilder } from 'discord.js';
 import {
   computeLevelFromXp,
   db,
@@ -19,17 +19,28 @@ import {
 } from '../botConfigStore.js';
 import { getMemberAvatarUrl, syncGuildProfiles, syncSingleMemberProfile } from '../profileSync.js';
 import {
-  applyEmbedSiteMeta,
   buildAgendaEmbed,
   buildAnnouncementEmbed,
   buildEventEmbed,
   buildEventRsvpRow,
   buildGalleryEmbed,
-  buildWebLinkRow,
-  filterPublicUrl,
   publishBotLog,
   publishStatusHeartbeat,
 } from '../websiteBridge.js';
+import {
+  EMBED_COLORS,
+  buildDeniedEmbed,
+  buildMeterBar,
+  buildNoticeEmbed,
+  buildReputationSpectrum,
+  buildSplitBar,
+  buildSuccessEmbed,
+  buildWebLinkRow,
+  createAmphoreusEmbed,
+  filterPublicUrl,
+  formatLevelProgress,
+  formatTierCrest,
+} from '../ui/amphoreusEmbeds.js';
 import {
   getDayKey,
   getIsoWeekKey,
@@ -541,13 +552,24 @@ export const commandDefinitions = [
     ),
 ];
 
-function ensureConnectedReply(interaction) {
+function ensureConnectedEmbed(interaction) {
   const cfg = getBotConfig();
   if (!cfg.connected) {
-    return 'Bot sedang **disconnected** dari website bridge. Primodial atau Titan GOD dapat menjalankan `/server-connect` terlebih dahulu.';
+    return buildNoticeEmbed({
+      section: 'Bridge Offline',
+      color: EMBED_COLORS.TERRACOTTA,
+      title: 'Website Bridge Sedang Dijeda',
+      description:
+        'Sinkronisasi server sedang berstatus **disconnected**.\n\n**Tindakan:** **Primodial** atau **Titan GOD** dapat menjalankan `/server-connect` untuk mengaktifkan kembali.',
+    });
   }
   if (cfg.activeGuildId && interaction.guildId && cfg.activeGuildId !== interaction.guildId) {
-    return `Bot saat ini terhubung ke **${cfg.activeGuildName}**. Primodial atau Titan GOD dapat menjalankan \`/server-connect\` di sini untuk memindahkan server.`;
+    return buildNoticeEmbed({
+      section: 'Guild Binding',
+      color: EMBED_COLORS.GOLD,
+      title: 'Server Berbeda Terdeteksi',
+      description: `Bot saat ini terikat dengan server **${cfg.activeGuildName}**.\n\n**Tindakan:** Jalankan \`/server-connect\` di server ini jika ingin memindahkan bridge aktif.`,
+    });
   }
   return null;
 }
@@ -567,7 +589,6 @@ export async function handleSlashCommand(interaction) {
           siteUrl,
           commandName: subcommandName ? `${commandName} ${subcommandName}` : commandName,
           buildWebLinkRow,
-          applyEmbedSiteMeta,
         })
       );
       return;
@@ -594,21 +615,25 @@ export async function handleSlashCommand(interaction) {
     const hasPresenceIntent = Boolean(
       interaction.client?.options?.intents?.has?.(GatewayIntentBits.GuildPresences)
     );
+    const pingHealth = wsPingMs < 120 ? 'OPTIMAL' : wsPingMs < 240 ? 'NORMAL' : 'ELEVATED';
 
-    const embed = new EmbedBuilder()
-      .setColor(wsPingMs < 150 ? 0x48c78e : 0xd9ae5f)
-      .setTitle('Amphoreus Oracle Pong')
-      .addFields(
-        { name: 'Discord WebSocket Ping', value: `\`${wsPingMs} ms\``, inline: true },
-        { name: 'Interaction Response', value: `\`${apiLatencyMs} ms\``, inline: true },
-        { name: 'Website Bridge', value: cfg.connected ? 'ONLINE & SYNCED' : 'PAUSED (/server-connect)', inline: true },
-        { name: 'Gateway Mode', value: hasPresenceIntent ? 'FULL INTENTS (Presisi Realtime)' : 'STANDARD INTENTS', inline: true },
-        { name: 'Bot Uptime', value: formatUptimeDuration(process.uptime()), inline: true },
-        { name: 'Activity Filter', value: cfg.activityScopeEnabled ? `${(cfg.activityTargets || []).length} Target Aktif` : 'Semua Channel', inline: true }
-      )
-      .setTimestamp();
+    const embed = createAmphoreusEmbed({
+      section: 'Diagnostics',
+      color: wsPingMs < 150 ? EMBED_COLORS.LAUREL : EMBED_COLORS.GOLD,
+      title: `Oracle Telemetry · [ ${pingHealth} ]`,
+      description: 'Status latensi gateway Discord, Firebase listener, dan website bridge secara realtime.',
+      fields: [
+        { name: '▸ WebSocket Ping', value: `\`${wsPingMs} ms\``, inline: true },
+        { name: '▸ API Response', value: `\`${apiLatencyMs} ms\``, inline: true },
+        { name: '▸ Bot Uptime', value: `\`${formatUptimeDuration(process.uptime())}\``, inline: true },
+        { name: '▸ Website Bridge', value: cfg.connected ? '**ONLINE** · Synced' : '**PAUSED**', inline: true },
+        { name: '▸ Gateway Mode', value: hasPresenceIntent ? 'Full Intents (Exact)' : 'Standard Intents', inline: true },
+        { name: '▸ Activity Scope', value: cfg.activityScopeEnabled ? `${(cfg.activityTargets || []).length} Target Aktif` : 'Semua Channel', inline: true },
+      ],
+      footerText: 'Amphoreus Oracle · Realtime Diagnostic',
+      pagePath: '',
+    });
 
-    applyEmbedSiteMeta(embed, 'Realtime Diagnostic | Amphoreus Oracle', { pagePath: '' });
     await interaction.reply({ embeds: [embed], ephemeral: true });
     return;
   }
@@ -619,24 +644,26 @@ export async function handleSlashCommand(interaction) {
     const hasPresencesIntent = Boolean(interaction.client?.options?.intents?.has?.(GatewayIntentBits.GuildPresences));
     const avatar = interaction.client.user?.displayAvatarURL({ size: 256, extension: 'png' });
 
-    const embed = new EmbedBuilder()
-      .setColor(0xd9ae5f)
-      .setTitle(`Bot Info | ${interaction.client.user?.tag || 'Amphoreus Oracle'}`)
-      .setDescription(
-        'Bot resmi komunitas **Amphoreus Universe** yang menyinkronkan profil, role GOD, XP Chat/Voice, Adventurer Guild, Quest, Event, Agenda, Annocement, dan Galery langsung ke Firebase & Website.'
-      )
-      .addFields(
-        { name: 'Versi Bot', value: 'v2.5.0 (Firebase Integrated)', inline: true },
-        { name: 'Uptime Proses', value: formatUptimeDuration(process.uptime()), inline: true },
-        { name: 'WebSocket Ping', value: `${Math.max(1, Math.round(interaction.client.ws.ping))} ms`, inline: true },
-        { name: 'Gateway Intents', value: hasMembersIntent && hasPresencesIntent ? 'Full Privileged Intents' : 'Standard Intents', inline: true },
-        { name: 'Total Slash Commands', value: `${commandDefinitions.length} Commands`, inline: true },
-        { name: 'Website Bridge', value: cfg.connected ? 'Terhubung' : 'Terputus', inline: true }
-      )
-      .setTimestamp();
+    const embed = createAmphoreusEmbed({
+      section: 'Oracle Core',
+      color: EMBED_COLORS.GOLD,
+      title: interaction.client.user?.tag || 'Amphoreus Oracle',
+      description:
+        'Sistem bot resmi komunitas **Amphoreus Universe**. Menyinkronkan profil server, role **GOD**, aktivitas **Chat & Voice**, **Adventurer Guild**, **Quest**, **Event**, **Agenda**, **Annocement**, dan **Galery** ke Firebase & Website.',
+      fields: [
+        { name: '▸ Engine Build', value: '`v2.5.0 · Firebase`', inline: true },
+        { name: '▸ Uptime Proses', value: `\`${formatUptimeDuration(process.uptime())}\``, inline: true },
+        { name: '▸ Gateway Ping', value: `\`${Math.max(1, Math.round(interaction.client.ws.ping))} ms\``, inline: true },
+        { name: '▸ Gateway Intents', value: hasMembersIntent && hasPresencesIntent ? 'Full Privileged Intents' : 'Standard Intents', inline: true },
+        { name: '▸ Slash Commands', value: `\`${commandDefinitions.length} Terdaftar\``, inline: true },
+        { name: '▸ Bridge Status', value: cfg.connected ? '**Terhubung Live**' : '**Dijeda**', inline: true },
+      ],
+      thumbnailUrl: avatar,
+      withLogoThumbnail: !avatar,
+      footerText: 'Amphoreus Oracle Core System',
+      pagePath: '',
+    });
 
-    if (avatar) embed.setThumbnail(avatar);
-    applyEmbedSiteMeta(embed, 'Amphoreus Oracle Core', { pagePath: '' });
     const row = buildWebLinkRow([
       { label: 'Buka Website', pagePath: '' },
       { label: 'Admin Dashboard', pagePath: 'admin' },
@@ -656,27 +683,36 @@ export async function handleSlashCommand(interaction) {
     const totalAccounts = bs.memberCount ?? guild?.memberCount ?? 0;
     const botTotal = bs.botCount ?? knownBots.size ?? 0;
     const humanTotal = bs.humanCount ?? Math.max(0, totalAccounts - botTotal);
+    const onlineHumans = bs.onlineCount ?? 0;
+    const onlinePct = humanTotal > 0 ? Math.round((onlineHumans / humanTotal) * 100) : 0;
     const iconUrl = guild?.iconURL({ size: 256, extension: 'png' });
 
-    const embed = new EmbedBuilder()
-      .setColor(0x6aa6e8)
-      .setTitle(`Server Info | ${guild?.name || bs.guildName || 'Amphoreus Universe'}`)
-      .addFields(
-        { name: 'Total Humans', value: String(humanTotal), inline: true },
+    const embed = createAmphoreusEmbed({
+      section: 'Realm Telemetry',
+      color: EMBED_COLORS.COBALT,
+      title: guild?.name || bs.guildName || 'Amphoreus Universe',
+      description: [
+        `**Kehadiran Citizen Online:** ${onlineHumans} / ${humanTotal} Human`,
+        buildMeterBar(onlinePct, 12),
+      ].join('\n'),
+      fields: [
+        { name: '▸ Total Humans', value: `\`${humanTotal.toLocaleString()}\``, inline: true },
         {
-          name: 'Bot Discord',
-          value: typeof bs.activeBotCount === 'number' ? `${bs.activeBotCount} Aktif / ${botTotal} Total` : `${botTotal} Total`,
+          name: '▸ Discord Bots',
+          value: typeof bs.activeBotCount === 'number' ? `\`${bs.activeBotCount} Aktif / ${botTotal} Total\`` : `\`${botTotal} Total\``,
           inline: true,
         },
-        { name: 'User Online Now', value: String(bs.onlineCount ?? 0), inline: true },
-        { name: 'Aktif di Voice', value: String(bs.voiceActiveCount ?? 0), inline: true },
-        { name: 'Server Boost', value: `Level ${guild?.premiumTier ?? 0} (${guild?.premiumSubscriptionCount ?? 0} Boost)`, inline: true },
-        { name: 'Filter Aktivitas', value: cfg.activityScopeEnabled ? `${(cfg.activityTargets || []).length} Target` : 'Semua Channel', inline: true }
-      )
-      .setTimestamp();
+        { name: '▸ Active in Voice', value: `\`${bs.voiceActiveCount ?? 0} User\``, inline: true },
+        { name: '▸ Server Boost', value: `**Level ${guild?.premiumTier ?? 0}** · \`${guild?.premiumSubscriptionCount ?? 0} Boosts\``, inline: true },
+        { name: '▸ Filter Aktivitas', value: cfg.activityScopeEnabled ? `${(cfg.activityTargets || []).length} Channel/Category` : 'Semua Channel', inline: true },
+        { name: '▸ Telemetry Mode', value: bs.presenceIntentActive ? 'Exact Gateway Realtime' : 'Hybrid Estimate', inline: true },
+      ],
+      thumbnailUrl: iconUrl,
+      withLogoThumbnail: !iconUrl,
+      footerText: 'Live Discord & Firebase Telemetry',
+      pagePath: '',
+    });
 
-    if (iconUrl) embed.setThumbnail(iconUrl);
-    applyEmbedSiteMeta(embed, 'Live Discord & Firebase Telemetry', { pagePath: '' });
     await interaction.editReply({ embeds: [embed] });
     return;
   }
@@ -695,15 +731,23 @@ export async function handleSlashCommand(interaction) {
         ? targetMember.displayAvatarURL({ size: 1024, extension: 'png', forceStatic: false })
         : targetUser.displayAvatarURL({ size: 1024, extension: 'png', forceStatic: false });
 
-    const embed = new EmbedBuilder()
-      .setColor(0x6aa6e8)
-      .setTitle(`Avatar HD | ${targetMember?.displayName || targetUser.globalName || targetUser.username}`)
-      .setDescription(`Tipe tampilan: **${scope === 'server' && targetMember?.avatar ? 'Server Avatar' : 'Global Discord Avatar'}**\n[Download / Buka Full Resolution](${hdUrl})`)
-      .setImage(hdUrl)
-      .setTimestamp();
+    const displayName = targetMember?.displayName || targetUser.globalName || targetUser.username;
+    const modeLabel = scope === 'server' && targetMember?.avatar ? 'Server Portrait (Guild)' : 'Global Discord Portrait';
 
-    applyEmbedSiteMeta(embed, `@${targetUser.username}`, { pagePath: 'profile' });
-    await interaction.reply({ embeds: [embed] });
+    const embed = createAmphoreusEmbed({
+      section: 'Portrait Archive',
+      color: EMBED_COLORS.COBALT,
+      title: displayName,
+      description: `**Handle:** \`@${targetUser.username}\`\n**Sumber Gambar:** ${modeLabel} · 1024px HD`,
+      imageUrl: hdUrl,
+      footerText: `Portrait of @${targetUser.username}`,
+      pagePath: 'profile',
+    });
+
+    const dlBtn = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setLabel('Unduh Gambar Resolusi Penuh').setStyle(ButtonStyle.Link).setURL(hdUrl)
+    );
+    await interaction.reply({ embeds: [embed], components: [dlBtn] });
     return;
   }
 
@@ -717,14 +761,31 @@ export async function handleSlashCommand(interaction) {
     const advSnap = await advRef.get();
     const adv = advSnap.exists ? advSnap.data() : null;
     if (!adv) {
-      await interaction.editReply('Data Adventurer Guild Anda tidak ditemukan. Gunakan `/guild register` terlebih dahulu.');
+      await interaction.editReply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Adventurer Guild',
+            title: 'Profil Adventurer Belum Terdaftar',
+            description: 'Data keanggotaan Anda tidak ditemukan di **Adventurer Guild**.',
+            hint: 'Jalankan `/guild register` untuk memilih Ras & Class terlebih dahulu.',
+          }),
+        ],
+      });
       return;
     }
 
     if (adv.lastBlessingDate === todayKey) {
-      await interaction.editReply(
-        `Anda sudah mengklaim **Daily Blessing** hari ini (${todayKey}). Silakan kembali besok!`
-      );
+      await interaction.editReply({
+        embeds: [
+          buildNoticeEmbed({
+            section: 'Guild Stipend',
+            color: EMBED_COLORS.GOLD,
+            title: 'Daily Blessing Sudah Diklaim',
+            description: `Anda telah menerima stipendium harian untuk tanggal \`${todayKey}\`.\n\n**Catatan:** Kembali lagi besok setelah pergantian hari untuk klaim berikutnya.`,
+            pagePath: 'guild',
+          }),
+        ],
+      });
       return;
     }
 
@@ -769,17 +830,21 @@ export async function handleSlashCommand(interaction) {
       }),
     ]);
 
-    const embed = new EmbedBuilder()
-      .setColor(0x48c78e)
-      .setTitle(`Daily Guild Blessing | ${adv.displayName || interaction.user.username}`)
-      .setDescription(`Bonus harian berhasil diklaim untuk tanggal **${todayKey}** (${adv.guildRace} · ${adv.guildClass})!`)
-      .addFields(
-        { name: 'Coins Diterima', value: `+${coinsGain} Coins (Total: ${nextCoins.toLocaleString()})`, inline: true },
-        { name: 'Reputasi Diterima', value: `+${repGain} Rep (${getBotReputationLabel(nextRep)})`, inline: true }
-      )
-      .setTimestamp();
+    const embed = createAmphoreusEmbed({
+      section: 'Guild Stipend',
+      color: EMBED_COLORS.LAUREL,
+      title: `Daily Blessing · ${adv.displayName || interaction.user.username}`,
+      description: `Stipendium harian tanggal \`${todayKey}\` telah dikirim ke kas Adventurer Anda.\n**Identitas:** ${adv.guildRace} · ${adv.guildClass} (Rank **${adv.guildRank || 'F'}**)`,
+      fields: [
+        { name: '▸ Coins Diterima', value: `\`+${coinsGain} Coins\`\nSaldo: **${nextCoins.toLocaleString()} Coins**`, inline: true },
+        { name: '▸ Reputasi', value: `\`+${repGain} Rep\`\nStatus: **${getBotReputationLabel(nextRep)}**`, inline: true },
+        { name: '◆ Spektrum Reputasi', value: buildReputationSpectrum(nextRep), inline: false },
+      ],
+      thumbnailUrl: getMemberAvatarUrl(interaction.member, interaction.user),
+      footerText: 'Adventurer Guild Daily Stipend',
+      pagePath: 'guild',
+    });
 
-    applyEmbedSiteMeta(embed, 'Adventurer Guild Daily Stipend', { pagePath: 'guild' });
     const row = buildWebLinkRow([{ label: 'Buka Adventurer Guild', pagePath: 'guild' }]);
     await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
     return;
@@ -793,7 +858,16 @@ export async function handleSlashCommand(interaction) {
     const advSnap = await db.collection('adventurers').doc(interaction.user.id).get();
     const adv = advSnap.exists ? advSnap.data() : null;
     if (!adv) {
-      await interaction.editReply('Profil Adventurer belum ditemukan. Jalankan `/guild register`.');
+      await interaction.editReply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Quest Ledger',
+            title: 'Profil Adventurer Tidak Ditemukan',
+            description: 'Anda belum memiliki kartu Adventurer.',
+            hint: 'Jalankan `/guild register` terlebih dahulu.',
+          }),
+        ],
+      });
       return;
     }
 
@@ -806,27 +880,41 @@ export async function handleSlashCommand(interaction) {
         ? adv.weeklyProgress
         : { chatCount: 0, voiceMinutes: 0, claimedIds: [] };
 
-    const embed = new EmbedBuilder()
-      .setColor(0xd9ae5f)
-      .setTitle(`Quest Tracker | ${adv.displayName || interaction.user.username}`)
-      .setDescription(`Ras & Class: **${adv.guildRace} · ${adv.guildClass}** | Rank **${adv.guildRank || 'F'}**`)
-      .addFields(
+    const dChatPct = Math.min(100, Math.round(((daily.chatCount || 0) / 25) * 100));
+    const dVoicePct = Math.min(100, Math.round(((daily.voiceMinutes || 0) / 20) * 100));
+    const wChatPct = Math.min(100, Math.round(((weekly.chatCount || 0) / 220) * 100));
+    const wVoicePct = Math.min(100, Math.round(((weekly.voiceMinutes || 0) / 150) * 100));
+
+    const embed = createAmphoreusEmbed({
+      section: 'Quest Ledger',
+      color: EMBED_COLORS.GOLD,
+      title: `Progres Misi · ${adv.displayName || interaction.user.username}`,
+      description: `**Identitas:** ${adv.guildRace} · ${adv.guildClass}  |  **Rank:** \`${adv.guildRank || 'F'}\`  |  **Quest Selesai:** \`${adv.questsCompleted || 0}\``,
+      fields: [
         {
-          name: `Progres Harian (${dayKey})`,
-          value: `Pesan Chat: \`${daily.chatCount || 0}\`\nMenit Voice: \`${daily.voiceMinutes || 0} mnt\`\nQuest Diklaim: \`${(daily.claimedIds || []).length}\``,
-          inline: true,
+          name: `▸ Progres Harian (${dayKey})`,
+          value: [
+            `Chat: \`${daily.chatCount || 0}/25\` ${buildMeterBar(dChatPct, 8)}`,
+            `Voice: \`${daily.voiceMinutes || 0}/20 mnt\` ${buildMeterBar(dVoicePct, 8)}`,
+            `Diklaim hari ini: \`${(daily.claimedIds || []).length}\``,
+          ].join('\n'),
+          inline: false,
         },
         {
-          name: `Progres Mingguan (${weekKey})`,
-          value: `Pesan Chat: \`${weekly.chatCount || 0}\`\nMenit Voice: \`${weekly.voiceMinutes || 0} mnt\`\nQuest Diklaim: \`${(weekly.claimedIds || []).length}\``,
-          inline: true,
-        }
-      )
-      .setTimestamp();
-
-    applyEmbedSiteMeta(embed, 'Klaim hadiah quest langsung di halaman Adventurer Guild website', {
+          name: `▸ Progres Mingguan (${weekKey})`,
+          value: [
+            `Chat: \`${weekly.chatCount || 0}/220\` ${buildMeterBar(wChatPct, 8)}`,
+            `Voice: \`${weekly.voiceMinutes || 0}/150 mnt\` ${buildMeterBar(wVoicePct, 8)}`,
+            `Diklaim minggu ini: \`${(weekly.claimedIds || []).length}\``,
+          ].join('\n'),
+          inline: false,
+        },
+      ],
+      thumbnailUrl: getMemberAvatarUrl(interaction.member, interaction.user),
+      footerText: 'Klaim hadiah quest di halaman Adventurer Guild website',
       pagePath: 'guild',
     });
+
     const row = buildWebLinkRow([{ label: 'Klaim Quest di Website', pagePath: 'guild' }]);
     await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
     return;
@@ -835,12 +923,20 @@ export async function handleSlashCommand(interaction) {
   // ---------------- /server-connect (High GOD) ----------------
   if (commandName === 'server-connect') {
     if (!interaction.guild) {
-      await interaction.reply({ content: 'Jalankan `/server-connect` di dalam server Discord.', ephemeral: true });
+      await interaction.reply({
+        embeds: [buildNoticeEmbed({ section: 'Bridge Control', title: 'Server Diperlukan', description: 'Jalankan `/server-connect` di dalam server Discord.', color: EMBED_COLORS.TERRACOTTA })],
+        ephemeral: true,
+      });
       return;
     }
     if (!isHighGodMember(interaction.member, cfg.roles)) {
       await interaction.reply({
-        content: 'Akses ditolak. Hanya **Primodial** atau **Titan** GOD yang dapat menjalankan `/server-connect`.',
+        embeds: [
+          buildDeniedEmbed({
+            title: 'Otoritas Tidak Mencukupi',
+            description: 'Hanya **Primodial** atau **Titan GOD** yang dapat menjalankan `/server-connect`.',
+          }),
+        ],
         ephemeral: true,
       });
       return;
@@ -863,22 +959,19 @@ export async function handleSlashCommand(interaction) {
     );
 
     const publicSiteUrl = getPublicSiteUrl();
-    const embed = new EmbedBuilder()
-      .setColor(0x48c78e)
-      .setTitle(`Connected: ${interaction.guild.name}`)
-      .setDescription(
-        `Bridge server aktif. Foto profil member, klasemen leaderboard, daftar kategori/channel, role, serta Dewan GOD sudah tersinkron ke Firebase Firestore.${!publicSiteUrl ? `\n\n**Local Portal:** ${siteUrl}` : ''}`
-      )
-      .addFields(
-        { name: 'Users Synced', value: String(res.syncedMembers), inline: true },
-        { name: 'GOD Stewards Synced', value: String(res.syncedGods), inline: true },
-        { name: 'Channels / Roles', value: `${res.channelsCount} ch / ${res.rolesCount} roles`, inline: true }
-      )
-      .setTimestamp();
-
-    applyEmbedSiteMeta(embed, 'Kelola filter & pengaturan di Admin Dashboard -> Setting Bot', {
+    const embed = createAmphoreusEmbed({
+      section: 'Bridge Activated',
+      color: EMBED_COLORS.LAUREL,
+      title: `Connected · ${interaction.guild.name}`,
+      description: `Bridge server aktif penuh. Foto profil member, klasemen leaderboard, daftar kategori/channel, role, serta Dewan GOD sudah tersinkron ke Firebase Firestore.${!publicSiteUrl ? `\n\n**Local Portal:** ${siteUrl}` : ''}`,
+      fields: [
+        { name: '▸ Users Synced', value: `\`${res.syncedMembers}\``, inline: true },
+        { name: '▸ GOD Stewards', value: `\`${res.syncedGods}\``, inline: true },
+        { name: '▸ Channels / Roles', value: `\`${res.channelsCount} ch · ${res.rolesCount} roles\``, inline: true },
+      ],
+      withLogoThumbnail: true,
+      footerText: 'Kelola filter channel/category di Admin Dashboard -> Setting Bot',
       pagePath: '',
-      withThumbnail: true,
     });
 
     const row = buildWebLinkRow([
@@ -893,12 +986,20 @@ export async function handleSlashCommand(interaction) {
   // ---------------- /server-disconnect (High GOD) ----------------
   if (commandName === 'server-disconnect') {
     if (!interaction.guild) {
-      await interaction.reply({ content: 'Jalankan `/server-disconnect` di dalam server Discord.', ephemeral: true });
+      await interaction.reply({
+        embeds: [buildNoticeEmbed({ section: 'Bridge Control', title: 'Server Diperlukan', description: 'Jalankan `/server-disconnect` di dalam server Discord.', color: EMBED_COLORS.TERRACOTTA })],
+        ephemeral: true,
+      });
       return;
     }
     if (!isHighGodMember(interaction.member, cfg.roles)) {
       await interaction.reply({
-        content: 'Akses ditolak. Hanya **Primodial** atau **Titan** GOD yang dapat menjalankan `/server-disconnect`.',
+        embeds: [
+          buildDeniedEmbed({
+            title: 'Otoritas Tidak Mencukupi',
+            description: 'Hanya **Primodial** atau **Titan GOD** yang dapat menjalankan `/server-disconnect`.',
+          }),
+        ],
         ephemeral: true,
       });
       return;
@@ -916,15 +1017,15 @@ export async function handleSlashCommand(interaction) {
       `Koneksi **${interaction.guild.name}** diputus sementara oleh <@${interaction.user.id}>.`
     );
 
-    const embed = new EmbedBuilder()
-      .setColor(0xe66e5e)
-      .setTitle(`Disconnected: ${interaction.guild.name}`)
-      .setDescription(
-        'Bridge website, XP chat/voice, dan dispatch otomatis telah dijeda sementara. Jalankan `/server-connect` kapan saja untuk mengaktifkan kembali.'
-      )
-      .setTimestamp();
-
-    applyEmbedSiteMeta(embed, 'Amphoreus Oracle Bridge', { pagePath: null });
+    const embed = createAmphoreusEmbed({
+      section: 'Bridge Paused',
+      color: EMBED_COLORS.TERRACOTTA,
+      title: `Disconnected · ${interaction.guild.name}`,
+      description: 'Bridge website, pelacakan XP chat/voice, dan dispatch otomatis telah dijeda sementara.\n\n**Catatan:** Jalankan `/server-connect` kapan saja untuk mengaktifkan kembali.',
+      withLogoThumbnail: true,
+      footerText: 'Amphoreus Oracle Bridge',
+      pagePath: null,
+    });
     await interaction.editReply({ embeds: [embed] });
     return;
   }
@@ -936,17 +1037,18 @@ export async function handleSlashCommand(interaction) {
     const targetPath = page === 'home' ? '' : page;
     const targetUrl = page === 'home' ? siteUrl : `${siteUrl}/#/${page}`;
 
-    const embed = new EmbedBuilder()
-      .setColor(0x6aa6e8)
-      .setTitle(`Amphoreus Universe | ${pageMeta.name}`)
-      .setDescription(
-        `Akses portal komunitas realtime yang terhubung dengan **${cfg.activeGuildName || 'Amphoreus Universe'}**.\n\n**Status Bridge:** ${cfg.connected ? 'Terhubung Live' : 'Dijeda'}\n**Tautan:** ${targetUrl}`
-      )
-      .setTimestamp();
-
-    applyEmbedSiteMeta(embed, 'Amphoreus Community Portal', {
+    const embed = createAmphoreusEmbed({
+      section: 'Community Portal',
+      color: EMBED_COLORS.COBALT,
+      title: `Portal Website · ${pageMeta.name}`,
+      description: `Akses portal komunitas realtime untuk **${cfg.activeGuildName || 'Amphoreus Universe'}**.\n\n▸ **Tujuan:** ${pageMeta.name}\n▸ **Tautan:** ${targetUrl}`,
+      fields: [
+        { name: '▸ Status Bridge', value: cfg.connected ? '**TERHUBUNG LIVE**' : '**DIJEDA**', inline: true },
+        { name: '▸ Realtime Database', value: 'Firebase Firestore', inline: true },
+      ],
+      withLogoThumbnail: true,
+      footerText: 'Amphoreus Community Portal',
       pagePath: targetPath,
-      withThumbnail: true,
     });
 
     const row = buildWebLinkRow([
@@ -961,67 +1063,68 @@ export async function handleSlashCommand(interaction) {
 
   // ---------------- /help (Public) ----------------
   if (commandName === 'help') {
-    const embed = new EmbedBuilder()
-      .setColor(0xd9ae5f)
-      .setTitle('Amphoreus Oracle Command Directory')
-      .setDescription('Daftar seluruh slash command resmi Discord Bot yang terintegrasi dengan Firebase & Website.')
-      .addFields(
+    const embed = createAmphoreusEmbed({
+      section: 'Command Codex',
+      color: EMBED_COLORS.GOLD,
+      title: 'Direktori Perintah Amphoreus Oracle',
+      description: 'Daftar seluruh slash command resmi Discord Bot yang terintegrasi secara langsung dengan Firebase & Website.',
+      fields: [
         {
-          name: 'Utilitas & Informasi Server',
+          name: '◆ Utilitas & Informasi Server',
           value: [
-            '`/ping` — Cek latency bot & status koneksi bridge',
-            '`/help` — Tampilkan direktori command bot ini',
-            '`/bot-info` — Versi bot, uptime, intents & jumlah command',
-            '`/server-info` — Statistik human, bot aktif, online & voice',
-            '`/website [page]` — Tautan cepat ke halaman website',
-            '`/avatar [member] [type]` — Unduh foto profil Discord HD',
+            '▸ `/ping` — Cek latency bot & status bridge',
+            '▸ `/help` — Tampilkan direktori command bot',
+            '▸ `/bot-info` — Versi bot, uptime, intents & statistik core',
+            '▸ `/server-info` — Statistik human, bot aktif, online & voice',
+            '▸ `/website [page]` — Tautan cepat ke halaman website',
+            '▸ `/avatar [member] [type]` — Unduh foto profil Discord HD',
           ].join('\n'),
         },
         {
-          name: 'Aktivitas Citizen, Guild & Komunitas',
+          name: '◆ Aktivitas Citizen, Guild & Komunitas',
           value: [
-            '`/daily` — Klaim bonus harian Coins & Reputasi Adventurer Guild',
-            '`/quest status` — Cek progres Daily & Weekly Quest hari ini',
-            '`/leaderboard [division]` — Klasemen Total, Chat, atau Voice',
-            '`/profile [member]` — Kartu profil, Title, Reputasi & ranking',
-            '`/stats [member]` — Ringkasan cepat Level & perolehan XP',
-            '`/guild register|status|info|request-rank` — Sistem Adventurer Guild',
-            '`/title equip|list` — Pasang & lihat katalog Title profil',
-            '`/reputation view [member]` — Cek skor Reputasi & akses jalur',
-            '`/games link|list` — Tautkan Game UID (LFP/LFG/Solo/Competitive)',
-            '`/god-council roster|tiers` — Lihat daftar Dewan GOD & hirarkinya',
-            '`/event list|rsvp` — Lihat event aktif & ikut RSVP di Discord',
-            '`/agenda list` — Lihat jadwal kegiatan mingguan komunitas',
-            '`/gallery create|latest` — Unggah & lihat karya visual Galery',
+            '▸ `/daily` — Klaim bonus harian Coins & Reputasi Guild',
+            '▸ `/quest status` — Cek progres Daily & Weekly Quest',
+            '▸ `/leaderboard [division]` — Klasemen Chat, Voice & Total',
+            '▸ `/profile [member]` — Dossier lengkap, Title & ranking',
+            '▸ `/stats [member]` — Ringkasan cepat Level & perolehan XP',
+            '▸ `/guild register|status|info|request-rank` — Adventurer Guild',
+            '▸ `/title equip|list` — Pasang & lihat katalog Title profil',
+            '▸ `/reputation view [member]` — Cek skor Reputasi & akses',
+            '▸ `/games link|list` — Tautkan UID game (LFP/LFG/Solo/Style)',
+            '▸ `/god-council roster|tiers` — Daftar Dewan GOD & hirarki',
+            '▸ `/event list|rsvp` — Lihat event aktif & ikut RSVP',
+            '▸ `/agenda list` — Lihat jadwal kegiatan mingguan',
+            '▸ `/gallery create|latest` — Unggah & lihat karya Galery',
           ].join('\n'),
         },
         {
-          name: 'Stewardship (GOD Roles Only)',
+          name: '◆ Stewardship (GOD Roles Only)',
           value: [
-            '`/announce create` — Publikasikan pengumuman resmi (+Pin/Mention)',
-            '`/event create` & `/agenda create` — Buat event & jadwal mingguan',
-            '`/xp-manage grant` — Tambah/kurangi XP Chat, Voice, atau Keduanya',
-            '`/title create|grant` — Buat Title kustom & berikan ke citizen',
-            '`/reputation commend|judge` — Beri penghargaan atau Judgement',
-            '`/guild promote` — Verifikasi & naikkan Rank Adventurer (F-SSS)',
+            '▸ `/announce create` — Publikasikan pengumuman (+Pin/Mention)',
+            '▸ `/event create` & `/agenda create` — Buat event & jadwal',
+            '▸ `/xp-manage grant` — Tambah/kurangi XP Chat/Voice/Total',
+            '▸ `/title create|grant` — Buat Title kustom & berikan ke citizen',
+            '▸ `/reputation commend|judge` — Beri penghargaan atau Judgement',
+            '▸ `/guild promote` — Verifikasi promosi Rank Human (F-SSS)',
           ].join('\n'),
         },
         {
-          name: 'Infrastruktur & Pengaturan (Primodial & Titan)',
+          name: '◆ Infrastruktur & Pengaturan (Primodial & Titan)',
           value: [
-            '`/server-connect` & `/server-disconnect` — Kontrol koneksi bridge',
-            '`/server-sync` — Refresh paksa avatar, GOD, kategori & channel',
-            '`/bot-settings view|set` — Lihat/ubah pengaturan bot live',
+            '▸ `/server-connect` & `/server-disconnect` — Kontrol bridge',
+            '▸ `/server-sync` — Refresh paksa avatar, GOD & channel',
+            '▸ `/bot-settings view|set` — Lihat/ubah pengaturan bot live',
           ].join('\n'),
-        }
-      );
-
-    applyEmbedSiteMeta(embed, 'Pengaturan lengkap juga tersedia di Website Admin Dashboard -> Setting Bot', {
+        },
+      ],
+      withLogoThumbnail: true,
+      footerText: 'Pengaturan lengkap juga tersedia di Website Admin Dashboard -> Setting Bot',
       pagePath: '',
-      withThumbnail: true,
     });
 
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    const row = buildWebLinkRow([{ label: 'Buka Portal Amphoreus', pagePath: '' }]);
+    await interaction.reply({ embeds: [embed], ...(row ? { components: [row] } : {}), ephemeral: true });
     return;
   }
 
@@ -1029,7 +1132,12 @@ export async function handleSlashCommand(interaction) {
   if (commandName === 'bot-settings') {
     if (!isHighGodMember(interaction.member, cfg.roles)) {
       await interaction.reply({
-        content: 'Akses ditolak. Hanya **Primodial** atau **Titan** GOD yang dapat mengelola `/bot-settings`.',
+        embeds: [
+          buildDeniedEmbed({
+            title: 'Otoritas Tidak Mencukupi',
+            description: 'Hanya **Primodial** atau **Titan GOD** yang dapat mengelola `/bot-settings`.',
+          }),
+        ],
         ephemeral: true,
       });
       return;
@@ -1037,29 +1145,33 @@ export async function handleSlashCommand(interaction) {
 
     const sub = interaction.options.getSubcommand();
     if (sub === 'view') {
-      const embed = new EmbedBuilder()
-        .setColor(0xd9ae5f)
-        .setTitle('Live Amphoreus Bot Settings')
-        .addFields(
-          { name: 'Status Bridge', value: cfg.connected ? 'Terhubung' : 'Terputus', inline: true },
-          { name: 'Server Aktif', value: `${cfg.activeGuildName || 'Unbound'} (${cfg.activeGuildId || 'None'})`, inline: true },
-          { name: 'XP Multiplier', value: `${cfg.xpMultiplier}x (${cfg.xpEnabled ? 'Active' : 'Paused'})`, inline: true },
-          { name: 'Filter Aktivitas', value: cfg.activityScopeEnabled ? `Aktif (${(cfg.activityTargets || []).length} target)` : 'Semua Channel', inline: true },
-          { name: 'Website URL', value: siteUrl, inline: true },
+      const embed = createAmphoreusEmbed({
+        section: 'Bot Configuration',
+        color: EMBED_COLORS.GOLD,
+        title: 'Konfigurasi Live Amphoreus Oracle',
+        fields: [
+          { name: '▸ Status Bridge', value: cfg.connected ? '**TERHUBUNG**' : '**TERPUTUS**', inline: true },
+          { name: '▸ Server Aktif', value: `${cfg.activeGuildName || 'Unbound'}\n\`${cfg.activeGuildId || 'None'}\``, inline: true },
+          { name: '▸ XP Engine', value: `**${cfg.xpMultiplier}x** (${cfg.xpEnabled ? 'Active' : 'Paused'})`, inline: true },
+          { name: '▸ Filter Aktivitas', value: cfg.activityScopeEnabled ? `Aktif (\`${(cfg.activityTargets || []).length}\` target)` : 'Semua Channel', inline: true },
+          { name: '▸ Website URL', value: siteUrl, inline: true },
           {
-            name: 'Channel Bindings',
+            name: '◆ Channel Bindings',
             value: [
-              `Annocement: ${getChannelId('announcements') ? `<#${getChannelId('announcements')}>` : 'Belum diatur'}`,
-              `Event: ${getChannelId('events') ? `<#${getChannelId('events')}>` : 'Belum diatur'}`,
-              `Agenda: ${getChannelId('agenda') ? `<#${getChannelId('agenda')}>` : 'Belum diatur'}`,
-              `Galery: ${getChannelId('gallery') ? `<#${getChannelId('gallery')}>` : 'Belum diatur'}`,
-              `Welcome: ${getChannelId('welcome') ? `<#${getChannelId('welcome')}>` : 'Belum diatur'} (${cfg.welcomeBotMode || 'detect_and_tag'})`,
-              `Goodbye: ${getChannelId('goodbye') ? `<#${getChannelId('goodbye')}>` : 'Belum diatur'} (${cfg.goodbyeBotMode || 'ignore_bots'})`,
-              `Boost Highlight: ${getChannelId('boostHighlight') ? `<#${getChannelId('boostHighlight')}>` : 'Belum diatur'}`,
+              `▸ Annocement: ${getChannelId('announcements') ? `<#${getChannelId('announcements')}>` : '_Belum diatur_'}`,
+              `▸ Event: ${getChannelId('events') ? `<#${getChannelId('events')}>` : '_Belum diatur_'}`,
+              `▸ Agenda: ${getChannelId('agenda') ? `<#${getChannelId('agenda')}>` : '_Belum diatur_'}`,
+              `▸ Galery: ${getChannelId('gallery') ? `<#${getChannelId('gallery')}>` : '_Belum diatur_'}`,
+              `▸ Welcome: ${getChannelId('welcome') ? `<#${getChannelId('welcome')}>` : '_Belum diatur_'} (\`${cfg.welcomeBotMode || 'detect_and_tag'}\`)`,
+              `▸ Goodbye: ${getChannelId('goodbye') ? `<#${getChannelId('goodbye')}>` : '_Belum diatur_'} (\`${cfg.goodbyeBotMode || 'ignore_bots'}\`)`,
+              `▸ Boost Highlight: ${getChannelId('boostHighlight') ? `<#${getChannelId('boostHighlight')}>` : '_Belum diatur_'}`,
             ].join('\n'),
-          }
-        )
-        .setFooter({ text: 'Atur filter channel/category lebih detail di Website Admin Dashboard -> Setting Bot' });
+          },
+        ],
+        withLogoThumbnail: true,
+        footerText: 'Atur filter channel/category di Website Admin Dashboard -> Setting Bot',
+        pagePath: 'admin',
+      });
 
       await interaction.reply({ embeds: [embed], ephemeral: true });
       return;
@@ -1106,17 +1218,29 @@ export async function handleSlashCommand(interaction) {
       patch.updatedBy = interaction.member.displayName || interaction.user.username;
       const updated = await updateBotConfig(patch);
 
-      await interaction.editReply(
-        `Pengaturan bot tersimpan ke Firestore! Multiplier: **${updated.xpMultiplier}x**, XP Engine: **${updated.xpEnabled ? 'Active' : 'Paused'}**.`
-      );
+      await interaction.editReply({
+        embeds: [
+          buildSuccessEmbed({
+            section: 'Bot Configuration',
+            title: 'Pengaturan Bot Diperbarui',
+            description: 'Perubahan konfigurasi langsung tersinkronisasi ke Firebase Firestore & runtime bot.',
+            fields: [
+              { name: '▸ XP Multiplier', value: `\`${updated.xpMultiplier}x\``, inline: true },
+              { name: '▸ XP Engine', value: updated.xpEnabled ? '**Active**' : '**Paused**', inline: true },
+              { name: '▸ Welcome / Goodbye', value: `${updated.welcomeMessageEnabled ? 'On' : 'Off'} / ${updated.goodbyeMessageEnabled ? 'On' : 'Off'}`, inline: true },
+            ],
+            pagePath: 'admin',
+          }),
+        ],
+      });
       return;
     }
   }
 
   // Check active server connection for remaining data-bound commands
-  const blockMsg = ensureConnectedReply(interaction);
-  if (blockMsg && !['god-council', 'server-sync'].includes(commandName)) {
-    await interaction.reply({ content: blockMsg, ephemeral: true });
+  const blockEmbed = ensureConnectedEmbed(interaction);
+  if (blockEmbed && !['god-council', 'server-sync'].includes(commandName)) {
+    await interaction.reply({ embeds: [blockEmbed], ephemeral: true });
     return;
   }
 
@@ -1127,35 +1251,54 @@ export async function handleSlashCommand(interaction) {
     await interaction.deferReply();
 
     const snap = await db.collection('leaderboard').orderBy(orderField, 'desc').limit(10).get();
+    const row = buildWebLinkRow([{ label: 'Buka Leaderboard Lengkap', pagePath: 'leaderboard' }]);
+
     if (snap.empty) {
-      await interaction.editReply('Belum ada data leaderboard di Firebase.');
+      await interaction.editReply({
+        embeds: [
+          buildNoticeEmbed({
+            section: 'Hall of Fame',
+            color: EMBED_COLORS.GOLD,
+            title: 'Leaderboard Masih Kosong',
+            description: 'Belum ada aktivitas warga Amphoreus yang tercatat di Firebase Firestore.',
+            pagePath: 'leaderboard',
+            footerText: 'Amphoreus Universe · Leaderboard',
+          }),
+        ],
+        ...(row ? { components: [row] } : {}),
+      });
       return;
     }
 
     const lines = snap.docs.map((docSnap, idx) => {
       const m = docSnap.data();
+      const rankNum = String(idx + 1).padStart(2, '0');
+      const marker = idx < 3 ? '◆' : '◇';
+      const tierTag = m.hasGodRole ? `GOD · ${m.tier || 'Mortal'}` : m.tier || 'Mortal';
       const score =
         division === 'chat'
-          ? `${(m.chatXp || 0).toLocaleString()} Chat XP (${(m.messages || 0).toLocaleString()} msgs)`
+          ? `**${(m.chatXp || 0).toLocaleString()} XP** · ${(m.messages || 0).toLocaleString()} msgs`
           : division === 'voice'
-            ? `${(m.voiceXp || 0).toLocaleString()} Voice XP (${Math.floor((m.voiceMinutes || 0) / 60)}h ${(m.voiceMinutes || 0) % 60}m)`
-            : `${(m.xp || 0).toLocaleString()} XP`;
-      return `\`#${String(idx + 1).padStart(2, '0')}\` **${m.displayName}** (${m.tier || 'Mortal'}) — \`${score}\` · LV.${m.level || 1}`;
+            ? `**${(m.voiceXp || 0).toLocaleString()} XP** · ${Math.floor((m.voiceMinutes || 0) / 60)}h ${(m.voiceMinutes || 0) % 60}m`
+            : `**${(m.xp || 0).toLocaleString()} XP**`;
+      return `${marker} \`#${rankNum}\` **${m.displayName || m.username}** · \`${tierTag}\`\n   \`LV.${m.level || 1}\` ┃ ${score}`;
     });
 
-    const titleSuffix = division === 'chat' ? 'Divisi Chat' : division === 'voice' ? 'Divisi Voice' : 'Divisi Total (Keduanya)';
-    const embed = new EmbedBuilder()
-      .setColor(0xd9ae5f)
-      .setTitle(`Amphoreus Leaderboard (${titleSuffix})`)
-      .setDescription(lines.join('\n'))
-      .setTimestamp();
+    const titleSuffix = division === 'chat' ? 'Divisi Chat' : division === 'voice' ? 'Divisi Voice' : 'Divisi Chat & Voice';
+    const divColor = division === 'chat' ? EMBED_COLORS.COBALT : division === 'voice' ? EMBED_COLORS.LAUREL : EMBED_COLORS.GOLD;
+    const leaderAvatar = filterPublicUrl(snap.docs[0]?.data()?.avatar);
 
-    applyEmbedSiteMeta(embed, 'Disinkronkan realtime dengan Firebase Firestore', {
+    const embed = createAmphoreusEmbed({
+      section: 'Hall of Fame',
+      color: divColor,
+      title: `Amphoreus Leaderboard · ${titleSuffix}`,
+      description: `Top **${snap.size}** warga paling aktif pada kategori **${titleSuffix}**.\n\n${lines.join('\n')}`,
+      thumbnailUrl: leaderAvatar,
+      withLogoThumbnail: true,
       pagePath: 'leaderboard',
-      withThumbnail: true,
+      footerText: 'Disinkronkan realtime dengan Firebase Firestore',
     });
 
-    const row = buildWebLinkRow([{ label: 'Buka Leaderboard Lengkap', pagePath: 'leaderboard' }]);
     await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
     return;
   }
@@ -1199,31 +1342,58 @@ export async function handleSlashCommand(interaction) {
       ? resolveMemberGodIdentity(targetMember, cfg.roles)
       : { tier: record?.tier || 'Mortal', hasGodRole: Boolean(record?.hasGodRole) };
     const voiceMin = record?.voiceMinutes || 0;
+    const repScore = record?.reputation ?? 0;
+    const lvlProg = formatLevelProgress(record?.xp || 0, record?.level || 1);
+    const splitBar = buildSplitBar(record?.chatXp || 0, record?.voiceXp || 0, 10);
+    const repSpectrum = buildReputationSpectrum(repScore);
+    const displayName = record?.displayName || targetMember?.displayName || targetUser.globalName || targetUser.username;
 
-    const embed = new EmbedBuilder()
-      .setColor((record?.reputation ?? 0) <= -200 ? 0x992b3b : 0x6aa6e8)
-      .setAuthor({
-        name: record?.displayName || targetMember?.displayName || targetUser.globalName || targetUser.username,
-        ...(safeAvatar ? { iconURL: safeAvatar } : {}),
-      })
-      .setDescription(record?.bio || 'Citizen of Amphoreus Universe.')
-      .addFields(
-        { name: 'Status GOD / Order', value: `${godIdentity.hasGodRole ? 'GOD · ' : ''}${godIdentity.tier}`, inline: true },
-        { name: 'Title Terpasang', value: equippedTitleName, inline: true },
-        { name: 'Reputation', value: getBotReputationLabel(record?.reputation ?? 0), inline: true },
-        { name: 'Level & XP', value: `LV.${record?.level || 1} (${(record?.xp || 0).toLocaleString()} XP)`, inline: true },
-        { name: 'Guild & Coins', value: `${advData ? `${advData.guildRace || 'Human'} · ${advData.guildClass} (Rank ${advData.guildRank || 'F'})` : 'Unregistered'} | ${(record?.coins ?? 250).toLocaleString()} Coins`, inline: true },
-        { name: 'Linked Games', value: String(gamesSnap.size), inline: true },
-        { name: 'Combined Rank', value: combinedIdx >= 0 ? `#${combinedIdx + 1}` : 'Unranked', inline: true },
-        { name: 'Chat Rank', value: chatIdx >= 0 ? `#${chatIdx + 1}` : 'Unranked', inline: true },
-        { name: 'Voice Rank', value: voiceIdx >= 0 ? `#${voiceIdx + 1}` : 'Unranked', inline: true },
-        { name: 'Total Chat', value: `${(record?.messages || 0).toLocaleString()} msgs (${(record?.chatXp || 0).toLocaleString()} XP)`, inline: true },
-        { name: 'Total Voice', value: `${Math.floor(voiceMin / 60)}h ${voiceMin % 60}m (${(record?.voiceXp || 0).toLocaleString()} XP)`, inline: true }
-      )
-      .setTimestamp();
-
-    if (safeAvatar) embed.setThumbnail(safeAvatar);
-    applyEmbedSiteMeta(embed, 'Amphoreus Citizen Profile', { pagePath: 'profile' });
+    const embed = createAmphoreusEmbed({
+      section: 'Citizen Dossier',
+      color: repScore <= -200 ? EMBED_COLORS.OBSIDIAN : godIdentity.hasGodRole ? EMBED_COLORS.GOLD : EMBED_COLORS.COBALT,
+      authorName: `${displayName} · @${targetUser.username}`,
+      authorIconUrl: safeAvatar,
+      title: equippedTitleName !== 'Belum Dipasang' ? `Title: ${equippedTitleName}` : `Arsip Warga · ${displayName}`,
+      description: [
+        record?.bio ? `> *${record.bio}*` : '> *Citizen of Amphoreus Universe.*',
+        `**Progress Level \`LV.${record?.level || 1}\`**`,
+        `${lvlProg.bar} · \`${(record?.xp || 0).toLocaleString()} / ${lvlProg.nextTotalXp.toLocaleString()} XP\``,
+      ].join('\n\n'),
+      fields: [
+        { name: '▸ Order & Status', value: formatTierCrest(godIdentity.tier, godIdentity.hasGodRole), inline: true },
+        {
+          name: '▸ Adventurer Guild',
+          value: advData
+            ? `${advData.guildRace || 'Human'} · ${advData.guildClass} (\`Rank ${advData.guildRank || 'F'}\`)`
+            : 'Belum Terdaftar',
+          inline: true,
+        },
+        {
+          name: '▸ Treasury & Game',
+          value: `**${(record?.coins ?? 250).toLocaleString()}** Coins · **${gamesSnap.size}** Game`,
+          inline: true,
+        },
+        {
+          name: '▸ Posisi Peringkat',
+          value: `Total **${combinedIdx >= 0 ? `#${combinedIdx + 1}` : '—'}** ┃ Chat **${chatIdx >= 0 ? `#${chatIdx + 1}` : '—'}** ┃ Voice **${voiceIdx >= 0 ? `#${voiceIdx + 1}` : '—'}**`,
+          inline: false,
+        },
+        {
+          name: '▸ Distribusi Aktivitas',
+          value: `${splitBar}\nChat: \`${(record?.messages || 0).toLocaleString()} msgs\` (${(record?.chatXp || 0).toLocaleString()} XP) · Voice: \`${Math.floor(voiceMin / 60)}h ${voiceMin % 60}m\` (${(record?.voiceXp || 0).toLocaleString()} XP)`,
+          inline: false,
+        },
+        {
+          name: '▸ Spektrum Reputasi',
+          value: `${repSpectrum} **${getBotReputationLabel(repScore)}**`,
+          inline: false,
+        },
+      ],
+      thumbnailUrl: safeAvatar,
+      withLogoThumbnail: true,
+      pagePath: 'profile',
+      footerText: 'Amphoreus Citizen Profile · Synchronized',
+    });
 
     const row = buildWebLinkRow([
       { label: 'Buka Halaman Profil', pagePath: 'profile' },
@@ -1242,28 +1412,49 @@ export async function handleSlashCommand(interaction) {
 
     const docSnap = await db.collection('leaderboard').doc(targetUser.id).get();
     const data = docSnap.exists ? docSnap.data() : null;
+    const row = buildWebLinkRow([{ label: 'Buka Profil Lengkap', pagePath: 'profile' }]);
+
     if (!data) {
-      await interaction.editReply(`${targetUser.username} belum memiliki catatan statistik aktivitas XP. Mulai aktif di channel yang dipantau!`);
+      await interaction.editReply({
+        embeds: [
+          buildNoticeEmbed({
+            section: 'Activity Telemetry',
+            color: EMBED_COLORS.SLATE,
+            title: 'Statistik Aktivitas Belum Tersedia',
+            description: `**@${targetUser.username}** belum memiliki catatan XP.\nMulai berinteraksi di channel teks atau voice yang dipantau untuk mencatat aktivitas.`,
+            pagePath: 'profile',
+          }),
+        ],
+        ...(row ? { components: [row] } : {}),
+      });
       return;
     }
 
     const safeAvatar = filterPublicUrl(data.avatar || targetUser.displayAvatarURL({ size: 256, extension: 'png' }));
-    const embed = new EmbedBuilder()
-      .setColor(0xd9ae5f)
-      .setTitle(`Activity Stats | ${data.displayName || targetUser.username}`)
-      .addFields(
-        { name: 'Order / Hierarchy', value: `${data.hasGodRole ? 'GOD · ' : ''}${data.tier || 'Mortal'}`, inline: true },
-        { name: 'Level', value: `LV.${data.level || 1}`, inline: true },
-        { name: 'Total Points', value: `${(data.xp || 0).toLocaleString()} XP`, inline: true },
-        { name: 'Chat Activity', value: `${(data.chatXp || 0).toLocaleString()} XP (${data.messages || 0} msgs)`, inline: true },
-        { name: 'Voice Activity', value: `${(data.voiceXp || 0).toLocaleString()} XP (${Math.floor((data.voiceMinutes || 0) / 60)}h ${(data.voiceMinutes || 0) % 60}m)`, inline: true },
-        { name: 'Streak', value: `${data.streakDays || 1} Hari`, inline: true }
-      )
-      .setTimestamp();
+    const lvlProg = formatLevelProgress(data.xp || 0, data.level || 1);
+    const splitBar = buildSplitBar(data.chatXp || 0, data.voiceXp || 0, 10);
+    const voiceMin = data.voiceMinutes || 0;
 
-    if (safeAvatar) embed.setThumbnail(safeAvatar);
-    applyEmbedSiteMeta(embed, null, { pagePath: 'profile' });
-    await interaction.editReply({ embeds: [embed] });
+    const embed = createAmphoreusEmbed({
+      section: 'Activity Telemetry',
+      color: data.hasGodRole ? EMBED_COLORS.GOLD : EMBED_COLORS.LAUREL,
+      title: `Telemetri Aktivitas · ${data.displayName || targetUser.username}`,
+      description: `**Progress Level \`LV.${data.level || 1}\`**\n${lvlProg.bar} · \`${(data.xp || 0).toLocaleString()} / ${lvlProg.nextTotalXp.toLocaleString()} XP\``,
+      fields: [
+        { name: '▸ Order / Hierarchy', value: formatTierCrest(data.tier || 'Mortal', Boolean(data.hasGodRole)), inline: true },
+        { name: '▸ Total Points', value: `**${(data.xp || 0).toLocaleString()} XP**`, inline: true },
+        { name: '▸ Active Streak', value: `**${data.streakDays || 1} Hari**`, inline: true },
+        { name: '▸ Keseimbangan Aktivitas', value: splitBar, inline: false },
+        { name: '▸ Chat Record', value: `\`${(data.messages || 0).toLocaleString()} pesan\` · **${(data.chatXp || 0).toLocaleString()} XP**`, inline: true },
+        { name: '▸ Voice Record', value: `\`${Math.floor(voiceMin / 60)}h ${voiceMin % 60}m\` · **${(data.voiceXp || 0).toLocaleString()} XP**`, inline: true },
+      ],
+      thumbnailUrl: safeAvatar,
+      withLogoThumbnail: true,
+      pagePath: 'profile',
+      footerText: 'Amphoreus Activity Telemetry · Real-time',
+    });
+
+    await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
     return;
   }
 
@@ -1274,24 +1465,40 @@ export async function handleSlashCommand(interaction) {
     if (sub === 'list') {
       await interaction.deferReply();
       const snap = await db.collection('events').orderBy('startsAt', 'asc').limit(8).get();
+      const row = buildWebLinkRow([{ label: 'Buka Halaman Event', pagePath: 'event' }]);
+
       if (snap.empty) {
-        await interaction.editReply('Belum ada Event aktif saat ini. Pantau terus pengumuman Dewan GOD atau buat via `/event create`.');
+        await interaction.editReply({
+          embeds: [
+            buildNoticeEmbed({
+              section: 'Sanctuary Events',
+              color: EMBED_COLORS.GOLD,
+              title: 'Belum Ada Event Aktif',
+              description: 'Saat ini belum ada event terjadwal di Firebase.\nPantau pengumuman Dewan GOD atau buat via `/event create`.',
+              pagePath: 'event',
+            }),
+          ],
+          ...(row ? { components: [row] } : {}),
+        });
         return;
       }
 
       const lines = snap.docs.map((d) => {
         const e = d.data();
-        return `• **${e.title}** (${e.category})\n  ID: \`${e.id}\` | Game: ${e.game} | Mulai: ${e.startsAt} | RSVP: ${(e.attendees || []).length}/${e.maxParticipants || 50}`;
+        const slots = `${(e.attendees || []).length}/${e.maxParticipants || 50}`;
+        return `◆ **${e.title}** · \`${e.category}\`\n• ID: \`${e.id}\` ┃ Game: \`${e.game}\` ┃ Mulai: \`${e.startsAt}\` ┃ RSVP: \`${slots}\``;
       });
 
-      const embed = new EmbedBuilder()
-        .setColor(0xd9ae5f)
-        .setTitle('Daftar Event Amphoreus')
-        .setDescription(`${lines.join('\n\n')}\n\nGunakan \`/event rsvp event_id:<ID>\` untuk ikut atau batal mendaftar.`)
-        .setTimestamp();
+      const embed = createAmphoreusEmbed({
+        section: 'Sanctuary Events',
+        color: EMBED_COLORS.GOLD,
+        title: 'Kalender Event Amphoreus',
+        description: `${lines.join('\n\n')}\n\nGunakan \`/event rsvp event_id:<ID>\` untuk ikut atau membatalkan partisipasi.`,
+        withLogoThumbnail: true,
+        pagePath: 'event',
+        footerText: 'Amphoreus Event Chronicle',
+      });
 
-      applyEmbedSiteMeta(embed, null, { pagePath: 'event', withThumbnail: true });
-      const row = buildWebLinkRow([{ label: 'Buka Halaman Event', pagePath: 'event' }]);
       await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
       return;
     }
@@ -1302,7 +1509,17 @@ export async function handleSlashCommand(interaction) {
       const evtRef = db.collection('events').doc(eventId);
       const evtSnap = await evtRef.get();
       if (!evtSnap.exists) {
-        await interaction.editReply(`Event ID \`${eventId}\` tidak ditemukan. Cek ID yang valid lewat \`/event list\`.`);
+        await interaction.editReply({
+          embeds: [
+            buildDeniedEmbed({
+              section: 'Event RSVP',
+              title: 'Event Tidak Ditemukan',
+              description: `Event dengan ID \`${eventId}\` tidak ditemukan di database.`,
+              hint: 'Periksa daftar Event yang tersedia menggunakan `/event list`.',
+              pagePath: 'event',
+            }),
+          ],
+        });
         return;
       }
 
@@ -1313,16 +1530,48 @@ export async function handleSlashCommand(interaction) {
       const nextAttendees = joined ? attendees.filter((a) => a !== handle) : [...attendees, handle];
       await evtRef.update({ attendees: nextAttendees, _serverSyncedAt: FieldValue.serverTimestamp() });
 
-      await interaction.editReply(
-        joined
-          ? `Anda membatalkan RSVP untuk **${evt.title}** (${nextAttendees.length} peserta tersisa).`
-          : `Berhasil bergabung RSVP di **${evt.title}**! Total peserta: **${nextAttendees.length}/${evt.maxParticipants || 50}**.`
-      );
+      const maxSlots = evt.maxParticipants || 50;
+      const pct = Math.min(100, Math.round((nextAttendees.length / Math.max(1, maxSlots)) * 100));
+      const row = buildWebLinkRow([{ label: 'Lihat Detail Event', pagePath: 'event' }]);
+
+      const statusEmbed = joined
+        ? buildNoticeEmbed({
+            section: 'Event RSVP',
+            color: EMBED_COLORS.SLATE,
+            title: `Partisipasi Dibatalkan · ${evt.title}`,
+            description: 'Nama Anda telah dihapus dari daftar peserta Event.',
+            fields: [
+              { name: '▸ Slot Terisi', value: `${buildMeterBar(pct, 10)} (\`${nextAttendees.length}/${maxSlots}\`)`, inline: false },
+            ],
+            pagePath: 'event',
+          })
+        : buildSuccessEmbed({
+            section: 'Event RSVP',
+            title: `RSVP Terkonfirmasi · ${evt.title}`,
+            description: 'Kehadiran Anda telah dicatat dan disinkronkan ke website Amphoreus.',
+            fields: [
+              { name: '▸ Jadwal & Kanal', value: `\`${evt.startsAt}\` @ \`${evt.channelName || 'Discord'}\``, inline: true },
+              { name: '▸ Slot Terisi', value: `${buildMeterBar(pct, 10)} (\`${nextAttendees.length}/${maxSlots}\`)`, inline: false },
+            ],
+            pagePath: 'event',
+          });
+
+      await interaction.editReply({ embeds: [statusEmbed], ...(row ? { components: [row] } : {}) });
       return;
     }
 
     if (!isGodMember(interaction.member, cfg.roles)) {
-      await interaction.reply({ content: 'Hanya Dewan GOD (Primodial, Titan, Olimpus, Demigod) yang dapat membuat Event.', ephemeral: true });
+      await interaction.reply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Council Gate',
+            title: 'Akses Terbatas Dewan GOD',
+            description: 'Hanya **Dewan GOD** (Primodial, Titan, Olimpus, Demigod) yang dapat menerbitkan Event.',
+            pagePath: 'staff',
+          }),
+        ],
+        ephemeral: true,
+      });
       return;
     }
     await interaction.deferReply();
@@ -1354,17 +1603,29 @@ export async function handleSlashCommand(interaction) {
     await db.collection('events').doc(id).set(eventDoc);
 
     const targetChannelId = getChannelId('events');
+    const eventEmbed = buildEventEmbed(eventDoc);
     const payload = {
-      embeds: [buildEventEmbed(eventDoc)],
+      embeds: [eventEmbed],
       components: [buildEventRsvpRow(id)],
     };
 
+    let broadcastNote = 'Diterbitkan ke Firebase & halaman Event website.';
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
-      if (ch && ch.isTextBased()) await ch.send(payload);
+      if (ch && ch.isTextBased()) {
+        await ch.send(payload);
+        broadcastNote = `Diterbitkan ke <#${targetChannelId}>, Firebase & halaman Event website.`;
+      }
     }
 
-    await interaction.editReply({ content: 'Event berhasil diterbitkan ke Firebase & website!', ...payload });
+    const confirmEmbed = buildSuccessEmbed({
+      section: 'Sanctuary Events',
+      title: 'Event Baru Berhasil Diterbitkan',
+      description: `${broadcastNote}\nEvent ID: \`${id}\``,
+      pagePath: 'event',
+    });
+
+    await interaction.editReply({ embeds: [confirmEmbed, eventEmbed], components: [buildEventRsvpRow(id)] });
     return;
   }
 
@@ -1375,30 +1636,55 @@ export async function handleSlashCommand(interaction) {
     if (sub === 'list') {
       await interaction.deferReply();
       const snap = await db.collection('agenda').orderBy('dateISO', 'asc').limit(10).get();
+      const row = buildWebLinkRow([{ label: 'Buka Halaman Agenda', pagePath: 'agenda' }]);
+
       if (snap.empty) {
-        await interaction.editReply('Belum ada jadwal Agenda yang tercatat di Firebase saat ini.');
+        await interaction.editReply({
+          embeds: [
+            buildNoticeEmbed({
+              section: 'Sanctuary Schedule',
+              color: EMBED_COLORS.LAUREL,
+              title: 'Jadwal Agenda Kosong',
+              description: 'Belum ada jadwal Agenda yang tercatat di Firebase saat ini.',
+              pagePath: 'agenda',
+            }),
+          ],
+          ...(row ? { components: [row] } : {}),
+        });
         return;
       }
 
       const lines = snap.docs.map((d) => {
         const s = d.data();
-        return `• **${s.title}** (${s.category})\n  ${s.dayLabel} (${s.dateISO}) · ${s.timeRange} @ ${s.channelName}`;
+        return `◆ **${s.title}** · \`${s.category}\`\n• \`${s.dayLabel}\` (\`${s.dateISO}\`) ┃ \`${s.timeRange}\` @ \`${s.channelName}\``;
       });
 
-      const embed = new EmbedBuilder()
-        .setColor(0x48c78e)
-        .setTitle('Jadwal Agenda Amphoreus')
-        .setDescription(lines.join('\n\n'))
-        .setTimestamp();
+      const embed = createAmphoreusEmbed({
+        section: 'Sanctuary Schedule',
+        color: EMBED_COLORS.LAUREL,
+        title: 'Jadwal Agenda Amphoreus',
+        description: lines.join('\n\n'),
+        withLogoThumbnail: true,
+        pagePath: 'agenda',
+        footerText: 'Amphoreus Weekly Dispatch',
+      });
 
-      applyEmbedSiteMeta(embed, null, { pagePath: 'agenda', withThumbnail: true });
-      const row = buildWebLinkRow([{ label: 'Buka Halaman Agenda', pagePath: 'agenda' }]);
       await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
       return;
     }
 
     if (!isGodMember(interaction.member, cfg.roles)) {
-      await interaction.reply({ content: 'Hanya Dewan GOD yang dapat membuat jadwal Agenda.', ephemeral: true });
+      await interaction.reply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Council Gate',
+            title: 'Akses Terbatas Dewan GOD',
+            description: 'Hanya **Dewan GOD** yang dapat menambahkan jadwal Agenda.',
+            pagePath: 'staff',
+          }),
+        ],
+        ephemeral: true,
+      });
       return;
     }
     await interaction.deferReply();
@@ -1422,21 +1708,43 @@ export async function handleSlashCommand(interaction) {
 
     await db.collection('agenda').doc(id).set(slot);
     const embed = buildAgendaEmbed(slot);
+    const row = buildWebLinkRow([{ label: 'Buka Halaman Agenda', pagePath: 'agenda' }]);
 
     const targetChannelId = getChannelId('agenda');
+    let broadcastNote = 'Agenda baru tersimpan ke Firebase & website.';
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
-      if (ch && ch.isTextBased()) await ch.send({ embeds: [embed] });
+      if (ch && ch.isTextBased()) {
+        await ch.send({ embeds: [embed] });
+        broadcastNote = `Agenda dikirim ke <#${targetChannelId}> dan disinkronkan ke website.`;
+      }
     }
 
-    await interaction.editReply({ content: 'Agenda baru berhasil disimpan ke Firebase & website!', embeds: [embed] });
+    const confirmEmbed = buildSuccessEmbed({
+      section: 'Sanctuary Schedule',
+      title: 'Agenda Baru Disimpan',
+      description: `${broadcastNote}\nSlot ID: \`${id}\``,
+      pagePath: 'agenda',
+    });
+
+    await interaction.editReply({ embeds: [confirmEmbed, embed], ...(row ? { components: [row] } : {}) });
     return;
   }
 
   // ---------------- /announce create (GOD Only) ----------------
   if (commandName === 'announce') {
     if (!isGodMember(interaction.member, cfg.roles)) {
-      await interaction.reply({ content: 'Hanya Dewan GOD yang dapat menerbitkan pengumuman.', ephemeral: true });
+      await interaction.reply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Council Gate',
+            title: 'Akses Terbatas Dewan GOD',
+            description: 'Hanya **Dewan GOD** yang berwenang menerbitkan pengumuman resmi.',
+            pagePath: 'staff',
+          }),
+        ],
+        ephemeral: true,
+      });
       return;
     }
     await interaction.deferReply();
@@ -1459,18 +1767,29 @@ export async function handleSlashCommand(interaction) {
 
     await db.collection('announcements').doc(id).set(ann);
     const embed = buildAnnouncementEmbed(ann);
+    const row = buildWebLinkRow([{ label: 'Buka Pengumuman Website', pagePath: 'annocement' }]);
 
     const targetChannelId = getChannelId('announcements');
+    let broadcastNote = 'Pengumuman tersinkronisasi ke Firebase & halaman Announcement website.';
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
       if (ch && ch.isTextBased()) {
         await ch.send({ content: pingRole ? `<@&${pingRole.id}>` : undefined, embeds: [embed] });
+        broadcastNote = `Dikirim ke <#${targetChannelId}> dan disinkronkan ke website.`;
       }
     }
 
+    const confirmEmbed = buildSuccessEmbed({
+      section: 'GOD Decree',
+      title: 'Dekret Pengumuman Diterbitkan',
+      description: `${broadcastNote}\nArsip ID: \`${id}\``,
+      pagePath: 'annocement',
+    });
+
     await interaction.editReply({
-      content: pingRole ? `<@&${pingRole.id}> Pengumuman tersinkronisasi ke website!` : 'Pengumuman berhasil dipublikasikan ke Discord & website!',
-      embeds: [embed],
+      content: pingRole ? `<@&${pingRole.id}>` : undefined,
+      embeds: [confirmEmbed, embed],
+      ...(row ? { components: [row] } : {}),
     });
     return;
   }
@@ -1478,30 +1797,44 @@ export async function handleSlashCommand(interaction) {
   // ---------------- /gallery (create | latest) ----------------
   if (commandName === 'gallery') {
     const sub = interaction.options.getSubcommand();
+    const row = buildWebLinkRow([{ label: 'Buka Galery Lengkap', pagePath: 'galery' }]);
 
     if (sub === 'latest') {
       await interaction.deferReply();
       const snap = await db.collection('gallery').orderBy('createdAt', 'desc').limit(5).get();
       if (snap.empty) {
-        await interaction.editReply('Galery masih kosong. Jadilah yang pertama mengunggah lewat `/gallery create`!');
+        await interaction.editReply({
+          embeds: [
+            buildNoticeEmbed({
+              section: 'Visual Archive',
+              color: EMBED_COLORS.GOLD,
+              title: 'Galery Masih Kosong',
+              description: 'Belum ada karya visual tersimpan.\nJadilah yang pertama mengunggah karya melalui `/gallery create`.',
+              pagePath: 'galery',
+            }),
+          ],
+          ...(row ? { components: [row] } : {}),
+        });
         return;
       }
 
       const lines = snap.docs.map((d, idx) => {
         const g = d.data();
-        return `\`#${idx + 1}\` **${g.title}** (${g.category}) — oleh **${g.artistName}** (${g.artistHandle})`;
+        return `◆ \`#${idx + 1}\` **${g.title}** · \`${g.category}\`\n• Seniman: **${g.artistName}** (\`${g.artistHandle}\`)`;
       });
 
       const firstImg = filterPublicUrl(snap.docs[0]?.data()?.imageUrl);
-      const embed = new EmbedBuilder()
-        .setColor(0xd9ae5f)
-        .setTitle('Karya Terbaru | Amphoreus Galery')
-        .setDescription(lines.join('\n'))
-        .setTimestamp();
-      if (firstImg) embed.setImage(firstImg);
+      const embed = createAmphoreusEmbed({
+        section: 'Visual Archive',
+        color: EMBED_COLORS.GOLD,
+        title: 'Kurasi Karya Terbaru · Amphoreus Galery',
+        description: lines.join('\n\n'),
+        imageUrl: firstImg,
+        withLogoThumbnail: !firstImg,
+        pagePath: 'galery',
+        footerText: 'Amphoreus Curated Plates · Live Archive',
+      });
 
-      applyEmbedSiteMeta(embed, null, { pagePath: 'galery' });
-      const row = buildWebLinkRow([{ label: 'Buka Galery Lengkap', pagePath: 'galery' }]);
       await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
       return;
     }
@@ -1510,7 +1843,16 @@ export async function handleSlashCommand(interaction) {
     const attachment = interaction.options.getAttachment('image');
     const url = attachment?.url || interaction.options.getString('image_url');
     if (!url) {
-      await interaction.editReply('Silakan lampirkan file gambar pada opsi `image` atau tempel tautan pada `image_url`.');
+      await interaction.editReply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Visual Archive',
+            title: 'Berkas Gambar Diperlukan',
+            description: 'Silakan lampirkan file gambar pada opsi `image` atau tempel tautan publik pada `image_url`.',
+            pagePath: 'galery',
+          }),
+        ],
+      });
       return;
     }
 
@@ -1534,12 +1876,23 @@ export async function handleSlashCommand(interaction) {
     const embed = buildGalleryEmbed(plate);
 
     const targetChannelId = getChannelId('gallery');
+    let broadcastNote = 'Karya visual berhasil diterbitkan ke halaman Galery website.';
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
-      if (ch && ch.isTextBased()) await ch.send({ embeds: [embed] });
+      if (ch && ch.isTextBased()) {
+        await ch.send({ embeds: [embed] });
+        broadcastNote = `Dipublikasikan ke <#${targetChannelId}> dan halaman Galery website.`;
+      }
     }
 
-    await interaction.editReply({ content: 'Karya visual berhasil dipublikasikan ke Galery website!', embeds: [embed] });
+    const confirmEmbed = buildSuccessEmbed({
+      section: 'Visual Archive',
+      title: 'Karya Visual Diterbitkan',
+      description: `${broadcastNote}\nPlate ID: \`${id}\``,
+      pagePath: 'galery',
+    });
+
+    await interaction.editReply({ embeds: [confirmEmbed, embed], ...(row ? { components: [row] } : {}) });
     return;
   }
 
@@ -1547,6 +1900,7 @@ export async function handleSlashCommand(interaction) {
   if (commandName === 'games') {
     const sub = interaction.options.getSubcommand();
     await interaction.deferReply({ ephemeral: sub === 'link' });
+    const row = buildWebLinkRow([{ label: 'Buka Games Connection', pagePath: 'games-connection' }]);
 
     if (sub === 'link') {
       const game = interaction.options.getString('game', true);
@@ -1597,9 +1951,22 @@ export async function handleSlashCommand(interaction) {
         .join(' · ');
 
       await db.collection('gamesConnections').doc(docId).set(payload, { merge: true });
-      await interaction.editReply(
-        `UID **${game}** (\`${uid}\`) berhasil ditautkan (${statusText}) ke website Games Connection!`
-      );
+      await interaction.editReply({
+        embeds: [
+          buildSuccessEmbed({
+            section: 'Games Connection',
+            title: `UID ${game} Berhasil Ditautkan`,
+            description: 'Profil game Anda kini tampil secara realtime di direktori Games Connection website.',
+            fields: [
+              { name: '▸ Game & Region', value: `**${game}** (\`${payload.serverRegion}\`)`, inline: true },
+              { name: '▸ UID & Main/Role', value: `\`${uid}\` · ${payload.roleOrMain || 'Umum'}`, inline: true },
+              { name: '▸ Status Bermain', value: statusText || 'Active Player', inline: false },
+            ],
+            pagePath: 'games-connection',
+          }),
+        ],
+        ...(row ? { components: [row] } : {}),
+      });
       return;
     }
 
@@ -1611,7 +1978,20 @@ export async function handleSlashCommand(interaction) {
         .filter((r) => !gameFilter || r.game.toLowerCase().includes(gameFilter.toLowerCase()));
 
       if (rows.length === 0) {
-        await interaction.editReply('Belum ada UID game terdaftar yang sesuai dengan filter tersebut.');
+        await interaction.editReply({
+          embeds: [
+            buildNoticeEmbed({
+              section: 'Games Connection',
+              color: EMBED_COLORS.COBALT,
+              title: 'Direktori UID Kosong',
+              description: gameFilter
+                ? `Belum ada UID game terdaftar yang cocok dengan filter \`${gameFilter}\`.`
+                : 'Belum ada pemain yang menautkan UID game. Gunakan `/games link` untuk mendaftar.',
+              pagePath: 'games-connection',
+            }),
+          ],
+          ...(row ? { components: [row] } : {}),
+        });
         return;
       }
 
@@ -1624,18 +2004,21 @@ export async function handleSlashCommand(interaction) {
             r.playPreference || null,
           ]
             .filter(Boolean)
-            .join('/');
-          return `• **@${r.username}** — **${r.game}** (\`${r.uid}\`, ${r.serverRegion}) [${flags || 'Player'}]`;
+            .join(' · ');
+          return `◆ **@${r.username}** — **${r.game}**\n• UID: \`${r.uid}\` (${r.serverRegion}) ┃ \`${flags || 'Player'}\``;
         })
-        .join('\n');
+        .join('\n\n');
 
-      const embed = new EmbedBuilder()
-        .setColor(0x6aa6e8)
-        .setTitle(gameFilter ? `Games Connection | ${gameFilter}` : 'Games Connection Directory')
-        .setDescription(text);
+      const embed = createAmphoreusEmbed({
+        section: 'Games Connection',
+        color: EMBED_COLORS.COBALT,
+        title: gameFilter ? `Direktori Pemain · ${gameFilter}` : 'Direktori Pemain Amphoreus',
+        description: text,
+        withLogoThumbnail: true,
+        pagePath: 'games-connection',
+        footerText: 'Gunakan /games link untuk menautkan UID Anda',
+      });
 
-      applyEmbedSiteMeta(embed, null, { pagePath: 'games-connection' });
-      const row = buildWebLinkRow([{ label: 'Buka Games Connection', pagePath: 'games-connection' }]);
       await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
       return;
     }
@@ -1644,21 +2027,42 @@ export async function handleSlashCommand(interaction) {
   // ---------------- /god-council (roster | tiers) ----------------
   if (commandName === 'god-council') {
     const sub = interaction.options.getSubcommand();
+    const row = buildWebLinkRow([{ label: 'Buka Halaman GOD', pagePath: 'staff' }]);
 
     if (sub === 'tiers') {
-      const embed = new EmbedBuilder()
-        .setColor(0xe5b95c)
-        .setTitle('Hirarki Dewan GOD Amphoreus')
-        .setDescription(
-          [
-            '**I. Primodial** — Pendiri & otoritas puncak infrastruktur bot, konfigurasi penuh, dan arbitrase dewan.',
-            '**II. Titan** — Pengatur kampanye besar, event turnamen, dan sinkronisasi server.',
-            '**III. Olimpus** — Kurator komunitas, jadwal agenda, galery visual, dan pengumuman.',
-            '**IV. Demigod** — Moderator garis depan, squad leader, dan pengawal ketertiban komunitas.',
-          ].join('\n\n')
-        );
-      applyEmbedSiteMeta(embed, 'Amphoreus Staff Pantheon', { pagePath: 'staff' });
-      await interaction.reply({ embeds: [embed], ephemeral: true });
+      const embed = createAmphoreusEmbed({
+        section: 'Council Hierarchy',
+        color: EMBED_COLORS.GOLD,
+        title: 'Hirarki Dewan GOD Amphoreus',
+        description: 'Struktur kepemimpinan tertinggi ke terendah yang membimbing komunitas Amphoreus Universe.',
+        fields: [
+          {
+            name: '◆ I · PRIMODIAL',
+            value: 'Pendiri & otoritas puncak infrastruktur bot, konfigurasi penuh, dan arbitrase dewan.',
+            inline: false,
+          },
+          {
+            name: '◆ II · TITAN',
+            value: 'Pengatur kampanye besar, event turnamen, dan sinkronisasi server.',
+            inline: false,
+          },
+          {
+            name: '◆ III · OLIMPUS',
+            value: 'Kurator komunitas, jadwal agenda, galery visual, dan dekret pengumuman.',
+            inline: false,
+          },
+          {
+            name: '◆ IV · DEMIGOD',
+            value: 'Moderator garis depan, squad leader, dan pengawal ketertiban komunitas.',
+            inline: false,
+          },
+        ],
+        withLogoThumbnail: true,
+        pagePath: 'staff',
+        footerText: 'Amphoreus Staff Pantheon',
+      });
+
+      await interaction.reply({ embeds: [embed], ...(row ? { components: [row] } : {}), ephemeral: true });
       return;
     }
 
@@ -1666,25 +2070,33 @@ export async function handleSlashCommand(interaction) {
     const snap = await db.collection('staff').orderBy('order', 'asc').get();
     const allGods = snap.docs.map((d) => d.data());
 
-    const sections = GOD_TIERS.map((tier) => {
+    const tierFields = GOD_TIERS.map((tier) => {
       const list = allGods.filter((g) => g.tier === tier);
-      const body = list.length
-        ? list.map((g) => `• **${g.name}** (${g.handle}) — ${g.hasGodRole ? 'GOD Role · ' : ''}${g.title || tier}`).join('\n')
-        : '_Belum ada anggota_';
-      return `**${tier.toUpperCase()}**\n${body}`;
+      const bodyLines = list.map(
+        (g) => `• **${g.name}** (\`${g.handle}\`) — ${g.hasGodRole ? 'GOD Role · ' : ''}${g.title || tier}`
+      );
+      let body = bodyLines.length ? bodyLines.join('\n') : '_Belum ada anggota terdaftar_';
+      if (body.length > 980) {
+        body = `${body.slice(0, 960)}\n...`;
+      }
+      return {
+        name: `${formatTierCrest(tier, true)} (${list.length})`,
+        value: body,
+        inline: false,
+      };
     });
 
-    const embed = new EmbedBuilder()
-      .setColor(0xe5b95c)
-      .setTitle('Amphoreus GOD Council Roster')
-      .setDescription(sections.join('\n\n'));
-
-    applyEmbedSiteMeta(embed, 'Disinkronkan langsung dari role Discord server', {
+    const embed = createAmphoreusEmbed({
+      section: 'Council Roster',
+      color: EMBED_COLORS.GOLD,
+      title: 'Amphoreus GOD Council Roster',
+      description: `Total **${allGods.length}** anggota Dewan GOD tersinkronkan secara realtime dari role server Discord.`,
+      fields: tierFields,
+      withLogoThumbnail: true,
       pagePath: 'staff',
-      withThumbnail: true,
+      footerText: 'Disinkronkan langsung dari role Discord server',
     });
 
-    const row = buildWebLinkRow([{ label: 'Buka Halaman GOD', pagePath: 'staff' }]);
     await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
     return;
   }
@@ -1692,7 +2104,17 @@ export async function handleSlashCommand(interaction) {
   // ---------------- /xp-manage grant (GOD Only) ----------------
   if (commandName === 'xp-manage') {
     if (!isGodMember(interaction.member, cfg.roles)) {
-      await interaction.reply({ content: 'Hanya Dewan GOD yang dapat menambah atau mengurangi XP member.', ephemeral: true });
+      await interaction.reply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Council Gate',
+            title: 'Akses Terbatas Dewan GOD',
+            description: 'Hanya **Dewan GOD** yang dapat menambah atau mengurangi XP member.',
+            pagePath: 'staff',
+          }),
+        ],
+        ephemeral: true,
+      });
       return;
     }
     await interaction.deferReply();
@@ -1755,34 +2177,86 @@ export async function handleSlashCommand(interaction) {
       `<@${interaction.user.id}> menerapkan \`${amount} XP\` (${division}) kepada <@${targetUser.id}>.`
     );
 
-    await interaction.editReply(
-      `${amount >= 0 ? 'Menambahkan' : 'Mengurangi'} \`${amount} XP\` (${division}) untuk **${targetUser.username}** → Total: \`${nextXp.toLocaleString()} XP\` (LV.${nextLevel}).`
-    );
+    const lvlProg = formatLevelProgress(nextXp, nextLevel);
+    const row = buildWebLinkRow([{ label: 'Buka Leaderboard', pagePath: 'leaderboard' }]);
+    const embed = createAmphoreusEmbed({
+      section: 'XP Adjustment',
+      color: amount >= 0 ? EMBED_COLORS.LAUREL : EMBED_COLORS.BRONZE,
+      title: `${amount >= 0 ? 'Penambahan' : 'Pengurangan'} XP · ${member?.displayName || targetUser.username}`,
+      description: `Penyesuaian **${amount >= 0 ? `+${amount}` : amount} XP** pada divisi \`${division}\` telah disinkronkan.\n\n**Progress Level \`LV.${nextLevel}\`**\n${lvlProg.bar} · \`${nextXp.toLocaleString()} / ${lvlProg.nextTotalXp.toLocaleString()} XP\``,
+      fields: [
+        { name: '▸ Warga Target', value: `<@${targetUser.id}>`, inline: true },
+        { name: '▸ Total XP', value: `**${nextXp.toLocaleString()} XP**`, inline: true },
+        { name: '▸ Level Aktif', value: `\`LV.${nextLevel}\``, inline: true },
+      ],
+      thumbnailUrl: filterPublicUrl(getMemberAvatarUrl(member, targetUser)),
+      withLogoThumbnail: true,
+      pagePath: 'leaderboard',
+    });
+
+    await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
     return;
   }
 
   // ---------------- /server-sync (High GOD) ----------------
   if (commandName === 'server-sync') {
     if (!isHighGodMember(interaction.member, cfg.roles)) {
-      await interaction.reply({ content: 'Hanya Primodial atau Titan GOD yang dapat menjalankan sinkronisasi penuh.', ephemeral: true });
+      await interaction.reply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'High Council Gate',
+            title: 'Otoritas Primodial / Titan Diperlukan',
+            description: 'Hanya **Primodial** atau **Titan GOD** yang dapat menjalankan sinkronisasi penuh server.',
+            pagePath: 'staff',
+          }),
+        ],
+        ephemeral: true,
+      });
       return;
     }
     await interaction.deferReply({ ephemeral: true });
 
     const { syncedMembers, syncedGods, channelsCount } = await syncGuildProfiles(interaction.client, interaction.guild);
     await publishStatusHeartbeat(interaction.client);
-    await interaction.editReply(
-      `Sinkronisasi selesai: **${syncedMembers}** profil user, **${syncedGods}** anggota Dewan GOD, dan **${channelsCount}** text channel tersimpan ke Firebase.`
-    );
+
+    const row = buildWebLinkRow([{ label: 'Buka Admin Dashboard', pagePath: 'admin' }]);
+    await interaction.editReply({
+      embeds: [
+        buildSuccessEmbed({
+          section: 'Full Synchronization',
+          title: 'Sinkronisasi Penuh Server Selesai',
+          description: `Data anggota server **${interaction.guild.name}** berhasil diperbarui ke Firebase Firestore.`,
+          fields: [
+            { name: '▸ Profil User', value: `**${syncedMembers}** akun`, inline: true },
+            { name: '▸ Dewan GOD', value: `**${syncedGods}** anggota`, inline: true },
+            { name: '▸ Text Channels', value: `**${channelsCount}** kanal`, inline: true },
+          ],
+          pagePath: 'admin',
+        }),
+      ],
+      ...(row ? { components: [row] } : {}),
+    });
     return;
   }
 
   // ---------------- /title (Create, Grant, Equip, List) ----------------
   if (commandName === 'title') {
     const sub = interaction.options.getSubcommand();
+    const row = buildWebLinkRow([{ label: 'Buka Profil & Title', pagePath: 'profile' }]);
+
     if (sub === 'create') {
       if (!isGodMember(interaction.member, cfg.roles)) {
-        await interaction.reply({ content: 'Hanya GOD Order yang dapat membuat Title baru.', ephemeral: true });
+        await interaction.reply({
+          embeds: [
+            buildDeniedEmbed({
+              section: 'Title Foundry',
+              title: 'Akses Terbatas Dewan GOD',
+              description: 'Hanya **Dewan GOD** yang berwenang menempa Title baru.',
+              pagePath: 'staff',
+            }),
+          ],
+          ephemeral: true,
+        });
         return;
       }
       await interaction.deferReply();
@@ -1802,13 +2276,39 @@ export async function handleSlashCommand(interaction) {
       };
       await db.collection('titles').doc(id).set(titleDoc);
       await publishBotLog(interaction.client, 'Title Created (/title create)', `<@${interaction.user.id}> membuat Title **${name}** (${rarity}).`);
-      await interaction.editReply(`Title **${name}** (${rarity}) berhasil dibuat dan tersimpan ke Firebase!`);
+
+      await interaction.editReply({
+        embeds: [
+          buildSuccessEmbed({
+            section: 'Title Foundry',
+            title: `Title Baru Ditempa · ${name}`,
+            description: `> *${description}*`,
+            fields: [
+              { name: '▸ Kelangkaan', value: `\`${rarity}\``, inline: true },
+              { name: '▸ Penempa', value: titleDoc.createdBy, inline: true },
+              { name: '▸ Title ID', value: `\`${id}\``, inline: true },
+            ],
+            pagePath: 'profile',
+          }),
+        ],
+        ...(row ? { components: [row] } : {}),
+      });
       return;
     }
 
     if (sub === 'grant') {
       if (!isGodMember(interaction.member, cfg.roles)) {
-        await interaction.reply({ content: 'Hanya GOD Order yang dapat menganugerahkan Title.', ephemeral: true });
+        await interaction.reply({
+          embeds: [
+            buildDeniedEmbed({
+              section: 'Title Foundry',
+              title: 'Akses Terbatas Dewan GOD',
+              description: 'Hanya **Dewan GOD** yang dapat menganugerahkan Title.',
+              pagePath: 'staff',
+            }),
+          ],
+          ephemeral: true,
+        });
         return;
       }
       await interaction.deferReply();
@@ -1820,7 +2320,16 @@ export async function handleSlashCommand(interaction) {
         return d.id.toLowerCase() === queryStr || String(data.name || '').toLowerCase() === queryStr;
       });
       if (!matchDoc) {
-        await interaction.editReply(`Title \`${queryStr}\` tidak ditemukan. Gunakan \`/title list\` atau buat di Admin Dashboard.`);
+        await interaction.editReply({
+          embeds: [
+            buildDeniedEmbed({
+              section: 'Title Foundry',
+              title: 'Title Tidak Ditemukan',
+              description: `Title \`${queryStr}\` tidak terdaftar di katalog.`,
+              hint: 'Periksa nama atau ID Title melalui `/title list`.',
+            }),
+          ],
+        });
         return;
       }
       const titleObj = { id: matchDoc.id, ...matchDoc.data() };
@@ -1848,7 +2357,23 @@ export async function handleSlashCommand(interaction) {
         );
       });
       await publishBotLog(interaction.client, 'Title Granted (/title grant)', `<@${interaction.user.id}> menganugerahkan Title **${titleObj.name}** kepada <@${targetUser.id}>.`);
-      await interaction.editReply(`Title **${titleObj.name}** telah dianugerahkan kepada **${targetUser.username}** dan langsung terpasang di Profile!`);
+
+      await interaction.editReply({
+        embeds: [
+          buildSuccessEmbed({
+            section: 'Title Conferral',
+            title: `Title Dianugerahkan · ${titleObj.name}`,
+            description: `Gelar **${titleObj.name}** (\`${titleObj.rarity}\`) resmi disematkan dan langsung aktif pada profil **${targetUser.username}**.`,
+            fields: [
+              { name: '▸ Penerima', value: `<@${targetUser.id}>`, inline: true },
+              { name: '▸ Penganugerah', value: `<@${interaction.user.id}>`, inline: true },
+              { name: '▸ Status', value: 'Langsung Terpasang', inline: true },
+            ],
+            pagePath: 'profile',
+          }),
+        ],
+        ...(row ? { components: [row] } : {}),
+      });
       return;
     }
 
@@ -1861,18 +2386,46 @@ export async function handleSlashCommand(interaction) {
         return d.id.toLowerCase() === queryStr || String(data.name || '').toLowerCase() === queryStr;
       });
       if (!matchDoc) {
-        await interaction.editReply(`Title \`${queryStr}\` tidak ditemukan.`);
+        await interaction.editReply({
+          embeds: [
+            buildDeniedEmbed({
+              section: 'Title Wardrobe',
+              title: 'Title Tidak Ditemukan',
+              description: `Title \`${queryStr}\` tidak ditemukan di katalog.`,
+              hint: 'Lihat daftar Title yang tersedia dengan `/title list`.',
+            }),
+          ],
+        });
         return;
       }
       const lbRef = db.collection('leaderboard').doc(interaction.user.id);
       const lbSnap = await lbRef.get();
       const unlocked = lbSnap.exists && Array.isArray(lbSnap.data().unlockedTitles) ? lbSnap.data().unlockedTitles : [];
       if (!unlocked.includes(matchDoc.id)) {
-        await interaction.editReply(`Anda belum memiliki Title **${matchDoc.data().name}**.`);
+        await interaction.editReply({
+          embeds: [
+            buildDeniedEmbed({
+              section: 'Title Wardrobe',
+              title: 'Title Masih Terkunci',
+              description: `Anda belum memiliki gelar **${matchDoc.data().name}**.`,
+              hint: 'Dapatkan melalui penghargaan Dewan GOD atau event komunitas.',
+            }),
+          ],
+        });
         return;
       }
       await lbRef.set({ equippedTitleId: matchDoc.id, _serverSyncedAt: FieldValue.serverTimestamp() }, { merge: true });
-      await interaction.editReply(`Title aktif Profile Anda sekarang: **${matchDoc.data().name}** (${matchDoc.data().rarity}).`);
+      await interaction.editReply({
+        embeds: [
+          buildSuccessEmbed({
+            section: 'Title Wardrobe',
+            title: `Title Dipasang · ${matchDoc.data().name}`,
+            description: `Gelar **${matchDoc.data().name}** (\`${matchDoc.data().rarity}\`) kini tampil di Profile & Leaderboard.`,
+            pagePath: 'profile',
+          }),
+        ],
+        ...(row ? { components: [row] } : {}),
+      });
       return;
     }
 
@@ -1884,14 +2437,44 @@ export async function handleSlashCommand(interaction) {
       ]);
       const owned = lbSnap.exists && Array.isArray(lbSnap.data().unlockedTitles) ? lbSnap.data().unlockedTitles : [];
       const equipped = lbSnap.exists ? lbSnap.data().equippedTitleId : '';
+
+      if (allTitlesSnap.empty) {
+        await interaction.editReply({
+          embeds: [
+            buildNoticeEmbed({
+              section: 'Title Catalog',
+              color: EMBED_COLORS.GOLD,
+              title: 'Katalog Title Masih Kosong',
+              description: 'Belum ada Title yang diciptakan oleh Dewan GOD saat ini.',
+              pagePath: 'profile',
+            }),
+          ],
+          ...(row ? { components: [row] } : {}),
+        });
+        return;
+      }
+
       const lines = allTitlesSnap.docs.map((d) => {
         const t = d.data();
-        const tag = d.id === equipped ? '[TERPASANG]' : owned.includes(d.id) ? '[DIMILIKI]' : '[TERKUNCI]';
-        return `• **${t.name}** (${t.rarity}) ${tag} — *${t.description}*`;
+        const isEquipped = d.id === equipped;
+        const isOwned = owned.includes(d.id);
+        const marker = isEquipped ? '◆' : isOwned ? '▸' : '◇';
+        const tag = isEquipped ? 'TERPASANG' : isOwned ? 'DIMILIKI' : 'TERKUNCI';
+        return `${marker} **${t.name}** · \`${t.rarity}\` · \`[${tag}]\`\n   *${t.description}*`;
       });
-      await interaction.editReply({
-        content: lines.length ? `**Katalog Title Amphoreus:**\n${lines.join('\n')}` : 'Belum ada Title di Firestore.',
+
+      const joined = lines.join('\n\n');
+      const embed = createAmphoreusEmbed({
+        section: 'Title Catalog',
+        color: EMBED_COLORS.GOLD,
+        title: `Katalog Title Amphoreus (${owned.length}/${allTitlesSnap.size} Dimiliki)`,
+        description: joined.length > 3800 ? `${joined.slice(0, 3800)}...` : joined,
+        withLogoThumbnail: true,
+        pagePath: 'profile',
+        footerText: 'Pasang gelar yang dimiliki dengan /title equip',
       });
+
+      await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
       return;
     }
   }
@@ -1899,45 +2482,64 @@ export async function handleSlashCommand(interaction) {
   // ---------------- /guild (Register, Info, Request Rank, Promote, Status) ----------------
   if (commandName === 'guild') {
     const sub = interaction.options.getSubcommand();
+    const guildRow = buildWebLinkRow([{ label: 'Buka Adventurer Guild', pagePath: 'guild' }]);
 
     if (sub === 'info') {
-      const embed = new EmbedBuilder()
-        .setColor(0x48c78e)
-        .setTitle('Panduan Adventurer Guild Amphoreus')
-        .addFields(
+      const embed = createAmphoreusEmbed({
+        section: 'Adventurer Guild',
+        color: EMBED_COLORS.LAUREL,
+        title: 'Panduan Adventurer Guild Amphoreus',
+        description: 'Pilih **Ras** dan **Class** untuk menempa identitas Adventurer Anda di Amphoreus Universe.',
+        fields: [
           {
-            name: '5 Pilihan Ras',
+            name: '◆ 5 Pilihan Ras',
             value: [
-              '**Human**: +15 Starter Coins & +6% EXP semua Quest',
-              '**Elf**: +10% Chat Quest EXP & +6% Reputasi Quest',
-              '**Dwaft**: +15 Starter Coins & +8% Coins semua Quest',
-              '**Demon**: +10% Special/Dark Coins & +6% Voice Quest EXP',
-              '**Angel**: +10% Bonus Reputasi & +6% Sanctum/Weekly EXP',
+              '• **Human**: +15 Starter Coins & +6% EXP semua Quest',
+              '• **Elf**: +10% Chat Quest EXP & +6% Reputasi Quest',
+              '• **Dwaft**: +15 Starter Coins & +8% Coins semua Quest',
+              '• **Demon**: +10% Dark Coins & +6% Voice Quest EXP',
+              '• **Angel**: +10% Bonus Reputasi & +6% Sanctum/Weekly EXP',
             ].join('\n'),
+            inline: false,
           },
           {
-            name: '5 Pilihan Class',
+            name: '◆ 5 Pilihan Class',
             value: [
-              '**Swordman**: +10% EXP Voice Quest',
-              '**Archery**: +8% EXP Daily Quest',
-              '**Mage**: +10% EXP Chat Quest',
-              '**Alchemist**: +8% Bonus Reputasi & +5% Coins',
-              '**Blacksmith**: +10% Coins semua Quest',
+              '• **Swordman**: +10% EXP Voice Quest',
+              '• **Archery**: +8% EXP Daily Quest',
+              '• **Mage**: +10% EXP Chat Quest',
+              '• **Alchemist**: +8% Bonus Reputasi & +5% Coins',
+              '• **Blacksmith**: +10% Coins semua Quest',
             ].join('\n'),
+            inline: false,
           },
           {
-            name: 'Jenjang Rank & Perintah',
-            value: 'Rank awal **F (New Human)** → **E → D → C → B → A → S → SS → SSS** (divergifikasi GOD lewat `/guild request-rank`). Klaim bonus harian via `/daily` & cek progres via `/quest status`.',
-          }
-        );
-      applyEmbedSiteMeta(embed, null, { pagePath: 'guild' });
-      await interaction.reply({ embeds: [embed], ephemeral: true });
+            name: '◆ Jenjang Rank & Perintah',
+            value:
+              'Rank awal `F (New Human)` → `E → D → C → B → A → S → SS → SSS` (verifikasi Dewan GOD via `/guild request-rank`). Klaim bonus harian via `/daily` & cek progres via `/quest status`.',
+            inline: false,
+          },
+        ],
+        withLogoThumbnail: true,
+        pagePath: 'guild',
+        footerText: 'Daftar awal melalui /guild register',
+      });
+      await interaction.reply({ embeds: [embed], ...(guildRow ? { components: [guildRow] } : {}), ephemeral: true });
       return;
     }
 
     if (sub === 'register') {
       if (interaction.user.bot) {
-        await interaction.reply({ content: 'Akun Bot tidak diizinkan mendaftar Adventurer Guild.', ephemeral: true });
+        await interaction.reply({
+          embeds: [
+            buildDeniedEmbed({
+              section: 'Adventurer Guild',
+              title: 'Pendaftaran Ditolak',
+              description: 'Akun Bot tidak diizinkan mendaftar ke Adventurer Guild.',
+            }),
+          ],
+          ephemeral: true,
+        });
         return;
       }
       await interaction.deferReply();
@@ -1948,9 +2550,23 @@ export async function handleSlashCommand(interaction) {
       if (existingSnap.exists && existingSnap.data()?.guildRace && existingSnap.data()?.guildClass) {
         const existing = existingSnap.data();
         markUserGuildRegistered({ id: interaction.user.id, discordId: interaction.user.id, ...existing });
-        await interaction.editReply(
-          `Pemilihan **Ras & Class** hanya dapat dilakukan satu kali saat pendaftaran awal.\nIdentitas Adventurer Anda sudah terkunci sebagai **${existing.guildRace} · ${existing.guildClass}** (Rank **${existing.guildRank || 'F'}**).`
-        );
+        await interaction.editReply({
+          embeds: [
+            buildNoticeEmbed({
+              section: 'Adventurer Guild',
+              color: EMBED_COLORS.COBALT,
+              title: 'Identitas Adventurer Sudah Terkunci',
+              description: 'Pemilihan **Ras & Class** hanya dapat dilakukan **satu kali** saat pendaftaran awal.',
+              fields: [
+                { name: '▸ Ras', value: existing.guildRace || 'Human', inline: true },
+                { name: '▸ Class', value: existing.guildClass || 'Swordman', inline: true },
+                { name: '▸ Rank Saat Ini', value: `\`Rank ${existing.guildRank || 'F'}\``, inline: true },
+              ],
+              pagePath: 'guild',
+            }),
+          ],
+          ...(guildRow ? { components: [guildRow] } : {}),
+        });
         return;
       }
       const dayKey = getDayKey();
@@ -2017,9 +2633,21 @@ export async function handleSlashCommand(interaction) {
       if (interaction.member) {
         await syncSingleMemberProfile(interaction.member).catch(() => {});
       }
-      await interaction.editReply(
-        `Selamat datang di **Amphoreus Adventurer Guild**, <@${interaction.user.id}>!\nRas: **${guildRace}** · Class: **${guildClass}** · Rank Awal: **Rank F (New Human)** | Reward: **+${starterCoins} Coins**, **+25 Reputasi**.\nKunjungi ${siteUrl}/#/guild untuk klaim Daily & Weekly Quest, atau ketik \`/help\`.`
-      );
+
+      const embed = buildSuccessEmbed({
+        section: 'Adventurer Guild',
+        title: `Selamat Datang · ${advDoc.displayName}`,
+        description: `Pendaftaran **Amphoreus Adventurer Guild** Anda telah resmi disahkan.\n> *${motto}*`,
+        fields: [
+          { name: '▸ Ras & Class', value: `**${guildRace}** · **${guildClass}**`, inline: true },
+          { name: '▸ Rank Awal', value: '`Rank F (New Human)`', inline: true },
+          { name: '▸ Bonus Awal', value: `**+${starterCoins} Coins** · **+25 Rep**`, inline: true },
+        ],
+        pagePath: 'guild',
+        footerText: 'Gunakan /daily, /quest status, atau /help untuk memulai',
+      });
+
+      await interaction.editReply({ embeds: [embed], ...(guildRow ? { components: [guildRow] } : {}) });
       return;
     }
 
@@ -2031,7 +2659,16 @@ export async function handleSlashCommand(interaction) {
         db.collection('leaderboard').doc(interaction.user.id).get(),
       ]);
       if (!advSnap.exists) {
-        await interaction.editReply('Anda belum terdaftar di Adventurer Guild. Jalankan `/guild register` terlebih dahulu.');
+        await interaction.editReply({
+          embeds: [
+            buildDeniedEmbed({
+              section: 'Guild Registry',
+              title: 'Belum Terdaftar di Guild',
+              description: 'Anda belum memiliki profil Adventurer Guild.',
+              hint: 'Jalankan `/guild register` terlebih dahulu untuk memilih Ras & Class.',
+            }),
+          ],
+        });
         return;
       }
       const adv = advSnap.data();
@@ -2039,7 +2676,18 @@ export async function handleSlashCommand(interaction) {
       const curRank = String(adv.guildRank || 'F').toUpperCase();
       const idx = ladder.indexOf(curRank);
       if (idx === ladder.length - 1) {
-        await interaction.editReply('Anda sudah mencapai Rank tertinggi (**Rank SSS**).');
+        await interaction.editReply({
+          embeds: [
+            buildNoticeEmbed({
+              section: 'Rank Ascension',
+              color: EMBED_COLORS.GOLD,
+              title: 'Puncak Rank SSS Tercapai',
+              description: 'Anda telah mencapai jenjang tertinggi (**Rank SSS**) di Amphoreus Adventurer Guild.',
+              pagePath: 'guild',
+            }),
+          ],
+          ...(guildRow ? { components: [guildRow] } : {}),
+        });
         return;
       }
       const targetRank = ladder[Math.max(1, idx + 1)];
@@ -2061,15 +2709,37 @@ export async function handleSlashCommand(interaction) {
         'Rank Promotion Requested (/guild request-rank)',
         `<@${interaction.user.id}> mengajukan verifikasi promosi **Rank ${curRank} -> Rank ${targetRank}** (${lb.messages || 0} chat, ${lb.voiceMinutes || 0} mnt voice, ${adv.questsCompleted || 0} quests).`
       );
-      await interaction.editReply(
-        `Pengajuan promosi **Rank ${curRank} -> Rank ${targetRank}** telah dikirim ke Dewan GOD untuk verifikasi aktivitas!`
-      );
+      await interaction.editReply({
+        embeds: [
+          buildSuccessEmbed({
+            section: 'Rank Ascension',
+            title: `Permohonan Promosi · Rank ${curRank} → Rank ${targetRank}`,
+            description: 'Pengajuan verifikasi aktivitas Anda telah diteruskan ke **Dewan GOD** untuk peninjauan.',
+            fields: [
+              { name: '▸ Aktivitas Chat & Voice', value: `\`${lb.messages || 0} msgs\` · \`${lb.voiceMinutes || 0} mnt\``, inline: true },
+              { name: '▸ Quest & XP', value: `\`${adv.questsCompleted || 0} quest\` · \`${(lb.xp || 0).toLocaleString()} XP\``, inline: true },
+            ],
+            pagePath: 'guild',
+          }),
+        ],
+        ...(guildRow ? { components: [guildRow] } : {}),
+      });
       return;
     }
 
     if (sub === 'promote') {
       if (!isGodMember(interaction.member, cfg.roles)) {
-        await interaction.reply({ content: 'Hanya GOD Order yang dapat memverifikasi dan mempromosikan Rank Human.', ephemeral: true });
+        await interaction.reply({
+          embeds: [
+            buildDeniedEmbed({
+              section: 'Council Gate',
+              title: 'Akses Terbatas Dewan GOD',
+              description: 'Hanya **Dewan GOD** yang dapat memverifikasi dan mempromosikan Rank Human.',
+              pagePath: 'staff',
+            }),
+          ],
+          ephemeral: true,
+        });
         return;
       }
       await interaction.deferReply();
@@ -2079,7 +2749,16 @@ export async function handleSlashCommand(interaction) {
       const advRef = db.collection('adventurers').doc(targetUser.id);
       const advSnap = await advRef.get();
       if (!advSnap.exists) {
-        await interaction.editReply(`<@${targetUser.id}> belum terdaftar di Adventurer Guild (\`/guild register\`).`);
+        await interaction.editReply({
+          embeds: [
+            buildDeniedEmbed({
+              section: 'Guild Registry',
+              title: 'Member Belum Terdaftar',
+              description: `<@${targetUser.id}> belum terdaftar di Adventurer Guild.`,
+              hint: 'Minta warga tersebut mendaftar dengan `/guild register`.',
+            }),
+          ],
+        });
         return;
       }
 
@@ -2116,9 +2795,21 @@ export async function handleSlashCommand(interaction) {
         'Guild Rank Verified (/guild promote)',
         `<@${interaction.user.id}> memverifikasi promosi <@${targetUser.id}> ke **Rank ${targetRank}**.\nCatatan: *${note}*`
       );
-      await interaction.editReply(
-        `<@${targetUser.id}> resmi diverifikasi oleh **${verifierName}** naik menjadi **Rank ${targetRank}** (+15 Reputasi)!`
-      );
+      await interaction.editReply({
+        embeds: [
+          buildSuccessEmbed({
+            section: 'Rank Ascension',
+            title: `Promosi Diverifikasi · Rank ${targetRank}`,
+            description: `<@${targetUser.id}> resmi dinaikkan ke **Rank ${targetRank}** dan memperoleh **+15 Reputasi**.\n> *${note}*`,
+            fields: [
+              { name: '▸ Verifikator', value: verifierName, inline: true },
+              { name: '▸ Rank Resmi', value: `\`Rank ${targetRank}\``, inline: true },
+            ],
+            pagePath: 'guild',
+          }),
+        ],
+        ...(guildRow ? { components: [guildRow] } : {}),
+      });
       return;
     }
 
@@ -2143,20 +2834,26 @@ export async function handleSlashCommand(interaction) {
         accessLine = rep <= -50 ? 'Terhalang Status Judgement Dewan' : rep >= 200 ? 'Sanctum Special & Stipend Aktif' : rep >= 50 ? 'Trusted Daily Stipend Aktif' : 'Reguler / Standar';
       }
 
-      const embed = new EmbedBuilder()
-        .setColor(rep <= -200 ? 0x992b3b : 0x48c78e)
-        .setTitle(`Adventurer Card | ${lb.displayName || targetUser.username}`)
-        .addFields(
-          { name: 'Ras & Class', value: adv ? `${adv.guildRace || 'Human'} · ${adv.guildClass}` : 'Belum Terdaftar (/guild register)', inline: true },
-          { name: 'Verified Rank', value: adv ? `Rank ${adv.guildRank || 'F'}` : '-', inline: true },
-          { name: 'Coins', value: `${(lb.coins ?? 250).toLocaleString()} Coins`, inline: true },
-          { name: 'Reputation', value: getBotReputationLabel(rep), inline: true },
-          { name: 'Quests Selesai', value: String(adv?.questsCompleted || 0), inline: true },
-          { name: 'Akses Jalur', value: accessLine, inline: true }
-        );
+      const cardAvatar = filterPublicUrl(adv?.avatar || lb.avatar || targetUser.displayAvatarURL({ size: 256, extension: 'png' }));
+      const embed = createAmphoreusEmbed({
+        section: 'Adventurer Card',
+        color: rep <= -200 ? EMBED_COLORS.OBSIDIAN : EMBED_COLORS.LAUREL,
+        title: `Kartu Petualang · ${lb.displayName || targetUser.username}`,
+        description: adv?.specialtyNote ? `> *${adv.specialtyNote}*` : undefined,
+        fields: [
+          { name: '▸ Ras & Class', value: adv ? `**${adv.guildRace || 'Human'}** · **${adv.guildClass}**` : 'Belum Terdaftar (`/guild register`)', inline: true },
+          { name: '▸ Verified Rank', value: adv ? `\`Rank ${adv.guildRank || 'F'}\`` : '—', inline: true },
+          { name: '▸ Coins & Quests', value: `**${(lb.coins ?? 250).toLocaleString()}** Coins · **${adv?.questsCompleted || 0}** Quest`, inline: true },
+          { name: '▸ Spektrum Reputasi', value: `${buildReputationSpectrum(rep)} **${getBotReputationLabel(rep)}**`, inline: false },
+          { name: '▸ Akses Jalur', value: accessLine, inline: false },
+        ],
+        thumbnailUrl: cardAvatar,
+        withLogoThumbnail: true,
+        pagePath: 'guild',
+        footerText: 'Amphoreus Adventurer Guild · Synchronized',
+      });
 
-      applyEmbedSiteMeta(embed, null, { pagePath: 'guild' });
-      await interaction.editReply({ embeds: [embed] });
+      await interaction.editReply({ embeds: [embed], ...(guildRow ? { components: [guildRow] } : {}) });
       return;
     }
   }
@@ -2164,6 +2861,8 @@ export async function handleSlashCommand(interaction) {
   // ---------------- /reputation (View, Commend, Judge) ----------------
   if (commandName === 'reputation') {
     const sub = interaction.options.getSubcommand();
+    const guildRow = buildWebLinkRow([{ label: 'Buka Adventurer Guild', pagePath: 'guild' }]);
+
     if (sub === 'view') {
       const targetUser = interaction.options.getUser('member') || interaction.user;
       await interaction.deferReply({ ephemeral: true });
@@ -2176,17 +2875,35 @@ export async function handleSlashCommand(interaction) {
       const viewerIsBad = viewerRep <= -50;
 
       const accessMsg = viewerIsBad
-        ? `• Jalur Obsidian Dark Veil: ${rep <= -50 ? 'Terbuka (Shadow & Black Market)' : 'Target tidak di jalur gelap'}`
-        : `• Jalur Sanctum: ${rep >= 50 ? 'Terbuka (Stipend / Celestial)' : rep <= -50 ? 'Terhalang Status Judgement Dewan' : 'Terkunci (Butuh +50 Rep)'}`;
+        ? `• **Jalur Obsidian Dark Veil:** ${rep <= -50 ? 'Terbuka (Shadow Contracts & Black Market)' : 'Target tidak berada di jalur gelap'}`
+        : `• **Jalur Sanctum:** ${rep >= 50 ? 'Terbuka (Stipend / Celestial)' : rep <= -50 ? 'Terhalang Status Judgement Dewan' : 'Terkunci (Butuh +50 Reputasi)'}`;
 
-      await interaction.editReply({
-        content: `Reputasi **${targetUser.username}**: **${getBotReputationLabel(rep)}**.\n${accessMsg}`,
+      const embed = createAmphoreusEmbed({
+        section: 'Reputation Ledger',
+        color: rep <= -200 ? EMBED_COLORS.OBSIDIAN : rep >= 200 ? EMBED_COLORS.GOLD : EMBED_COLORS.COBALT,
+        title: `Status Reputasi · ${targetUser.username}`,
+        description: `${buildReputationSpectrum(rep)}\n**Peringkat:** ${getBotReputationLabel(rep)}\n\n${accessMsg}`,
+        withLogoThumbnail: true,
+        pagePath: 'guild',
+        footerText: 'Amphoreus Alignment Registry',
       });
+
+      await interaction.editReply({ embeds: [embed], ...(guildRow ? { components: [guildRow] } : {}) });
       return;
     }
 
     if (!isGodMember(interaction.member, cfg.roles)) {
-      await interaction.reply({ content: 'Hanya GOD Order yang dapat mengubah Reputasi atau menjatuhkan Judgement.', ephemeral: true });
+      await interaction.reply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Council Gate',
+            title: 'Akses Terbatas Dewan GOD',
+            description: 'Hanya **Dewan GOD** yang berwenang mengubah Reputasi atau menjatuhkan Judgement.',
+            pagePath: 'staff',
+          }),
+        ],
+        ephemeral: true,
+      });
       return;
     }
 
@@ -2242,8 +2959,21 @@ export async function handleSlashCommand(interaction) {
       `<@${interaction.user.id}> menerapkan **${delta >= 0 ? `+${delta}` : delta} Rep** kepada <@${targetUser.id}>\nAlasan: *${reason}*`
     );
 
-    await interaction.editReply(
-      `${isJudge ? 'Judgement dijatuhkan' : 'Penghargaan diberikan'} pada **${targetUser.username}** (${delta >= 0 ? `+${delta}` : delta} Rep → **${getBotReputationLabel(nextRep)}**).`
-    );
+    const repEmbed = createAmphoreusEmbed({
+      section: isJudge ? 'Council Judgement' : 'Council Commendation',
+      color: isJudge ? EMBED_COLORS.TERRACOTTA : EMBED_COLORS.LAUREL,
+      title: `${isJudge ? 'Judgement Dijatuhkan' : 'Penghargaan Diberikan'} · ${targetMember?.displayName || targetUser.username}`,
+      description: `> *${reason}*\n\n${buildReputationSpectrum(nextRep)}\n**Reputasi Baru:** ${getBotReputationLabel(nextRep)}`,
+      fields: [
+        { name: '▸ Target', value: `<@${targetUser.id}>`, inline: true },
+        { name: '▸ Perubahan', value: `**${delta >= 0 ? `+${delta}` : delta} Rep**`, inline: true },
+        { name: '▸ Dewan Pelaksana', value: `<@${interaction.user.id}>`, inline: true },
+      ],
+      thumbnailUrl: filterPublicUrl(getMemberAvatarUrl(targetMember, targetUser)),
+      withLogoThumbnail: true,
+      pagePath: 'guild',
+    });
+
+    await interaction.editReply({ embeds: [repEmbed], ...(guildRow ? { components: [guildRow] } : {}) });
   }
 }

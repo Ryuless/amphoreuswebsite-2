@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, BarChart3, Folder, Hash, Link2, Pin, Plus, Power, RefreshCw, Save, Send, ShieldAlert, Sparkles, Trash2, Volume2 } from 'lucide-react';
+import { Activity, ArrowUpRight, BarChart3, Folder, Hash, Link2, Pin, Plus, Power, Radio, RefreshCw, Save, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { GOD_HIERARCHY } from '../data/seedData';
 import AmphoreusLogo from '../components/AmphoreusLogo';
@@ -8,23 +8,67 @@ import { GuildReputationAdminPanel, TitleAtelierPanel } from '../components/Guil
 import { AnimatedNumber } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
 import RealtimeStatsPanel from '../components/RealtimeStatsPanel';
-import TierBadge from '../components/TierBadge';
+import TierBadge, { GodBadge } from '../components/TierBadge';
 import ToggleSwitch from '../components/ToggleSwitch';
 import { formatVoiceDuration, getDayKey, getIsoWeekKey } from '../utils/activityStatsHelpers';
 import { stripDiscordEmoji } from '../utils/discordAuth';
 
 const TABS = [
-  { id: 'overview', label: 'Bridge & Telemetry' },
-  { id: 'analytics', label: 'Statistik Realtime' },
-  { id: 'bot-settings', label: 'Setting Bot' },
-  { id: 'titles', label: 'Title Atelier' },
-  { id: 'reputation', label: 'Guild & Reputasi' },
-  { id: 'annocement', label: 'Annocement' },
-  { id: 'event', label: 'Event' },
-  { id: 'agenda', label: 'Agenda' },
-  { id: 'galery', label: 'Galery' },
-  { id: 'god', label: 'GOD Roster' },
-  { id: 'leaderboard', label: 'Leaderboard XP' },
+  {
+    id: 'overview',
+    label: 'Bridge & Telemetry',
+    subtitle: 'Pantau konektivitas Firestore, identitas bot aktif, serta aliran sinkronisasi Discord secara menyeluruh.',
+  },
+  {
+    id: 'analytics',
+    label: 'Statistik Realtime',
+    subtitle: 'Analisis aktivitas chat dan durasi voice harian hingga mingguan dari seluruh channel terpantau.',
+  },
+  {
+    id: 'bot-settings',
+    label: 'Setting Bot',
+    subtitle: 'Konfigurasi server binding, latency realtime, welcome dan goodbye detector, boost highlight, serta cakupan XP.',
+  },
+  {
+    id: 'titles',
+    label: 'Title Atelier',
+    subtitle: 'Tempa gelar eksklusif komunitas dan anugerahkan langsung ke profil warga Amphoreus.',
+  },
+  {
+    id: 'reputation',
+    label: 'Guild & Reputasi',
+    subtitle: 'Verifikasi antrean promosi Rank Adventurer Guild serta atur reputasi jalur Sanctum maupun Obsidian.',
+  },
+  {
+    id: 'annocement',
+    label: 'Annocement',
+    subtitle: 'Terbitkan dekrit resmi Dewan GOD menuju broadsheet website dan kanal pengumuman Discord.',
+  },
+  {
+    id: 'event',
+    label: 'Event',
+    subtitle: 'Jadwalkan turnamen atau acara komunitas beserta kuota partisipasi dan sinkronisasi RSVP.',
+  },
+  {
+    id: 'agenda',
+    label: 'Agenda',
+    subtitle: 'Susun kalender kegiatan mingguan di berbagai stage suara dan kanal diskusi komunitas.',
+  },
+  {
+    id: 'galery',
+    label: 'Galery',
+    subtitle: 'Kurasi dan publikasikan karya visual serta dokumentasi pilihan warga Amphoreus.',
+  },
+  {
+    id: 'god',
+    label: 'GOD Roster',
+    subtitle: 'Kelola roster empat tatanan Dewan GOD beserta spesialisasi domain masing-masing.',
+  },
+  {
+    id: 'leaderboard',
+    label: 'Leaderboard XP',
+    subtitle: 'Tinjau klasemen XP gabungan dan sesuaikan poin kontribusi warga secara langsung.',
+  },
 ];
 
 function LatencySparkline({ history, currentPing }) {
@@ -922,6 +966,8 @@ export default function AdminDashboardPage() {
     currentUser,
     canAccessAdmin,
     setAuthModalOpen,
+    openProfilePage,
+    setTelemetryOpen,
     botStatus,
     pingHistory,
     botConfig,
@@ -930,8 +976,11 @@ export default function AdminDashboardPage() {
     setAdminTab,
     liveSyncSource,
     firebaseError,
+    networkTelemetry,
+    replayNetworkScene,
     staff,
     leaderboard,
+    adventurers,
     events,
     agenda,
     announcements,
@@ -957,6 +1006,7 @@ export default function AdminDashboardPage() {
   const tab = adminTab || 'overview';
   const setTab = setAdminTab;
   const [dispatchToBot, setDispatchToBot] = useState(true);
+  const [syncingGuild, setSyncingGuild] = useState(false);
   const [lbPage, setLbPage] = useState(1);
 
   const [annForm, setAnnForm] = useState({ title: '', category: 'Decree', priority: 'normal', tags: '', body: '' });
@@ -1016,27 +1066,261 @@ export default function AdminDashboardPage() {
     );
   }
 
+  const activeTabIdx = Math.max(0, TABS.findIndex((t) => t.id === tab));
+  const activeTabMeta = TABS[activeTabIdx] || TABS[0];
+  const todayStatsSnap = activityStats?.daily?.[getDayKey()] || {};
+  const todayChat = todayStatsSnap.chatMessages || 0;
+  const todayVoice = todayStatsSnap.voiceMinutes || 0;
+  const pendingRankCount = adventurers.filter((a) => a.rankRequest?.status === 'pending').length;
+  const botConnectedAndOnline = Boolean(botStatus.online && botConfig.connected);
+  const operatorInitial = String(currentUser?.displayName || currentUser?.username || 'G').trim().charAt(0).toUpperCase();
+
+  const handleHeaderSync = async () => {
+    if (syncingGuild) return;
+    setSyncingGuild(true);
+    try {
+      await triggerBotAction('SYNC_GUILD');
+    } finally {
+      window.setTimeout(() => setSyncingGuild(false), 850);
+    }
+  };
+
   return (
     <div className="page-transition">
-      <section className="masthead-band">
-        <div className="wrap masthead-split">
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <AmphoreusLogo size={38} showText={false} />
-              <span className="kicker">GOD Control Console</span>
+      <section className="admin-masthead">
+        <div className="wrap">
+          <div className="admin-masthead-bar">
+            <div className="admin-status-cluster">
+              <button
+                type="button"
+                className={`admin-status-pill ${botConnectedAndOnline ? 'is-online' : 'is-offline'}`}
+                onClick={() => setTelemetryOpen(true)}
+                title="Buka panel telemetri live"
+              >
+                <span className={`pulse-beacon ${botConnectedAndOnline ? '' : 'offline'}`} aria-hidden="true" />
+                <span className="mono">
+                  {botConnectedAndOnline ? 'BOT ONLINE' : botConfig.connected ? 'BOT OFFLINE' : 'DISCONNECTED'}
+                </span>
+                <span className="admin-status-sep" aria-hidden="true" />
+                <span className="mono">{botStatus.pingMs ?? 0} ms</span>
+                <span className="admin-status-sep" aria-hidden="true" />
+                <span>{botStatus.guildName || botConfig.activeGuildName || 'Unbound Guild'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="admin-status-pill"
+                onClick={() => setTab('overview')}
+                title="Buka ringkasan Firebase Bridge"
+              >
+                <Radio
+                  size={12}
+                  color={liveSyncSource === 'firebase' ? 'var(--accent-laurel)' : 'var(--accent-bronze)'}
+                  aria-hidden="true"
+                />
+                <span className="mono">
+                  {liveSyncSource === 'firebase' ? 'FIREBASE LIVE' : 'LOCAL PREVIEW'}
+                </span>
+              </button>
+
+              <span className="admin-module-crumb mono">
+                {String(activeTabIdx + 1).padStart(2, '0')} / {activeTabMeta.label}
+              </span>
             </div>
-            <h1 className="page-title">Admin Dashboard</h1>
+
+            <button
+              type="button"
+              className="admin-operator-plate"
+              onClick={() => openProfilePage(currentUser.discordId)}
+              title="Buka halaman profil operator"
+            >
+              <span className="admin-operator-avatar-wrap">
+                {currentUser.avatar ? (
+                  <img
+                    src={currentUser.avatar}
+                    alt={currentUser.displayName}
+                    className="admin-operator-avatar"
+                  />
+                ) : (
+                  <span className="admin-operator-fallback">{operatorInitial}</span>
+                )}
+              </span>
+              <span className="admin-operator-meta">
+                <span className="admin-operator-name-row">
+                  <span className="admin-operator-name">{currentUser.displayName}</span>
+                  <GodBadge compact hasGodRole={Boolean(currentUser.hasGodRole)} tier={currentUser.tier} />
+                  <TierBadge tier={currentUser.tier} showRank />
+                </span>
+                <span className="admin-operator-handle mono">
+                  SOVEREIGN OPERATOR · @{currentUser.username || 'admin'}
+                </span>
+              </span>
+              <ArrowUpRight size={14} className="admin-operator-arrow" aria-hidden="true" />
+            </button>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-start' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span style={{ fontWeight: 600 }}>{currentUser.displayName}</span>
-              <TierBadge tier={currentUser.tier} showRank />
+
+          <div className="admin-masthead-main">
+            <div className="admin-masthead-heading">
+              <div className="admin-kicker-row">
+                <div className="admin-crest-orbit" aria-hidden="true">
+                  <svg className="admin-crest-ring" viewBox="0 0 48 48">
+                    <circle
+                      cx="24"
+                      cy="24"
+                      r="22"
+                      fill="none"
+                      stroke="var(--rule-strong)"
+                      strokeWidth="1"
+                    />
+                    <circle
+                      cx="24"
+                      cy="2"
+                      r="1.8"
+                      fill="var(--accent-bronze)"
+                    />
+                    <circle
+                      cx="24"
+                      cy="24"
+                      r="17"
+                      fill="none"
+                      stroke="var(--rule-hairline)"
+                      strokeWidth="1"
+                    />
+                  </svg>
+                  <AmphoreusLogo size={26} showText={false} />
+                </div>
+                <span className="kicker">GOD Control Console · Sovereign Command</span>
+              </div>
+
+              <h1 className="page-title">Admin Dashboard</h1>
+              <p className="admin-masthead-sub">{activeTabMeta.subtitle}</p>
             </div>
-            <ToggleSwitch
-              checked={dispatchToBot}
-              onChange={setDispatchToBot}
-              label="Auto-post ke Discord Bot (botOutbox)"
-            />
+
+            <div className="admin-command-dock">
+              <div className="admin-dock-actions">
+                <button
+                  type="button"
+                  className="admin-dock-btn"
+                  disabled={syncingGuild}
+                  onClick={handleHeaderSync}
+                  title="Sinkronkan ulang profil member, avatar, dan Dewan GOD dari Discord"
+                >
+                  <RefreshCw size={14} className={syncingGuild ? 'admin-spin' : ''} aria-hidden="true" />
+                  <span>{syncingGuild ? 'Menyinkronkan...' : 'Sync Server'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`admin-dock-btn ${tab === 'bot-settings' ? 'is-active' : ''}`}
+                  onClick={() => setTab('bot-settings')}
+                >
+                  <SlidersHorizontal size={14} aria-hidden="true" />
+                  <span>Setting Bot</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="admin-dock-btn is-primary"
+                  onClick={() => setTelemetryOpen(true)}
+                >
+                  <Activity size={14} aria-hidden="true" />
+                  <span>Live Telemetry</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="admin-telemetry-rail" role="navigation" aria-label="Ringkasan kendali realtime">
+            <button
+              type="button"
+              className="admin-rail-cell"
+              onClick={() => setTab('bot-settings')}
+            >
+              <span className="admin-rail-head">
+                <span className="admin-rail-label">Server &amp; Citizens</span>
+                <ArrowUpRight size={13} className="admin-rail-arrow" aria-hidden="true" />
+              </span>
+              <span className="admin-rail-value">
+                <AnimatedNumber value={botStatus.onlineCount || 0} />
+                <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--accent-laurel)', fontWeight: 600 }}>
+                  ONLINE
+                </span>
+              </span>
+              <span className="admin-rail-sub mono">
+                {botStatus.humanCount || 0} Humans · {botStatus.botCount || 0} Bots · {botStatus.voiceActiveCount || 0} Voice
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="admin-rail-cell"
+              onClick={() => setTab('analytics')}
+            >
+              <span className="admin-rail-head">
+                <span className="admin-rail-label">Aktivitas Hari Ini</span>
+                <ArrowUpRight size={13} className="admin-rail-arrow" aria-hidden="true" />
+              </span>
+              <span className="admin-rail-value">
+                <span style={{ color: 'var(--accent-cobalt)' }}>
+                  <AnimatedNumber value={todayChat} />
+                </span>
+                <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>CHAT</span>
+                <span style={{ color: 'var(--accent-laurel)' }}>
+                  <AnimatedNumber value={todayVoice} suffix="m" />
+                </span>
+                <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>VOICE</span>
+              </span>
+              <span className="admin-rail-sub mono">
+                {formatVoiceDuration(todayVoice)} voice · Grafik 24H / 7D
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="admin-rail-cell"
+              onClick={() => setTab(pendingRankCount > 0 ? 'reputation' : 'god')}
+            >
+              <span className="admin-rail-head">
+                <span className="admin-rail-label">Antrean Rank &amp; GOD</span>
+                <ArrowUpRight size={13} className="admin-rail-arrow" aria-hidden="true" />
+              </span>
+              <span className="admin-rail-value">
+                <AnimatedNumber value={pendingRankCount > 0 ? pendingRankCount : staff.length} />
+                <span
+                  className="mono"
+                  style={{
+                    fontSize: '0.76rem',
+                    fontWeight: 600,
+                    color: pendingRankCount > 0 ? 'var(--accent-terracotta)' : 'var(--accent-bronze)',
+                  }}
+                >
+                  {pendingRankCount > 0 ? 'PENDING RANK' : 'DEWAN GOD'}
+                </span>
+              </span>
+              <span className="admin-rail-sub mono">
+                {pendingRankCount > 0
+                  ? `${pendingRankCount} pengajuan promosi · ${staff.length} Dewan GOD`
+                  : `${adventurers.length} Adventurer terdaftar · ${titles.length} Title`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="admin-rail-cell"
+              onClick={() => setTab('annocement')}
+            >
+              <span className="admin-rail-head">
+                <span className="admin-rail-label">Arsip Komunitas</span>
+                <ArrowUpRight size={13} className="admin-rail-arrow" aria-hidden="true" />
+              </span>
+              <span className="admin-rail-value">
+                <AnimatedNumber value={announcements.length + events.length + gallery.length} />
+                <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>PUBLIKASI</span>
+              </span>
+              <span className="admin-rail-sub mono">
+                {announcements.length} Decree · {events.length} Event · {gallery.length} Karya
+              </span>
+            </button>
           </div>
         </div>
       </section>
@@ -1078,6 +1362,16 @@ export default function AdminDashboardPage() {
                   </span>
                 </button>
               ))}
+
+              <div className="admin-nav-dispatch">
+                <span className="kicker" style={{ marginBottom: '10px' }}>Discord Dispatch</span>
+                <ToggleSwitch
+                  checked={dispatchToBot}
+                  onChange={setDispatchToBot}
+                  label="Auto-post ke Discord Bot"
+                  hint={dispatchToBot ? 'Publikasi ke botOutbox aktif' : 'Simpan website saja'}
+                />
+              </div>
             </aside>
 
             <div key={tab} className="page-transition">
@@ -1135,6 +1429,12 @@ export default function AdminDashboardPage() {
                       ['Bot Identity', `${botStatus.botTag} (${botStatus.online ? 'ONLINE' : 'OFFLINE'})`],
                       ['Guild', `${botStatus.guildName} (${botStatus.humanCount} humans · ${botStatus.botCount} bots)`],
                       ['Latency', `${botStatus.pingMs} ms`],
+                      [
+                        'Client Network',
+                        networkTelemetry
+                          ? `${networkTelemetry.effectiveLabel} · ${networkTelemetry.downlinkLabel} (${networkTelemetry.rttMs} ms)`
+                          : 'Calibrating...',
+                      ],
                       ['Last Heartbeat', botStatus.lastHeartbeat ? new Date(botStatus.lastHeartbeat).toLocaleString() : 'Menunggu bot...'],
                     ].map(([k, v]) => (
                       <div key={k} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 0' }}>
@@ -1166,6 +1466,14 @@ export default function AdminDashboardPage() {
                     >
                       <Activity size={15} />
                       <span>Buka Setting Bot</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="action-outline"
+                      onClick={replayNetworkScene}
+                    >
+                      <Radio size={15} />
+                      <span>Uji Kecepatan &amp; Loading Scene</span>
                     </button>
                   </div>
                 </div>

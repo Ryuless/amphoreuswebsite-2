@@ -2,6 +2,16 @@
 <html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('amphoreus_theme_v2');
+          if (saved === 'dark' || saved === 'eclipse') {
+            document.documentElement.dataset.theme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/png" href="/amphoreus-logo.png" />
     <link rel="apple-touch-icon" href="/amphoreus-logo.png" />
     <meta property="og:image" content="/amphoreus-logo.png" />

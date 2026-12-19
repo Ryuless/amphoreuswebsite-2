@@ -1,7 +1,7 @@
 import { db, FieldValue } from './firebase.js';
 import { isChannelAllowedForActivity, resolveChannelWithParent } from './botConfigStore.js';
 
-const MAX_FEED_ITEMS = 16;
+const MAX_FEED_ITEMS = 8;
 const FLUSH_DELAY_MS = 1200;
 
 export function getDayKey(date = new Date()) {

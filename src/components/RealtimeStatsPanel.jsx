@@ -660,11 +660,12 @@ export default function RealtimeStatsPanel() {
             Top Aktif Citizens (Chat vs Voice)
           </h4>
           <div className="stream-list">
-            {analytics.topContributors.map((m, i) => {
-              const chatXp = m.chatXp ?? Math.round((m.xp || 0) * 0.55);
-              const voiceXp = m.voiceXp ?? Math.max(0, (m.xp || 0) - chatXp);
-              const tot = Math.max(1, chatXp + voiceXp);
-              const chatRatio = Math.round((chatXp / tot) * 100);
+            {analytics.topContributors.slice(0, 5).map((m, i) => {
+              const chatXp = Number(m.chatXp ?? Math.round((m.xp || 0) * 0.55)) || 0;
+              const voiceXp = Number(m.voiceXp ?? Math.max(0, (m.xp || 0) - chatXp)) || 0;
+              const sumXp = chatXp + voiceXp;
+              const chatWidth = sumXp > 0 ? Math.round((chatXp / sumXp) * 100) : 0;
+              const voiceWidth = sumXp > 0 ? 100 - chatWidth : 0;
               return (
                 <div key={m.id || i} style={{ padding: '11px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
@@ -681,8 +682,8 @@ export default function RealtimeStatsPanel() {
                     </span>
                   </div>
                   <div className="stats-dual-mini-bar" style={{ marginTop: '7px' }}>
-                    <div style={{ width: `${chatRatio}%`, background: 'var(--accent-cobalt)' }} />
-                    <div style={{ width: `${100 - chatRatio}%`, background: 'var(--accent-laurel)' }} />
+                    <div style={{ width: `${chatWidth}%`, background: 'var(--accent-cobalt)' }} />
+                    <div style={{ width: `${voiceWidth}%`, background: 'var(--accent-laurel)' }} />
                   </div>
                 </div>
               );

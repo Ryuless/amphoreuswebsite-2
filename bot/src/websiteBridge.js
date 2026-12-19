@@ -1,14 +1,21 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, GatewayIntentBits } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, GatewayIntentBits } from 'discord.js';
 import { computeLevelFromXp, db, FieldValue, GOD_TIERS, resolveGodTierFromMember } from './firebase.js';
+import {
+  EMBED_COLORS,
+  applyEmbedSiteMeta,
+  buildMeterBar,
+  buildWebLinkRow,
+  createAmphoreusEmbed,
+  filterPublicUrl,
+  formatTierCrest,
+} from './ui/amphoreusEmbeds.js';
 import {
   getActiveGuild,
   getBotConfig,
   getChannelId,
   getKnownBotIds,
-  getPublicSiteUrl,
   isChannelAllowedForActivity,
   isGuildAuthorized,
-  isPublicDiscordUrl,
   updateBotConfig,
 } from './botConfigStore.js';
 import { syncGuildProfiles, syncMemberByDiscordId } from './profileSync.js';
@@ -23,45 +30,13 @@ const ONLINE_STATUSES = new Set(['online', 'idle', 'dnd']);
 const knownBotIds = new Set();
 let cachedGuildCounts = { guildId: '', fetchedAt: 0, memberCount: 0, approxPresenceCount: 0 };
 
-const GOLD = 0xd9ae5f;
-const LAUREL = 0x48c78e;
-const TERRACOTTA = 0xe66e5e;
-const SAPPHIRE = 0x6aa6e8;
-const BOOST_PINK = 0xe384c8;
+const GOLD = EMBED_COLORS.GOLD;
+const LAUREL = EMBED_COLORS.LAUREL;
+const TERRACOTTA = EMBED_COLORS.TERRACOTTA;
+const SAPPHIRE = EMBED_COLORS.COBALT;
+const BOOST_PINK = EMBED_COLORS.BOOST;
 
-export function filterPublicUrl(rawUrl) {
-  return isPublicDiscordUrl(rawUrl) ? String(rawUrl) : null;
-}
-
-export function applyEmbedSiteMeta(embed, footerText, { pagePath = '', withThumbnail = false } = {}) {
-  const publicUrl = getPublicSiteUrl();
-  if (publicUrl) {
-    const logoUrl = `${publicUrl}/amphoreus-logo.png`;
-    if (pagePath !== null) {
-      const target = pagePath ? `${publicUrl}/#/${pagePath}` : publicUrl;
-      embed.setURL(target);
-    }
-    if (withThumbnail) {
-      embed.setThumbnail(logoUrl);
-    }
-    if (footerText) {
-      embed.setFooter({ text: footerText, iconURL: logoUrl });
-    }
-  } else if (footerText) {
-    embed.setFooter({ text: footerText });
-  }
-  return embed;
-}
-
-export function buildWebLinkRow(links) {
-  const publicUrl = getPublicSiteUrl();
-  if (!publicUrl) return null;
-  const buttons = links.slice(0, 5).map(({ label, pagePath = '' }) => {
-    const url = pagePath ? `${publicUrl}/#/${pagePath}` : publicUrl;
-    return new ButtonBuilder().setLabel(label).setStyle(ButtonStyle.Link).setURL(url);
-  });
-  return buttons.length > 0 ? new ActionRowBuilder().addComponents(...buttons) : null;
-}
+export { applyEmbedSiteMeta, buildWebLinkRow, filterPublicUrl };
 
 function applyTemplate(template, vars) {
   let out = String(template || '');
@@ -72,91 +47,102 @@ function applyTemplate(template, vars) {
 }
 
 export function buildEventEmbed(evt) {
-  const embed = new EmbedBuilder()
-    .setColor(evt.status === 'live' ? LAUREL : GOLD)
-    .setTitle(evt.title)
-    .setDescription(evt.description || 'Community event in Amphoreus Universe.')
-    .addFields(
-      { name: 'Game / Topic', value: evt.game || 'Community', inline: true },
-      { name: 'Category', value: evt.category || 'Event', inline: true },
-      { name: 'Channel', value: evt.channelName || '#events', inline: true },
-      { name: 'Starts At', value: String(evt.startsAt || 'TBA'), inline: true },
-      { name: 'Host', value: `${evt.hostName} (${evt.hostTier})`, inline: true },
-      { name: 'RSVPs', value: `${(evt.attendees || []).length}/${evt.maxParticipants || 50}`, inline: true }
-    )
-    .setTimestamp();
+  const attendeesCount = (evt.attendees || []).length;
+  const maxSlots = Math.max(1, Number(evt.maxParticipants) || 50);
+  const fillPct = Math.round((attendeesCount / maxSlots) * 100);
+  const statusTag = evt.status === 'live' ? '[ LIVE SESSION ]' : '[ UPCOMING EVENT ]';
 
-  applyEmbedSiteMeta(embed, 'Amphoreus Universe | Synced with Website', { pagePath: 'event' });
+  const fields = [
+    { name: '▸ Game / Topic', value: evt.game || 'Community', inline: true },
+    { name: '▸ Category', value: evt.category || 'Event', inline: true },
+    { name: '▸ Discord Channel', value: evt.channelName || '#events', inline: true },
+    { name: '▸ Schedule', value: `\`${String(evt.startsAt || 'TBA')}\``, inline: true },
+    { name: '▸ GOD Host', value: `${evt.hostName}\n${formatTierCrest(evt.hostTier, true)}`, inline: true },
+    { name: '▸ Roster Slots', value: `${attendeesCount} / ${maxSlots} Citizen\n${buildMeterBar(fillPct, 8)}`, inline: true },
+  ];
 
   if (evt.reward) {
-    embed.addFields({ name: 'Reward', value: evt.reward, inline: false });
+    fields.push({ name: '◆ Reward & Honor', value: `> ${evt.reward}`, inline: false });
   }
-  const safeImageUrl = filterPublicUrl(evt.imageUrl);
-  if (safeImageUrl) {
-    embed.setImage(safeImageUrl);
-  }
-  return embed;
+
+  return createAmphoreusEmbed({
+    section: 'Event Archive',
+    color: evt.status === 'live' ? LAUREL : GOLD,
+    title: `${statusTag} ${evt.title}`,
+    description: evt.description || 'Community gathering in Amphoreus Universe.',
+    fields,
+    imageUrl: evt.imageUrl,
+    footerText: `Event ID: ${evt.id || 'live'} · Klik tombol di bawah untuk RSVP`,
+    pagePath: 'event',
+  });
 }
 
 export function buildEventRsvpRow(eventId) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`evt_rsvp:${eventId}`)
-      .setLabel('RSVP / Leave Event')
+      .setLabel('Join / Leave Event')
       .setStyle(ButtonStyle.Primary)
   );
 }
 
 export function buildAnnouncementEmbed(ann) {
-  const embed = new EmbedBuilder()
-    .setColor(ann.priority === 'pinned' ? TERRACOTTA : GOLD)
-    .setTitle(`${ann.priority === 'pinned' ? '[PINNED] ' : ''}${ann.title}`)
-    .setDescription(ann.body)
-    .addFields(
-      { name: 'Category', value: ann.category || 'Decree', inline: true },
-      { name: 'Issued By', value: `${ann.authorName} (${ann.authorTier})`, inline: true }
-    )
-    .setTimestamp();
+  const isPinned = ann.priority === 'pinned';
+  const tagsLine =
+    Array.isArray(ann.tags) && ann.tags.length > 0
+      ? `\n\n${ann.tags.map((t) => `\`#${t}\``).join('  ')}`
+      : '';
 
-  return applyEmbedSiteMeta(embed, 'Amphoreus Council Dispatch', {
+  return createAmphoreusEmbed({
+    section: isPinned ? 'Pinned Council Decree' : 'Council Dispatch',
+    color: isPinned ? TERRACOTTA : GOLD,
+    title: isPinned ? `[ PINNED ] ${ann.title}` : ann.title,
+    description: `${ann.body}${tagsLine}`,
+    fields: [
+      { name: '▸ Category', value: `**${ann.category || 'Decree'}**`, inline: true },
+      { name: '▸ Issued By', value: `**${ann.authorName}**\n${formatTierCrest(ann.authorTier, true)}`, inline: true },
+    ],
+    withLogoThumbnail: true,
+    footerText: 'Amphoreus Council Broadsheet · Synced Live',
     pagePath: 'annocement',
-    withThumbnail: true,
   });
 }
 
 export function buildAgendaEmbed(slot) {
-  const embed = new EmbedBuilder()
-    .setColor(LAUREL)
-    .setTitle(`Agenda: ${slot.title}`)
-    .setDescription(slot.description || 'Scheduled Amphoreus community session.')
-    .addFields(
-      { name: 'Schedule', value: `${slot.dayLabel} | ${slot.dateISO} (${slot.timeRange})`, inline: false },
-      { name: 'Channel', value: slot.channelName || '#agora-voice', inline: true },
-      { name: 'Host', value: `${slot.hostName} (${slot.hostTier})`, inline: true }
-    )
-    .setTimestamp();
-
-  return applyEmbedSiteMeta(embed, 'Amphoreus Community Agenda', { pagePath: 'agenda' });
+  return createAmphoreusEmbed({
+    section: 'Community Agenda',
+    color: LAUREL,
+    title: slot.title,
+    description: slot.description || 'Scheduled Amphoreus community session.',
+    fields: [
+      { name: '▸ Schedule', value: `**${slot.dayLabel}** · \`${slot.dateISO}\` (\`${slot.timeRange}\`)`, inline: false },
+      { name: '▸ Voice / Channel', value: slot.channelName || '#agora-voice', inline: true },
+      { name: '▸ Category', value: slot.category || 'Session', inline: true },
+      { name: '▸ Steward', value: `**${slot.hostName}**\n${formatTierCrest(slot.hostTier, true)}`, inline: true },
+    ],
+    footerText: 'Amphoreus Weekly Timetable',
+    pagePath: 'agenda',
+  });
 }
 
 export function buildGalleryEmbed(plate) {
-  const embed = new EmbedBuilder()
-    .setColor(GOLD)
-    .setTitle(`Galery Plate: ${plate.title}`)
-    .setDescription(plate.caption || 'Submitted to the Painted Vault.')
-    .addFields(
-      { name: 'Category', value: plate.category || 'Fanart', inline: true },
-      { name: 'Creator', value: `${plate.artistName} (${plate.artistTier})`, inline: true }
-    )
-    .setTimestamp();
-
-  applyEmbedSiteMeta(embed, 'Amphoreus Painted Vault', { pagePath: 'galery' });
-
-  const safeImageUrl = filterPublicUrl(plate.imageUrl);
-  if (safeImageUrl) {
-    embed.setImage(safeImageUrl);
-  }
-  return embed;
+  return createAmphoreusEmbed({
+    section: 'Painted Vault',
+    color: GOLD,
+    title: plate.title,
+    description: plate.caption ? `> ${plate.caption}` : 'Curated visual work in the Amphoreus Painted Vault.',
+    fields: [
+      { name: '▸ Category', value: `**${plate.category || 'Fanart'}**`, inline: true },
+      {
+        name: '▸ Creator',
+        value: `**${plate.artistName}** (${plate.artistHandle || ''})\n${formatTierCrest(plate.artistTier, false)}`,
+        inline: true,
+      },
+    ],
+    imageUrl: plate.imageUrl,
+    footerText: 'Amphoreus Galery Exhibition',
+    pagePath: 'galery',
+  });
 }
 
 function buildWelcomeEmbed({ mention, username, avatar, serverName, memberCount, isBot, botMode, template }) {
@@ -169,25 +155,25 @@ function buildWelcomeEmbed({ mention, username, avatar, serverName, memberCount,
     accountType,
   });
 
-  const embed = new EmbedBuilder()
-    .setColor(isBot ? SAPPHIRE : LAUREL)
-    .setTitle(isBot ? `Automated Unit Joined: ${username}` : `Welcome to ${serverName}`)
-    .setDescription(desc)
-    .setTimestamp();
+  const fields =
+    botMode === 'detect_and_tag'
+      ? [
+          { name: '▸ Identity Scan', value: `\`${accountType}\``, inline: true },
+          { name: '▸ Citizen Number', value: `\`#${memberCount}\``, inline: true },
+          { name: '▸ Guild Gate', value: isBot ? 'Automated Unit' : 'Jalankan `/guild register`', inline: true },
+        ]
+      : [];
 
-  const safeAvatar = filterPublicUrl(avatar);
-  if (safeAvatar) {
-    embed.setThumbnail(safeAvatar);
-  }
-  applyEmbedSiteMeta(embed, 'Amphoreus Arrival Gate', { pagePath: '' });
-
-  if (botMode === 'detect_and_tag') {
-    embed.addFields(
-      { name: 'Account Detection', value: accountType, inline: true },
-      { name: 'Server Population', value: String(memberCount), inline: true }
-    );
-  }
-  return embed;
+  return createAmphoreusEmbed({
+    section: 'Arrival Sanctum',
+    color: isBot ? SAPPHIRE : LAUREL,
+    title: isBot ? `Automated Unit Registered · ${username}` : `Selamat Datang di ${serverName}`,
+    description: desc,
+    fields,
+    thumbnailUrl: avatar,
+    footerText: 'Amphoreus Arrival Gate · Discord Sanctuary',
+    pagePath: '',
+  });
 }
 
 function buildGoodbyeEmbed({ username, avatar, serverName, memberCount, isBot, botMode, template }) {
@@ -200,25 +186,24 @@ function buildGoodbyeEmbed({ username, avatar, serverName, memberCount, isBot, b
     accountType,
   });
 
-  const embed = new EmbedBuilder()
-    .setColor(TERRACOTTA)
-    .setTitle(`Farewell from ${serverName}`)
-    .setDescription(desc)
-    .setTimestamp();
+  const fields =
+    botMode === 'detect_and_tag'
+      ? [
+          { name: '▸ Account Classification', value: `\`${accountType}\``, inline: true },
+          { name: '▸ Remaining Citizens', value: `\`${memberCount}\``, inline: true },
+        ]
+      : [];
 
-  const safeAvatar = filterPublicUrl(avatar);
-  if (safeAvatar) {
-    embed.setThumbnail(safeAvatar);
-  }
-  applyEmbedSiteMeta(embed, 'Amphoreus Departure Chronicle', { pagePath: null });
-
-  if (botMode === 'detect_and_tag') {
-    embed.addFields(
-      { name: 'Account Detection', value: accountType, inline: true },
-      { name: 'Remaining Members', value: String(memberCount), inline: true }
-    );
-  }
-  return embed;
+  return createAmphoreusEmbed({
+    section: 'Departure Chronicle',
+    color: TERRACOTTA,
+    title: `Keberangkatan dari ${serverName}`,
+    description: desc,
+    fields,
+    thumbnailUrl: avatar,
+    footerText: 'Amphoreus Departure Ledger',
+    pagePath: null,
+  });
 }
 
 function buildBoostEmbed({ mention, username, avatar, serverName, boostCount, boostTier, roleOrder, bonusXp, tagGodStaff, template }) {
@@ -233,26 +218,24 @@ function buildBoostEmbed({ mention, username, avatar, serverName, boostCount, bo
     roleOrder: roleLabel,
   });
 
-  const embed = new EmbedBuilder()
-    .setColor(BOOST_PINK)
-    .setTitle(tagGodStaff && isGod ? `GOD Staff Boost Highlight: ${username}` : `Server Boost Highlight: ${username}`)
-    .setDescription(desc)
-    .addFields(
-      { name: 'Booster Standing', value: roleLabel, inline: true },
-      { name: 'Server Boost Level', value: `Tier ${boostTier} (${boostCount} Boosts)`, inline: true }
-    )
-    .setTimestamp();
-
-  const safeAvatar = filterPublicUrl(avatar);
-  if (safeAvatar) {
-    embed.setThumbnail(safeAvatar);
-  }
-  applyEmbedSiteMeta(embed, 'Amphoreus Boost Celebration', { pagePath: 'leaderboard' });
-
+  const fields = [
+    { name: '▸ Booster Order', value: tagGodStaff && isGod ? formatTierCrest(roleOrder, true) : roleLabel, inline: true },
+    { name: '▸ Server Boost Tier', value: `**Level ${boostTier}** · \`${boostCount} Boosts\``, inline: true },
+  ];
   if (bonusXp > 0) {
-    embed.addFields({ name: 'Reward Granted', value: `+${bonusXp} Bonus XP`, inline: true });
+    fields.push({ name: '◆ Bonus Granted', value: `\`+${bonusXp.toLocaleString()} XP\``, inline: true });
   }
-  return embed;
+
+  return createAmphoreusEmbed({
+    section: 'Sanctum Boost',
+    color: BOOST_PINK,
+    title: tagGodStaff && isGod ? `GOD Sovereign Boost · ${username}` : `Sanctum Boost · ${username}`,
+    description: desc,
+    fields,
+    thumbnailUrl: avatar,
+    footerText: 'Amphoreus Boost Celebration',
+    pagePath: 'leaderboard',
+  });
 }
 
 export async function publishBotLog(client, title, description) {
@@ -261,11 +244,14 @@ export async function publishBotLog(client, title, description) {
     if (!logChannelId) return;
     const ch = await client.channels.fetch(logChannelId).catch(() => null);
     if (!ch || !ch.isTextBased()) return;
-    const embed = new EmbedBuilder()
-      .setColor(GOLD)
-      .setTitle(title)
-      .setDescription(description)
-      .setTimestamp();
+    const embed = createAmphoreusEmbed({
+      section: 'Audit Ledger',
+      color: GOLD,
+      title,
+      description,
+      footerText: 'Amphoreus Automated Audit Trail',
+      pagePath: 'admin',
+    });
     await ch.send({ embeds: [embed] });
   } catch {
     // Non-blocking audit log
@@ -694,7 +680,7 @@ export function startWebsiteBridge(client) {
                           username: payload?.requestedBy || 'Citizen',
                           avatar,
                           serverName: guild?.name || cfg.activeGuildName,
-                          memberCount: guild?.memberCount || 1842,
+                          memberCount: guild?.memberCount || 1,
                           isBot: false,
                           botMode: cfg.welcomeBotMode || 'detect_and_tag',
                           template: cfg.welcomeMessageTemplate,
@@ -704,7 +690,7 @@ export function startWebsiteBridge(client) {
                             username: payload?.requestedBy || 'Citizen',
                             avatar,
                             serverName: guild?.name || cfg.activeGuildName,
-                            memberCount: guild?.memberCount || 1841,
+                            memberCount: Math.max(0, (guild?.memberCount || 1) - 1),
                             isBot: false,
                             botMode: cfg.goodbyeBotMode || 'ignore_bots',
                             template: cfg.goodbyeMessageTemplate,

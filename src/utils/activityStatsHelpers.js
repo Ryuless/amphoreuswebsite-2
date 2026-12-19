@@ -224,8 +224,17 @@ export function selectRealtimeAnalytics(activityStats, leaderboard = [], timefra
   );
 
   const topContributors = [...leaderboard]
-    .sort((a, b) => (Number(b.xp) || 0) - (Number(a.xp) || 0))
+    .sort(
+      (a, b) =>
+        (Number(b.xp) || 0) - (Number(a.xp) || 0) ||
+        (Number(b.messages) || 0) - (Number(a.messages) || 0) ||
+        (Number(b.voiceMinutes) || 0) - (Number(a.voiceMinutes) || 0)
+    )
     .slice(0, 5);
+
+  const liveFeed = (Array.isArray(activityStats?.liveFeed) ? [...activityStats.liveFeed] : [])
+    .sort((a, b) => new Date(b?.timestamp || 0).getTime() - new Date(a?.timestamp || 0).getTime())
+    .slice(0, 8);
 
   return {
     todayKey,
@@ -253,7 +262,7 @@ export function selectRealtimeAnalytics(activityStats, leaderboard = [], timefra
     totalCombinedVoice,
     liveVoiceTotal: activityStats?.liveVoiceRooms?.totalActive ?? voiceChannels.reduce((s, c) => s + (c.liveActive || 0), 0),
     peakVoiceToday: activityStats?.liveVoiceRooms?.peakToday ?? 0,
-    liveFeed: Array.isArray(activityStats?.liveFeed) ? activityStats.liveFeed : [],
+    liveFeed,
   };
 }
 
@@ -323,8 +332,8 @@ export function applyRealtimeActivityPulse(
           ...pulse,
         },
         ...prevFeed,
-      ].slice(0, 16)
-    : prevFeed;
+      ].slice(0, 8)
+    : prevFeed.slice(0, 8);
 
   const prevVoiceMeta = prevStats?.liveVoiceRooms || { totalActive: 0, peakToday: 0, peakDayKey: dk };
   const resolvedVoiceTotal = nextVoiceTotal !== null ? nextVoiceTotal : prevVoiceMeta.totalActive;
