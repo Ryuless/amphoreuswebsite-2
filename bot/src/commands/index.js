@@ -1991,7 +1991,6 @@ export async function handleSlashCommand(interaction) {
         const snap = await tx.get(lbRef);
         const cur = snap.exists ? snap.data() : {};
         const prevUnlocked = Array.isArray(cur.unlockedTitles) ? cur.unlockedTitles : [];
-        const nextUnlocked = prevUnlocked.includes('ttl-guild-initiate') ? prevUnlocked : [...prevUnlocked, 'ttl-guild-initiate'];
         tx.set(
           lbRef,
           {
@@ -2007,8 +2006,8 @@ export async function handleSlashCommand(interaction) {
             guildRank: cur.guildRank || 'F',
             coins: (cur.coins ?? 0) + starterCoins,
             reputation: Math.min(1000, (cur.reputation ?? 0) + 25),
-            unlockedTitles: nextUnlocked,
-            equippedTitleId: cur.equippedTitleId || 'ttl-guild-initiate',
+            unlockedTitles: prevUnlocked,
+            equippedTitleId: cur.equippedTitleId || '',
             updatedAt: new Date().toISOString(),
             _serverSyncedAt: FieldValue.serverTimestamp(),
           },
@@ -2019,7 +2018,7 @@ export async function handleSlashCommand(interaction) {
         await syncSingleMemberProfile(interaction.member).catch(() => {});
       }
       await interaction.editReply(
-        `Selamat datang di **Amphoreus Adventurer Guild**, <@${interaction.user.id}>!\nRas: **${guildRace}** · Class: **${guildClass}** · Rank Awal: **Rank F (New Human)** | Reward: **+${starterCoins} Coins**, **+25 Reputasi**, & Title **Guild Pioneer**.\nKunjungi ${siteUrl}/#/guild untuk klaim Daily & Weekly Quest, atau ketik \`/help\`.`
+        `Selamat datang di **Amphoreus Adventurer Guild**, <@${interaction.user.id}>!\nRas: **${guildRace}** · Class: **${guildClass}** · Rank Awal: **Rank F (New Human)** | Reward: **+${starterCoins} Coins**, **+25 Reputasi**.\nKunjungi ${siteUrl}/#/guild untuk klaim Daily & Weekly Quest, atau ketik \`/help\`.`
       );
       return;
     }

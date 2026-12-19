@@ -72,7 +72,7 @@ export default function TelemetryDrawer() {
             ['Tracked Citizens', `${leaderboard.length}`],
             ['Active Events', `${events.length}`],
             ['Linked Game UIDs', `${gamesConnections.length}`],
-            ['Last Heartbeat', new Date(botStatus.lastHeartbeat).toLocaleTimeString()],
+            ['Last Heartbeat', botStatus.lastHeartbeat ? new Date(botStatus.lastHeartbeat).toLocaleTimeString() : 'Menunggu...'],
           ].map(([label, val]) => (
             <div
               key={label}

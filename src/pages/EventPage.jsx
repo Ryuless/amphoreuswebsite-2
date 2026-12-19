@@ -189,7 +189,12 @@ export default function EventPage() {
           </div>
 
           <div className="stream-list">
-            {(rest.length > 0 ? rest : filtered).map((evt, idx) => {
+            {filtered.length === 0 ? (
+              <p style={{ color: 'var(--ink-muted)', padding: '32px 0' }}>
+                Belum ada event terjadwal. GOD dapat membuat event melalui <code>/event</code> di Discord atau Admin Dashboard.
+              </p>
+            ) : (
+              (rest.length > 0 ? rest : filtered).map((evt, idx) => {
               const joined = currentUser && (evt.attendees || []).includes(currentUser.username);
               const rosterOpen = showRosterId === evt.id;
               return (
@@ -253,7 +258,8 @@ export default function EventPage() {
                   </article>
                 </Reveal>
               );
-            })}
+            })
+            )}
           </div>
         </div>
       </section>

@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Activity, BarChart3, Database, Folder, Hash, Link2, Pin, Plus, Power, RefreshCw, Save, Send, ShieldAlert, Sparkles, Trash2, Volume2 } from 'lucide-react';
+import { Activity, BarChart3, Folder, Hash, Link2, Pin, Plus, Power, RefreshCw, Save, Send, ShieldAlert, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { GOD_HIERARCHY } from '../data/seedData';
 import AmphoreusLogo from '../components/AmphoreusLogo';
 import CustomSelect from '../components/CustomSelect';
 import { GuildReputationAdminPanel, TitleAtelierPanel } from '../components/GuildGovernancePanel';
 import { AnimatedNumber } from '../components/MotionPrimitives';
+import PaginationBar from '../components/PaginationBar';
 import RealtimeStatsPanel from '../components/RealtimeStatsPanel';
 import TierBadge from '../components/TierBadge';
 import ToggleSwitch from '../components/ToggleSwitch';
@@ -117,7 +118,9 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
   ];
 
   const resolveKnownTargetMeta = (rawId) => {
-    const clean = String(rawId || '').trim();
+    const rawStr = String(rawId || '').trim();
+    const idMatch = rawStr.match(/\d{17,22}/);
+    const clean = idMatch ? idMatch[0] : rawStr;
     const cat = availableCategories.find((c) => c.id === clean);
     if (cat) return { kind: 'category', name: stripDiscordEmoji(cat.name) || cat.name, suggestedScope: 'both' };
     const tc = availableChannels.find((c) => c.id === clean);
@@ -136,7 +139,9 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
   };
 
   const handleAddActivityTarget = async () => {
-    const cleanId = String(newTarget.id || '').trim();
+    const raw = String(newTarget.id || '').trim();
+    const idMatch = raw.match(/\d{17,22}/);
+    const cleanId = idMatch ? idMatch[0] : raw;
     if (!/^\d{17,22}$/.test(cleanId)) {
       setTargetError('Masukkan Channel ID / Category ID Discord yang valid (17-22 digit angka).');
       return;
@@ -924,7 +929,6 @@ export default function AdminDashboardPage() {
     adminTab,
     setAdminTab,
     liveSyncSource,
-    firebaseEnabled,
     firebaseError,
     staff,
     leaderboard,
@@ -948,13 +952,12 @@ export default function AdminDashboardPage() {
     grantLeaderboardXp,
     updateBotConfig,
     triggerBotAction,
-    seedFirestoreFromPreview,
-    resetPreviewData,
   } = useAmphoreus();
 
   const tab = adminTab || 'overview';
   const setTab = setAdminTab;
   const [dispatchToBot, setDispatchToBot] = useState(true);
+  const [lbPage, setLbPage] = useState(1);
 
   const [annForm, setAnnForm] = useState({ title: '', category: 'Decree', priority: 'normal', tags: '', body: '' });
   const [evtForm, setEvtForm] = useState({
@@ -1132,7 +1135,7 @@ export default function AdminDashboardPage() {
                       ['Bot Identity', `${botStatus.botTag} (${botStatus.online ? 'ONLINE' : 'OFFLINE'})`],
                       ['Guild', `${botStatus.guildName} (${botStatus.humanCount} humans · ${botStatus.botCount} bots)`],
                       ['Latency', `${botStatus.pingMs} ms`],
-                      ['Last Heartbeat', new Date(botStatus.lastHeartbeat).toLocaleString()],
+                      ['Last Heartbeat', botStatus.lastHeartbeat ? new Date(botStatus.lastHeartbeat).toLocaleString() : 'Menunggu bot...'],
                     ].map(([k, v]) => (
                       <div key={k} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 0' }}>
                         <span className="field-label">{k}</span>
@@ -1163,20 +1166,6 @@ export default function AdminDashboardPage() {
                     >
                       <Activity size={15} />
                       <span>Buka Setting Bot</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="action-outline"
-                      onClick={seedFirestoreFromPreview}
-                      disabled={!firebaseEnabled}
-                      style={{ opacity: firebaseEnabled ? 1 : 0.55 }}
-                    >
-                      <Database size={15} />
-                      <span>Push Seed Collections to Firestore</span>
-                    </button>
-                    <button type="button" className="action-outline" onClick={resetPreviewData}>
-                      <RefreshCw size={15} />
-                      <span>Reset Preview Store</span>
                     </button>
                   </div>
                 </div>
@@ -1272,31 +1261,37 @@ export default function AdminDashboardPage() {
                   </form>
 
                   <div className="stream-list" style={{ marginTop: '32px' }}>
-                    {announcements.map((item) => (
-                      <div key={item.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
-                        <div>
-                          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-terracotta)' }}>
-                            {item.priority === 'pinned' ? 'PINNED ' : ''}
-                            {item.category} by {item.authorName}
+                    {announcements.length === 0 ? (
+                      <p style={{ color: 'var(--ink-muted)', padding: '14px 0' }}>
+                        Belum ada announcement. Terbitkan announcement melalui form di atas atau command Discord /announce.
+                      </p>
+                    ) : (
+                      announcements.map((item) => (
+                        <div key={item.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                          <div>
+                            <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-terracotta)' }}>
+                              {item.priority === 'pinned' ? 'PINNED ' : ''}
+                              {item.category} by {item.authorName}
+                            </div>
+                            <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{item.title}</h3>
                           </div>
-                          <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{item.title}</h3>
+                          <div style={{ display: 'flex', gap: '12px' }}>
+                            <button type="button" className="action-outline" onClick={() => togglePinAnnouncement(item.id)}>
+                              <Pin size={13} />
+                              <span>{item.priority === 'pinned' ? 'Unpin' : 'Pin'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-action"
+                              style={{ color: 'var(--accent-terracotta)' }}
+                              onClick={() => deleteAnnouncement(item.id)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
                         </div>
-                        <div style={{ display: 'flex', gap: '12px' }}>
-                          <button type="button" className="action-outline" onClick={() => togglePinAnnouncement(item.id)}>
-                            <Pin size={13} />
-                            <span>{item.priority === 'pinned' ? 'Unpin' : 'Pin'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-action"
-                            style={{ color: 'var(--accent-terracotta)' }}
-                            onClick={() => deleteAnnouncement(item.id)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -1416,24 +1411,30 @@ export default function AdminDashboardPage() {
                   </form>
 
                   <div className="stream-list" style={{ marginTop: '32px' }}>
-                    {events.map((evt) => (
-                      <div key={evt.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
-                        <div>
-                          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
-                            {evt.category} | {evt.game} | {(evt.attendees || []).length}/{evt.maxParticipants} RSVPs
+                    {events.length === 0 ? (
+                      <p style={{ color: 'var(--ink-muted)', padding: '14px 0' }}>
+                        Belum ada event. Buat event melalui form di atas atau command Discord /event.
+                      </p>
+                    ) : (
+                      events.map((evt) => (
+                        <div key={evt.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                          <div>
+                            <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
+                              {evt.category} | {evt.game} | {(evt.attendees || []).length}/{evt.maxParticipants} RSVPs
+                            </div>
+                            <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{evt.title}</h3>
                           </div>
-                          <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{evt.title}</h3>
+                          <button
+                            type="button"
+                            className="icon-action"
+                            style={{ color: 'var(--accent-terracotta)' }}
+                            onClick={() => deleteEvent(evt.id)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          className="icon-action"
-                          style={{ color: 'var(--accent-terracotta)' }}
-                          onClick={() => deleteEvent(evt.id)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -1531,24 +1532,30 @@ export default function AdminDashboardPage() {
                   </form>
 
                   <div className="stream-list" style={{ marginTop: '32px' }}>
-                    {agenda.map((slot) => (
-                      <div key={slot.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
-                        <div>
-                          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
-                            {slot.dateISO} | {slot.timeRange} | {slot.channelName}
+                    {agenda.length === 0 ? (
+                      <p style={{ color: 'var(--ink-muted)', padding: '14px 0' }}>
+                        Belum ada agenda mingguan. Tambahkan jadwal melalui form di atas atau command Discord /agenda.
+                      </p>
+                    ) : (
+                      agenda.map((slot) => (
+                        <div key={slot.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                          <div>
+                            <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
+                              {slot.dateISO} | {slot.timeRange} | {slot.channelName}
+                            </div>
+                            <h3 style={{ fontSize: '1.35rem', marginTop: '4px' }}>{slot.title}</h3>
                           </div>
-                          <h3 style={{ fontSize: '1.35rem', marginTop: '4px' }}>{slot.title}</h3>
+                          <button
+                            type="button"
+                            className="icon-action"
+                            style={{ color: 'var(--accent-terracotta)' }}
+                            onClick={() => deleteAgenda(slot.id)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          className="icon-action"
-                          style={{ color: 'var(--accent-terracotta)' }}
-                          onClick={() => deleteAgenda(slot.id)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -1620,27 +1627,33 @@ export default function AdminDashboardPage() {
                   </form>
 
                   <div className="stream-list" style={{ marginTop: '32px' }}>
-                    {gallery.map((g) => (
-                      <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                          <img src={g.imageUrl} alt={g.title} style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px' }} />
-                          <div>
-                            <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
-                              {g.category} | {g.artistName} | {g.likes} likes
+                    {gallery.length === 0 ? (
+                      <p style={{ color: 'var(--ink-muted)', padding: '14px 0' }}>
+                        Belum ada karya galeri. Tambahkan karya melalui form di atas atau command Discord /gallery.
+                      </p>
+                    ) : (
+                      gallery.map((g) => (
+                        <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                            <img src={g.imageUrl} alt={g.title} style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px' }} />
+                            <div>
+                              <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                                {g.category} | {g.artistName} | {g.likes} likes
+                              </div>
+                              <h3 style={{ fontSize: '1.35rem' }}>{g.title}</h3>
                             </div>
-                            <h3 style={{ fontSize: '1.35rem' }}>{g.title}</h3>
                           </div>
+                          <button
+                            type="button"
+                            className="icon-action"
+                            style={{ color: 'var(--accent-terracotta)' }}
+                            onClick={() => deleteGalleryItem(g.id)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          className="icon-action"
-                          style={{ color: 'var(--accent-terracotta)' }}
-                          onClick={() => deleteGalleryItem(g.id)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -1769,7 +1782,13 @@ export default function AdminDashboardPage() {
                 </div>
               )}
 
-              {tab === 'leaderboard' && (
+              {tab === 'leaderboard' && (() => {
+                const lbPageSize = 10;
+                const lbTotalPages = Math.max(1, Math.ceil(leaderboard.length / lbPageSize));
+                const safeLbPage = Math.min(lbPage, lbTotalPages);
+                const lbStart = (safeLbPage - 1) * lbPageSize;
+                const pagedLeaderboard = leaderboard.slice(lbStart, lbStart + lbPageSize);
+                return (
                 <div>
                   <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Leaderboard XP Adjustments</h2>
                   <p style={{ color: 'var(--ink-secondary)', marginBottom: '20px' }}>
@@ -1788,52 +1807,69 @@ export default function AdminDashboardPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {leaderboard.map((m, idx) => (
-                          <tr key={m.id}>
-                            <td className="mono">{String(idx + 1).padStart(2, '0')}</td>
-                            <td>
-                              <div style={{ fontWeight: 600 }}>{m.displayName}</div>
-                              <TierBadge tier={m.tier} />
-                            </td>
-                            <td className="mono">LV {m.level}</td>
-                            <td className="mono" style={{ fontWeight: 600 }}>
-                              {m.xp.toLocaleString()} XP
-                            </td>
-                            <td>
-                              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                                <button
-                                  type="button"
-                                  className="action-outline"
-                                  style={{ padding: '4px 8px', fontSize: '0.76rem' }}
-                                  onClick={() => grantLeaderboardXp(m.discordId, 100)}
-                                >
-                                  +100 XP
-                                </button>
-                                <button
-                                  type="button"
-                                  className="action-outline"
-                                  style={{ padding: '4px 8px', fontSize: '0.76rem' }}
-                                  onClick={() => grantLeaderboardXp(m.discordId, 500)}
-                                >
-                                  +500 XP
-                                </button>
-                                <button
-                                  type="button"
-                                  className="action-subtle"
-                                  style={{ padding: '4px 8px', fontSize: '0.76rem', color: 'var(--accent-terracotta)' }}
-                                  onClick={() => grantLeaderboardXp(m.discordId, -100)}
-                                >
-                                  -100
-                                </button>
-                              </div>
+                        {pagedLeaderboard.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--ink-muted)' }}>
+                              Belum ada user tersinkron di leaderboard.
                             </td>
                           </tr>
-                        ))}
+                        ) : (
+                          pagedLeaderboard.map((m, idx) => (
+                            <tr key={m.id}>
+                              <td className="mono">{String(lbStart + idx + 1).padStart(2, '0')}</td>
+                              <td>
+                                <div style={{ fontWeight: 600 }}>{m.displayName}</div>
+                                <TierBadge tier={m.tier} />
+                              </td>
+                              <td className="mono">LV {m.level}</td>
+                              <td className="mono" style={{ fontWeight: 600 }}>
+                                {m.xp.toLocaleString()} XP
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                                  <button
+                                    type="button"
+                                    className="action-outline"
+                                    style={{ padding: '4px 8px', fontSize: '0.76rem' }}
+                                    onClick={() => grantLeaderboardXp(m.discordId, 100)}
+                                  >
+                                    +100 XP
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="action-outline"
+                                    style={{ padding: '4px 8px', fontSize: '0.76rem' }}
+                                    onClick={() => grantLeaderboardXp(m.discordId, 500)}
+                                  >
+                                    +500 XP
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="action-subtle"
+                                    style={{ padding: '4px 8px', fontSize: '0.76rem', color: 'var(--accent-terracotta)' }}
+                                    onClick={() => grantLeaderboardXp(m.discordId, -100)}
+                                  >
+                                    -100
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
                   </div>
+
+                  <PaginationBar
+                    page={safeLbPage}
+                    totalItems={leaderboard.length}
+                    pageSize={lbPageSize}
+                    itemLabel="user"
+                    onPageChange={setLbPage}
+                  />
                 </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         </div>

@@ -3,9 +3,9 @@
   "version": "2.4.0",
   "description": "Discord bot for Amphoreus Universe synchronized in real time with Firebase Firestore and the community website.",
   "type": "module",
-  "main": "src/index.js",
+  "main": "index.js",
   "scripts": {
-    "start": "node src/index.js",
+    "start": "node index.js",
     "deploy": "node src/deploy-commands.js"
   },
   "dependencies": {

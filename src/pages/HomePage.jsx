@@ -261,52 +261,58 @@ export default function HomePage() {
           </div>
 
           <div className="stream-list">
-            {announcements.slice(0, 4).map((item, idx) => {
-              const isOpen = expandedDispatchId === item.id;
-              return (
-                <Reveal key={item.id} delay={idx * 70}>
-                  <article
-                    className="stream-row interactive"
-                    onClick={() => setExpandedDispatchId(isOpen ? null : item.id)}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                        <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}>
-                          {item.priority === 'pinned' ? `PINNED ${item.category.toUpperCase()}` : item.category.toUpperCase()}
-                        </span>
-                        <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                          {formatShortDate(item.createdAt)}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <TierBadge tier={item.authorTier} />
-                        <ChevronDown
-                          size={16}
-                          style={{
-                            transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-                            transition: 'transform 0.3s ease',
-                            color: 'var(--ink-muted)',
-                          }}
-                        />
-                      </div>
-                    </div>
-
-                    <h3 style={{ fontSize: '1.7rem', marginTop: '8px', lineHeight: 1.1 }}>{item.title}</h3>
-
-                    <div className={`accordion-body ${isOpen ? 'open' : ''}`}>
-                      <div className="accordion-inner">
-                        <p style={{ color: 'var(--ink-secondary)', marginTop: '12px', whiteSpace: 'pre-line', lineHeight: 1.7 }}>
-                          {item.body}
-                        </p>
-                        <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '12px' }}>
-                          Issued by {item.authorName}
+            {announcements.length === 0 ? (
+              <p style={{ color: 'var(--ink-muted)', padding: '24px 0', fontSize: '0.94rem' }}>
+                Belum ada pengumuman resmi. GOD dapat menerbitkan melalui <code>/announce</code> atau Admin Dashboard.
+              </p>
+            ) : (
+              announcements.slice(0, 4).map((item, idx) => {
+                const isOpen = expandedDispatchId === item.id;
+                return (
+                  <Reveal key={item.id} delay={idx * 70}>
+                    <article
+                      className="stream-row interactive"
+                      onClick={() => setExpandedDispatchId(isOpen ? null : item.id)}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                          <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}>
+                            {item.priority === 'pinned' ? `PINNED ${item.category.toUpperCase()}` : item.category.toUpperCase()}
+                          </span>
+                          <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                            {formatShortDate(item.createdAt)}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <TierBadge tier={item.authorTier} />
+                          <ChevronDown
+                            size={16}
+                            style={{
+                              transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                              transition: 'transform 0.3s ease',
+                              color: 'var(--ink-muted)',
+                            }}
+                          />
                         </div>
                       </div>
-                    </div>
-                  </article>
-                </Reveal>
-              );
-            })}
+
+                      <h3 style={{ fontSize: '1.7rem', marginTop: '8px', lineHeight: 1.1 }}>{item.title}</h3>
+
+                      <div className={`accordion-body ${isOpen ? 'open' : ''}`}>
+                        <div className="accordion-inner">
+                          <p style={{ color: 'var(--ink-secondary)', marginTop: '12px', whiteSpace: 'pre-line', lineHeight: 1.7 }}>
+                            {item.body}
+                          </p>
+                          <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '12px' }}>
+                            Issued by {item.authorName}
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  </Reveal>
+                );
+              })
+            )}
           </div>
         </div>
       </section>
@@ -424,34 +430,40 @@ export default function HomePage() {
             </div>
           </Reveal>
 
-          <FilmstripTrack>
-            {gallery.map((plate) => (
-              <figure
-                key={plate.id}
-                className="filmstrip-plate"
-                style={{ margin: 0 }}
-                onClick={() => navigate('galery')}
-              >
-                <div className="plate-frame" style={{ aspectRatio: '4 / 3' }}>
-                  <img src={plate.imageUrl} alt={plate.title} loading="lazy" draggable={false} />
-                </div>
-                <figcaption style={{ paddingTop: '14px', borderBottom: '1px solid var(--rule-hairline)', paddingBottom: '14px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                    <h3 style={{ fontSize: '1.45rem' }}>{plate.title}</h3>
-                    <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                      <Heart size={13} /> {plate.likes}
-                    </span>
+          {gallery.length === 0 ? (
+            <p style={{ color: 'var(--ink-muted)', padding: '24px 0', fontSize: '0.94rem' }}>
+              Belum ada karya galeri yang diunggah. Kirim melalui <code>/gallery</code> di Discord atau halaman Galery.
+            </p>
+          ) : (
+            <FilmstripTrack>
+              {gallery.map((plate) => (
+                <figure
+                  key={plate.id}
+                  className="filmstrip-plate"
+                  style={{ margin: 0 }}
+                  onClick={() => navigate('galery')}
+                >
+                  <div className="plate-frame" style={{ aspectRatio: '4 / 3' }}>
+                    <img src={plate.imageUrl} alt={plate.title} loading="lazy" draggable={false} />
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
-                    <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                      {plate.category} by {plate.artistName}
-                    </span>
-                    <TierBadge tier={plate.artistTier} />
-                  </div>
-                </figcaption>
-              </figure>
-            ))}
-          </FilmstripTrack>
+                  <figcaption style={{ paddingTop: '14px', borderBottom: '1px solid var(--rule-hairline)', paddingBottom: '14px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                      <h3 style={{ fontSize: '1.45rem' }}>{plate.title}</h3>
+                      <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                        <Heart size={13} /> {plate.likes}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
+                      <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                        {plate.category} by {plate.artistName}
+                      </span>
+                      <TierBadge tier={plate.artistTier} />
+                    </div>
+                  </figcaption>
+                </figure>
+              ))}
+            </FilmstripTrack>
+          )}
         </div>
       </section>
 
@@ -471,9 +483,9 @@ export default function HomePage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
                 <div className="tab-row">
                   {[
-                    ['both', 'Keduanya'],
                     ['chat', 'Chat'],
                     ['voice', 'Voice'],
+                    ['both', 'Chat & Voice'],
                   ].map(([id, label]) => (
                     <button
                       key={id}
@@ -501,7 +513,7 @@ export default function HomePage() {
                   <th>Citizen</th>
                   <th>Order</th>
                   <th>Level</th>
-                  <th>{homeLbMode === 'chat' ? 'Chat XP' : homeLbMode === 'voice' ? 'Voice XP' : 'Combined XP'}</th>
+                  <th>{homeLbMode === 'chat' ? 'Chat XP' : homeLbMode === 'voice' ? 'Voice XP' : 'Chat & Voice XP'}</th>
                   <th>Voice Time</th>
                 </tr>
               </thead>

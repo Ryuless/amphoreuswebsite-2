@@ -166,7 +166,7 @@ export default function GuildRegistrationForm({ onSuccess }) {
                 <span>
                   {submitting
                     ? 'Menyimpan ke Firebase...'
-                    : `Selesaikan Pendaftaran (+${getStarterCoinsForRace(selectedRace)} Coins, +25 Rep, Title Guild Pioneer)`}
+                    : `Selesaikan Pendaftaran (+${getStarterCoinsForRace(selectedRace)} Coins, +25 Rep)`}
                 </span>
               </button>
             </div>

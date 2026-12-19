@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Coins, Compass, Copy, Gamepad2, Lock, LogOut, Settings, Shield, User } from 'lucide-react';
+import { ChevronDown, Coins, Compass, Copy, Gamepad2, Lock, LogOut, Shield, User } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import ReputationBadge from './ReputationBadge';
 import TierBadge, { GodBadge } from './TierBadge';
@@ -225,40 +225,22 @@ export default function ProfileDropdown() {
             </button>
 
             {canAccessAdmin && (
-              <>
-                <button
-                  type="button"
-                  className="profile-menu-btn"
-                  onClick={() => {
-                    setOpen(false);
-                    setAdminTab('overview');
-                    navigate('admin');
-                  }}
-                  style={{ color: 'var(--accent-terracotta)' }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-                    <Shield size={15} />
-                    <span>Admin Dashboard</span>
-                  </span>
-                  <span className="mono" style={{ fontSize: '0.7rem' }}>{currentUser.tier}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="profile-menu-btn"
-                  onClick={() => {
-                    setOpen(false);
-                    setAdminTab('bot-settings');
-                    navigate('admin');
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-                    <Settings size={15} color="var(--accent-bronze)" />
-                    <span>Setting Bot</span>
-                  </span>
-                  <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--accent-laurel)' }}>LIVE</span>
-                </button>
-              </>
+              <button
+                type="button"
+                className="profile-menu-btn"
+                onClick={() => {
+                  setOpen(false);
+                  setAdminTab('overview');
+                  navigate('admin');
+                }}
+                style={{ color: 'var(--accent-terracotta)' }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+                  <Shield size={15} />
+                  <span>Admin Dashboard</span>
+                </span>
+                <span className="mono" style={{ fontSize: '0.7rem' }}>{currentUser.tier}</span>
+              </button>
             )}
 
             <button

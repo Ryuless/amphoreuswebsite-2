@@ -53,6 +53,15 @@ export default function GaleryPage() {
   );
 
   useEffect(() => {
+    if (!showSubmit) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setShowSubmit(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showSubmit]);
+
+  useEffect(() => {
     if (!selectedPlate) return undefined;
     const onKey = (e) => {
       if (e.key === 'Escape') setSelectedId(null);
@@ -92,75 +101,15 @@ export default function GaleryPage() {
                   setAuthModalOpen(true);
                   return;
                 }
-                setShowSubmit((v) => !v);
+                setShowSubmit(true);
               }}
             >
               <Plus size={16} />
-              <span>{showSubmit ? 'Close Submission' : 'Submit Artwork'}</span>
+              <span>Submit Artwork</span>
             </button>
           </div>
         </div>
       </section>
-
-      <div className={`accordion-body ${showSubmit ? 'open' : ''}`}>
-        <div className="accordion-inner">
-          <section className="band-deep" style={{ padding: '36px 0' }}>
-            <div className="wrap">
-              <form onSubmit={handleSubmit}>
-                <h2 style={{ fontSize: '1.85rem' }}>Publish New Galery Plate</h2>
-                <div className="inline-form-grid">
-                  <div className="field-stack">
-                    <label className="field-label" htmlFor="gal-title">Title</label>
-                    <input
-                      id="gal-title"
-                      required
-                      className="field-line"
-                      value={form.title}
-                      onChange={(e) => setForm({ ...form, title: e.target.value })}
-                      placeholder="Artwork title"
-                    />
-                  </div>
-                  <div className="field-stack">
-                    <label className="field-label" htmlFor="gal-cat">Category</label>
-                    <CustomSelect
-                      id="gal-cat"
-                      value={form.category}
-                      onChange={(val) => setForm({ ...form, category: val })}
-                      options={CATEGORIES.filter((c) => c !== 'All')}
-                    />
-                  </div>
-                  <div className="field-stack">
-                    <label className="field-label" htmlFor="gal-url">Image URL</label>
-                    <input
-                      id="gal-url"
-                      required
-                      type="url"
-                      className="field-line"
-                      value={form.imageUrl}
-                      onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-                      placeholder="https://..."
-                    />
-                  </div>
-                  <div className="field-stack">
-                    <label className="field-label" htmlFor="gal-cap">Caption</label>
-                    <input
-                      id="gal-cap"
-                      className="field-line"
-                      value={form.caption}
-                      onChange={(e) => setForm({ ...form, caption: e.target.value })}
-                      placeholder="Short lore note"
-                    />
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: '16px' }}>
-                  <button type="submit" className="action-primary">Publish Plate</button>
-                  <button type="button" className="action-subtle" onClick={() => setShowSubmit(false)}>Cancel</button>
-                </div>
-              </form>
-            </div>
-          </section>
-        </div>
-      </div>
 
       <section className="band-base">
         <div className="wrap">
@@ -377,6 +326,93 @@ export default function GaleryPage() {
                 <TierBadge tier={selectedPlate.artistTier} showRank />
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showSubmit && (
+        <div
+          className="scrim-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Publish New Galery Plate"
+          onClick={() => setShowSubmit(false)}
+        >
+          <div
+            className="center-sheet"
+            style={{ width: 'min(720px, 100%)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px' }}>
+              <div>
+                <span className="kicker">Exhibition Archive</span>
+                <h2 style={{ fontSize: '2.1rem', lineHeight: 1.05, marginTop: '4px' }}>Publish New Galery Plate</h2>
+              </div>
+              <button
+                type="button"
+                className="icon-action"
+                onClick={() => setShowSubmit(false)}
+                aria-label="Close Publish New Galery Plate popup"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} style={{ marginTop: '22px' }}>
+              <div className="inline-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+                <div className="field-stack">
+                  <label className="field-label" htmlFor="gal-title">Title</label>
+                  <input
+                    id="gal-title"
+                    required
+                    className="field-line"
+                    value={form.title}
+                    onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    placeholder="Artwork title"
+                  />
+                </div>
+                <div className="field-stack">
+                  <label className="field-label" htmlFor="gal-cat">Category</label>
+                  <CustomSelect
+                    id="gal-cat"
+                    value={form.category}
+                    onChange={(val) => setForm({ ...form, category: val })}
+                    options={CATEGORIES.filter((c) => c !== 'All')}
+                  />
+                </div>
+                <div className="field-stack">
+                  <label className="field-label" htmlFor="gal-url">Image URL</label>
+                  <input
+                    id="gal-url"
+                    required
+                    type="url"
+                    className="field-line"
+                    value={form.imageUrl}
+                    onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
+                    placeholder="https://..."
+                  />
+                </div>
+                <div className="field-stack">
+                  <label className="field-label" htmlFor="gal-cap">Caption</label>
+                  <input
+                    id="gal-cap"
+                    className="field-line"
+                    value={form.caption}
+                    onChange={(e) => setForm({ ...form, caption: e.target.value })}
+                    placeholder="Short lore note"
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px', flexWrap: 'wrap' }}>
+                <button type="button" className="action-subtle" onClick={() => setShowSubmit(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="action-primary">
+                  Publish Plate
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

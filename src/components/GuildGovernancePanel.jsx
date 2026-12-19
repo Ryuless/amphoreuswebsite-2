@@ -3,6 +3,7 @@ import { Award, CheckCircle2, Plus, Scale, ShieldAlert, Swords, Trash2, UserChec
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { GUILD_RANK_LADDER, evaluateRankPromotion } from '../utils/reputationHelpers';
 import CustomSelect from './CustomSelect';
+import PaginationBar from './PaginationBar';
 import ReputationBadge from './ReputationBadge';
 import TierBadge from './TierBadge';
 import TitleChip from './TitleChip';
@@ -59,6 +60,13 @@ export function TitleAtelierPanel() {
   const [selectedTitleId, setSelectedTitleId] = useState(titles[0]?.id || '');
   const [autoEquip, setAutoEquip] = useState(true);
 
+  const activeTargetUserId = leaderboard.some((m) => m.discordId === targetUserId)
+    ? targetUserId
+    : leaderboard[0]?.discordId || '';
+  const activeTitleId = titles.some((t) => t.id === selectedTitleId)
+    ? selectedTitleId
+    : titles[0]?.id || '';
+
   const memberOptions = leaderboard.map((m) => ({
     value: m.discordId,
     label: `${m.displayName} (@${m.username}) — ${m.tier}`,
@@ -87,8 +95,8 @@ export function TitleAtelierPanel() {
 
   const handleGrant = async (e) => {
     e.preventDefault();
-    if (!targetUserId || !selectedTitleId) return;
-    await grantTitleToMember(targetUserId, selectedTitleId, autoEquip);
+    if (!activeTargetUserId || !activeTitleId) return;
+    await grantTitleToMember(activeTargetUserId, activeTitleId, autoEquip);
   };
 
   return (
@@ -108,7 +116,7 @@ export function TitleAtelierPanel() {
             <label className="field-label" htmlFor="ttl-target-user">Target Citizen</label>
             <CustomSelect
               id="ttl-target-user"
-              value={targetUserId}
+              value={activeTargetUserId}
               onChange={setTargetUserId}
               options={memberOptions}
             />
@@ -117,7 +125,7 @@ export function TitleAtelierPanel() {
             <label className="field-label" htmlFor="ttl-select-item">Pilih Title</label>
             <CustomSelect
               id="ttl-select-item"
-              value={selectedTitleId}
+              value={activeTitleId}
               onChange={setSelectedTitleId}
               options={titleOptions}
             />
@@ -130,7 +138,12 @@ export function TitleAtelierPanel() {
             onChange={setAutoEquip}
             label="Langsung Pasang (Equip) di Profile Penerima"
           />
-          <button type="submit" className="action-primary">
+          <button
+            type="submit"
+            className="action-primary"
+            disabled={!activeTargetUserId || !activeTitleId}
+            style={{ opacity: activeTargetUserId && activeTitleId ? 1 : 0.45 }}
+          >
             <UserCheck size={15} />
             <span>Berikan Title ke Member</span>
           </button>
@@ -201,54 +214,60 @@ export function TitleAtelierPanel() {
 
       {/* Catalog List & Holders */}
       <div className="stream-list" style={{ marginTop: '24px' }}>
-        {titles.map((t) => {
-          const holders = leaderboard.filter((m) => (m.unlockedTitles || []).includes(t.id));
-          return (
-            <div key={t.id} className="stream-row" style={{ padding: '16px 0' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '14px' }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <TitleChip title={t} />
-                    <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                      {t.category} | dibuat oleh {t.createdBy} | {holders.length} pemegang
-                    </span>
-                  </div>
-                  <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: '6px' }}>
-                    {t.description}
-                  </p>
-
-                  {holders.length > 0 && (
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
-                      {holders.map((h) => (
-                        <button
-                          key={h.discordId}
-                          type="button"
-                          className="stats-sync-pill mono"
-                          style={{ padding: '3px 9px', fontSize: '0.68rem' }}
-                          title={`Klik untuk cabut "${t.name}" dari ${h.displayName}`}
-                          onClick={() => revokeTitleFromMember(h.discordId, t.id)}
-                        >
-                          <span>{h.displayName}</span>
-                          <X size={11} color="var(--accent-terracotta)" />
-                        </button>
-                      ))}
+        {titles.length === 0 ? (
+          <p style={{ color: 'var(--ink-muted)', padding: '16px 0' }}>
+            Belum ada Title dibuat. Buat Title pertama melalui form di atas atau command Discord <code>/title create</code>.
+          </p>
+        ) : (
+          titles.map((t) => {
+            const holders = leaderboard.filter((m) => (m.unlockedTitles || []).includes(t.id));
+            return (
+              <div key={t.id} className="stream-row" style={{ padding: '16px 0' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '14px' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      <TitleChip title={t} />
+                      <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                        {t.category} | dibuat oleh {t.createdBy} | {holders.length} pemegang
+                      </span>
                     </div>
-                  )}
-                </div>
+                    <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: '6px' }}>
+                      {t.description}
+                    </p>
 
-                <button
-                  type="button"
-                  className="icon-action"
-                  style={{ color: 'var(--accent-terracotta)' }}
-                  onClick={() => deleteTitle(t.id)}
-                  title="Hapus Title dari katalog"
-                >
-                  <Trash2 size={15} />
-                </button>
+                    {holders.length > 0 && (
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
+                        {holders.map((h) => (
+                          <button
+                            key={h.discordId}
+                            type="button"
+                            className="stats-sync-pill mono"
+                            style={{ padding: '3px 9px', fontSize: '0.68rem' }}
+                            title={`Klik untuk cabut "${t.name}" dari ${h.displayName}`}
+                            onClick={() => revokeTitleFromMember(h.discordId, t.id)}
+                          >
+                            <span>{h.displayName}</span>
+                            <X size={11} color="var(--accent-terracotta)" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="icon-action"
+                    style={{ color: 'var(--accent-terracotta)' }}
+                    onClick={() => deleteTitle(t.id)}
+                    title="Hapus Title dari katalog"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
     </div>
   );
@@ -372,6 +391,7 @@ export function GuildReputationAdminPanel() {
     amount: 75,
     reason: '',
   });
+  const [rosterPage, setRosterPage] = useState(1);
 
   const [qForm, setQForm] = useState({
     title: '',
@@ -389,14 +409,17 @@ export function GuildReputationAdminPanel() {
     label: `${m.displayName} (${m.reputation >= 0 ? `+${m.reputation}` : m.reputation} Rep)`,
   }));
 
-  const selectedMember = leaderboard.find((m) => m.discordId === repForm.discordId) || leaderboard[0];
+  const activeRepMemberId = leaderboard.some((m) => m.discordId === repForm.discordId)
+    ? repForm.discordId
+    : leaderboard[0]?.discordId || '';
+  const selectedMember = leaderboard.find((m) => m.discordId === activeRepMemberId) || leaderboard[0];
 
   const handleApplyRep = async (e) => {
     e.preventDefault();
-    if (!repForm.discordId) return;
+    if (!activeRepMemberId) return;
     const mag = Math.abs(Number(repForm.amount) || 50);
     const delta = repForm.mode === 'judge' ? -mag : mag;
-    await adjustReputation(repForm.discordId, {
+    await adjustReputation(activeRepMemberId, {
       delta,
       reason: repForm.reason,
       mode: repForm.mode,
@@ -442,23 +465,29 @@ export function GuildReputationAdminPanel() {
         </div>
 
         <div className="stream-list">
-          {[...adventurers]
-            .sort((a, b) => {
-              const pa = a.rankRequest?.status === 'pending' ? 1 : 0;
-              const pb = b.rankRequest?.status === 'pending' ? 1 : 0;
-              return pb - pa;
-            })
-            .map((adv) => {
-              const memberRec = leaderboard.find((m) => m.discordId === adv.discordId);
-              return (
-                <AdventurerVerificationRow
-                  key={`${adv.id}-${adv.guildRank || 'F'}-${adv.rankRequest?.status || 'none'}`}
-                  adv={adv}
-                  memberRec={memberRec}
-                  verifyPromoteAdventurer={verifyPromoteAdventurer}
-                />
-              );
-            })}
+          {adventurers.length === 0 ? (
+            <p style={{ color: 'var(--ink-muted)', padding: '12px 0' }}>
+              Belum ada Adventurer terdaftar untuk diverifikasi.
+            </p>
+          ) : (
+            [...adventurers]
+              .sort((a, b) => {
+                const pa = a.rankRequest?.status === 'pending' ? 1 : 0;
+                const pb = b.rankRequest?.status === 'pending' ? 1 : 0;
+                return pb - pa;
+              })
+              .map((adv) => {
+                const memberRec = leaderboard.find((m) => m.discordId === adv.discordId);
+                return (
+                  <AdventurerVerificationRow
+                    key={`${adv.id}-${adv.guildRank || 'F'}-${adv.rankRequest?.status || 'none'}`}
+                    adv={adv}
+                    memberRec={memberRec}
+                    verifyPromoteAdventurer={verifyPromoteAdventurer}
+                  />
+                );
+              })
+          )}
         </div>
       </div>
 
@@ -474,7 +503,7 @@ export function GuildReputationAdminPanel() {
             <label className="field-label" htmlFor="rep-member">Target Citizen</label>
             <CustomSelect
               id="rep-member"
-              value={repForm.discordId}
+              value={activeRepMemberId}
               onChange={(val) => setRepForm({ ...repForm, discordId: val })}
               options={memberOptions}
             />
@@ -641,102 +670,133 @@ export function GuildReputationAdminPanel() {
         <div>
           <h4 style={{ fontSize: '1.25rem', marginBottom: '10px' }}>Papan Quest Aktif ({quests.length})</h4>
           <div className="stream-list">
-            {quests.map((q) => (
-              <div key={q.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '12px 0' }}>
-                <div>
-                  <div style={{ fontWeight: 600 }}>{q.title}</div>
-                  <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
-                    {q.cycle.toUpperCase()} | +{q.rewardXp} XP | +{q.rewardCoins} Coins | {q.rewardRep >= 0 ? `+${q.rewardRep}` : q.rewardRep} Rep
+            {quests.length === 0 ? (
+              <p style={{ color: 'var(--ink-muted)', padding: '12px 0' }}>
+                Belum ada quest diterbitkan. Buat quest baru menggunakan form di atas.
+              </p>
+            ) : (
+              quests.map((q) => (
+                <div key={q.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '12px 0' }}>
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{q.title}</div>
+                    <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                      {q.cycle.toUpperCase()} | +{q.rewardXp} XP | +{q.rewardCoins} Coins | {q.rewardRep >= 0 ? `+${q.rewardRep}` : q.rewardRep} Rep
+                    </div>
                   </div>
+                  <button type="button" className="icon-action" style={{ color: 'var(--accent-terracotta)' }} onClick={() => deleteQuest(q.id)}>
+                    <Trash2 size={14} />
+                  </button>
                 </div>
-                <button type="button" className="icon-action" style={{ color: 'var(--accent-terracotta)' }} onClick={() => deleteQuest(q.id)}>
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
 
         <div>
           <h4 style={{ fontSize: '1.25rem', marginBottom: '10px' }}>Riwayat Reputasi &amp; Judgement ({reputationLogs.length})</h4>
           <div className="stream-list">
-            {reputationLogs.slice(0, 8).map((l) => (
-              <div key={l.id} className="stream-row" style={{ padding: '12px 0' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
-                    {l.delta < 0 ? <ShieldAlert size={13} color="var(--accent-terracotta)" /> : <Award size={13} color="var(--accent-laurel)" />}
-                    {l.targetName}
-                  </span>
-                  <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 700, color: l.delta < 0 ? 'var(--accent-terracotta)' : 'var(--accent-laurel)' }}>
-                    {l.delta >= 0 ? `+${l.delta}` : l.delta} Rep
-                  </span>
+            {reputationLogs.length === 0 ? (
+              <p style={{ color: 'var(--ink-muted)', padding: '12px 0' }}>
+                Belum ada riwayat reputasi maupun judgement tercatat.
+              </p>
+            ) : (
+              reputationLogs.slice(0, 8).map((l) => (
+                <div key={l.id} className="stream-row" style={{ padding: '12px 0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+                      {l.delta < 0 ? <ShieldAlert size={13} color="var(--accent-terracotta)" /> : <Award size={13} color="var(--accent-laurel)" />}
+                      {l.targetName}
+                    </span>
+                    <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 700, color: l.delta < 0 ? 'var(--accent-terracotta)' : 'var(--accent-laurel)' }}>
+                      {l.delta >= 0 ? `+${l.delta}` : l.delta} Rep
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '3px' }}>
+                    {l.reason} — <span className="mono">{l.actorName}</span>
+                  </div>
                 </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '3px' }}>
-                  {l.reason} — <span className="mono">{l.actorName}</span>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       </div>
 
       {/* Citizen Reputation Roster Summary */}
-      <div className="ledger-table-wrap" style={{ marginTop: '28px' }}>
-        <table className="ledger-table">
-          <thead>
-            <tr>
-              <th>Citizen</th>
-              <th>Title</th>
-              <th>Reputasi</th>
-              <th>Coins</th>
-              <th>Aksi Cepat Dewan</th>
-            </tr>
-          </thead>
-          <tbody>
-            {leaderboard.map((m) => (
-              <tr key={m.id}>
-                <td>
-                  <div style={{ fontWeight: 600 }}>{m.displayName}</div>
-                  <TierBadge tier={m.tier} />
-                </td>
-                <td>
-                  {getTitleById(m.equippedTitleId) ? (
-                    <TitleChip title={getTitleById(m.equippedTitleId)} compact />
-                  ) : (
-                    <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>-</span>
-                  )}
-                </td>
-                <td>
-                  <ReputationBadge reputation={m.reputation ?? 0} />
-                </td>
-                <td className="mono" style={{ fontWeight: 600, color: 'var(--accent-bronze)' }}>
-                  {(m.coins ?? 250).toLocaleString()}
-                </td>
-                <td>
-                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="action-outline"
-                      style={{ padding: '4px 8px', fontSize: '0.74rem' }}
-                      onClick={() => adjustReputation(m.discordId, { delta: 50, reason: 'Apresiasi Cepat GOD', mode: 'commend' })}
-                    >
-                      +50 Rep
-                    </button>
-                    <button
-                      type="button"
-                      className="action-subtle"
-                      style={{ padding: '4px 8px', fontSize: '0.74rem', color: 'var(--accent-terracotta)' }}
-                      onClick={() => adjustReputation(m.discordId, { delta: -150, reason: 'Sanction Cepat Dewan GOD', mode: 'judge' })}
-                    >
-                      Judge -150
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {(() => {
+        const pageSize = 10;
+        const totalPages = Math.max(1, Math.ceil(leaderboard.length / pageSize));
+        const safeRosterPage = Math.min(rosterPage, totalPages);
+        const startIdx = (safeRosterPage - 1) * pageSize;
+        const pagedRoster = leaderboard.slice(startIdx, startIdx + pageSize);
+        return (
+          <>
+            <div className="ledger-table-wrap" style={{ marginTop: '28px' }}>
+              <table className="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Citizen</th>
+                    <th>Title</th>
+                    <th>Reputasi</th>
+                    <th>Coins</th>
+                    <th>Aksi Cepat Dewan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedRoster.map((m) => (
+                    <tr key={m.id}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{m.displayName}</div>
+                        <TierBadge tier={m.tier} />
+                      </td>
+                      <td>
+                        {getTitleById(m.equippedTitleId) ? (
+                          <TitleChip title={getTitleById(m.equippedTitleId)} compact />
+                        ) : (
+                          <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>-</span>
+                        )}
+                      </td>
+                      <td>
+                        <ReputationBadge reputation={m.reputation ?? 0} />
+                      </td>
+                      <td className="mono" style={{ fontWeight: 600, color: 'var(--accent-bronze)' }}>
+                        {(m.coins ?? 250).toLocaleString()}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="action-outline"
+                            style={{ padding: '4px 8px', fontSize: '0.74rem' }}
+                            onClick={() => adjustReputation(m.discordId, { delta: 50, reason: 'Apresiasi Cepat GOD', mode: 'commend' })}
+                          >
+                            +50 Rep
+                          </button>
+                          <button
+                            type="button"
+                            className="action-subtle"
+                            style={{ padding: '4px 8px', fontSize: '0.74rem', color: 'var(--accent-terracotta)' }}
+                            onClick={() => adjustReputation(m.discordId, { delta: -150, reason: 'Sanction Cepat Dewan GOD', mode: 'judge' })}
+                          >
+                            Judge -150
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <PaginationBar
+              page={safeRosterPage}
+              totalItems={leaderboard.length}
+              pageSize={pageSize}
+              itemLabel="user"
+              onPageChange={setRosterPage}
+            />
+          </>
+        );
+      })()}
     </div>
   );
 }

@@ -58,6 +58,11 @@ const DEFAULT_CONFIG = {
 
 let runtimeConfig = structuredClone(DEFAULT_CONFIG);
 const discoveredBotIds = new Set();
+let onConfigUpdateCallback = null;
+
+export function setOnBotConfigUpdate(fn) {
+  onConfigUpdateCallback = typeof fn === 'function' ? fn : null;
+}
 
 export function addKnownBotIds(ids = []) {
   for (const id of ids) {
@@ -149,6 +154,20 @@ export function isGuildAuthorized(guildId) {
   return runtimeConfig.activeGuildId === guildId;
 }
 
+export async function resolveChannelWithParent(guild, stateChannel = null, channelId = null) {
+  let ch = stateChannel || (channelId ? guild?.channels?.cache?.get(channelId) : null);
+  const targetId = channelId || ch?.id;
+  if (guild && targetId && (!ch || (!ch.parentId && !ch.parent))) {
+    try {
+      const fetched = await guild.channels.fetch(targetId);
+      if (fetched) ch = fetched;
+    } catch {
+      // Channel might already have been deleted (e.g., TempVoice teardown)
+    }
+  }
+  return ch || null;
+}
+
 export function isChannelAllowedForActivity(channel, activityType = 'chat') {
   if (!channel) return false;
   const cfg = getBotConfig();
@@ -157,20 +176,21 @@ export function isChannelAllowedForActivity(channel, activityType = 'chat') {
   const targets = Array.isArray(cfg.activityTargets) ? cfg.activityTargets : [];
   if (targets.length === 0) return false;
 
-  const candidateIds = new Set(
-    [channel.id, channel.parentId, channel.parent?.parentId]
-      .filter(Boolean)
-      .map((id) => String(id).trim())
-  );
+  const parentId = String(channel.parentId || channel.parent?.id || '').trim();
+  const grandParentId = String(channel.parent?.parentId || '').trim();
+  const channelId = String(channel.id || '').trim();
+  const candidateIds = new Set([channelId, parentId, grandParentId].filter(Boolean));
 
   for (const rule of targets) {
-    const ruleId = String(rule?.id || '').trim();
+    const rawId = String(rule?.id || '').trim();
+    const idMatch = rawId.match(/\d{17,22}/);
+    const ruleId = idMatch ? idMatch[0] : rawId;
     if (!ruleId) continue;
     const scope = String(rule?.scope || 'both').toLowerCase();
     if (scope !== 'both' && scope !== activityType) continue;
 
     if (rule.kind === 'category') {
-      if (String(channel.parentId || '') === ruleId || String(channel.parent?.parentId || '') === ruleId) {
+      if (parentId === ruleId || grandParentId === ruleId || channelId === ruleId) {
         return true;
       }
     } else if (candidateIds.has(ruleId)) {
@@ -261,6 +281,9 @@ export function startBotConfigListener(client) {
         activityTargets: Array.isArray(data?.activityTargets) ? data.activityTargets : [],
       };
       applyPresence(runtimeConfig);
+      if (onConfigUpdateCallback) {
+        Promise.resolve(onConfigUpdateCallback(runtimeConfig)).catch(() => {});
+      }
     },
     (err) => {
       console.error('[BotConfig] Firestore listener error:', err.message);

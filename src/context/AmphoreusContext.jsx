@@ -3,17 +3,6 @@ import {
   INITIAL_ACTIVITY_STATS,
   INITIAL_BOT_CONFIG,
   INITIAL_BOT_STATUS,
-  SEED_ADVENTURERS,
-  SEED_AGENDA,
-  SEED_ANNOUNCEMENTS,
-  SEED_EVENTS,
-  SEED_GALLERY,
-  SEED_GAMES_CONNECTIONS,
-  SEED_LEADERBOARD,
-  SEED_QUESTS,
-  SEED_REPUTATION_LOGS,
-  SEED_STAFF,
-  SEED_TITLES,
   TIER_ORDER,
   isGodTier,
 } from '../data/seedData';
@@ -48,14 +37,18 @@ import {
   saveSession,
 } from '../utils/discordAuth';
 
-const STORAGE_KEY = 'amphoreus_realtime_store_v4';
-const CHANNEL_NAME = 'amphoreus_realtime_channel_v4';
+const STORAGE_KEY = 'amphoreus_realtime_store_v5';
+const LEGACY_STORAGE_KEY = 'amphoreus_realtime_store_v4';
+const CHANNEL_NAME = 'amphoreus_realtime_channel_v5';
 const THEME_KEY = 'amphoreus_theme_v2';
 
 const AmphoreusContext = createContext(null);
 
 function loadLocalStore() {
   try {
+    if (localStorage.getItem(LEGACY_STORAGE_KEY)) {
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+    }
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     return JSON.parse(raw);
@@ -80,27 +73,40 @@ export function AmphoreusProvider({ children }) {
   const firebaseEnabled = isFirebaseConfigured();
 
   const initialLocal = useMemo(() => loadLocalStore(), []);
-  const [staff, setStaff] = useState(() => (firebaseEnabled ? [] : initialLocal?.staff || SEED_STAFF));
+  const [staff, setStaff] = useState(() => (firebaseEnabled ? [] : initialLocal?.staff || []));
   const [leaderboard, setLeaderboard] = useState(() =>
-    firebaseEnabled ? [] : initialLocal?.leaderboard || SEED_LEADERBOARD
+    firebaseEnabled ? [] : initialLocal?.leaderboard || []
   );
-  const [events, setEvents] = useState(() => initialLocal?.events || SEED_EVENTS);
-  const [agenda, setAgenda] = useState(() => initialLocal?.agenda || SEED_AGENDA);
-  const [announcements, setAnnouncements] = useState(() => initialLocal?.announcements || SEED_ANNOUNCEMENTS);
-  const [gallery, setGallery] = useState(() => initialLocal?.gallery || SEED_GALLERY);
+  const [events, setEvents] = useState(() => (firebaseEnabled ? [] : initialLocal?.events || []));
+  const [agenda, setAgenda] = useState(() => (firebaseEnabled ? [] : initialLocal?.agenda || []));
+  const [announcements, setAnnouncements] = useState(() =>
+    firebaseEnabled ? [] : initialLocal?.announcements || []
+  );
+  const [gallery, setGallery] = useState(() => (firebaseEnabled ? [] : initialLocal?.gallery || []));
   const [gamesConnections, setGamesConnections] = useState(() =>
-    firebaseEnabled ? [] : initialLocal?.gamesConnections || SEED_GAMES_CONNECTIONS
+    firebaseEnabled ? [] : initialLocal?.gamesConnections || []
   );
-  const [botStatus, setBotStatus] = useState(() => initialLocal?.botStatus || INITIAL_BOT_STATUS);
-  const [pingHistory, setPingHistory] = useState(() => [
-    initialLocal?.botStatus?.pingMs || INITIAL_BOT_STATUS.pingMs,
-  ]);
-  const [botConfig, setBotConfig] = useState(() => initialLocal?.botConfig || INITIAL_BOT_CONFIG);
-  const [activityStats, setActivityStats] = useState(() => initialLocal?.activityStats || INITIAL_ACTIVITY_STATS);
-  const [titles, setTitles] = useState(() => initialLocal?.titles || SEED_TITLES);
-  const [quests, setQuests] = useState(() => initialLocal?.quests || SEED_QUESTS);
-  const [adventurers, setAdventurers] = useState(() => initialLocal?.adventurers || SEED_ADVENTURERS);
-  const [reputationLogs, setReputationLogs] = useState(() => initialLocal?.reputationLogs || SEED_REPUTATION_LOGS);
+  const [botStatus, setBotStatus] = useState(() =>
+    firebaseEnabled ? INITIAL_BOT_STATUS : initialLocal?.botStatus || INITIAL_BOT_STATUS
+  );
+  const [pingHistory, setPingHistory] = useState(() => {
+    if (firebaseEnabled) return [];
+    return initialLocal?.botStatus?.pingMs ? [initialLocal.botStatus.pingMs] : [];
+  });
+  const [botConfig, setBotConfig] = useState(() =>
+    firebaseEnabled ? INITIAL_BOT_CONFIG : initialLocal?.botConfig || INITIAL_BOT_CONFIG
+  );
+  const [activityStats, setActivityStats] = useState(() =>
+    firebaseEnabled ? INITIAL_ACTIVITY_STATS : initialLocal?.activityStats || INITIAL_ACTIVITY_STATS
+  );
+  const [titles, setTitles] = useState(() => (firebaseEnabled ? [] : initialLocal?.titles || []));
+  const [quests, setQuests] = useState(() => (firebaseEnabled ? [] : initialLocal?.quests || []));
+  const [adventurers, setAdventurers] = useState(() =>
+    firebaseEnabled ? [] : initialLocal?.adventurers || []
+  );
+  const [reputationLogs, setReputationLogs] = useState(() =>
+    firebaseEnabled ? [] : initialLocal?.reputationLogs || []
+  );
 
   const [currentUser, setCurrentUser] = useState(() => loadSavedSession());
   const [initialOAuth] = useState(() => parseDiscordHashToken());
@@ -144,7 +150,6 @@ export function AmphoreusProvider({ children }) {
   }, []);
 
   const broadcastRef = useRef(null);
-  const pingRef = useRef(botStatus.pingMs || 34);
 
   const notify = useCallback((message, tone = 'info') => {
     const id = Date.now();
@@ -251,7 +256,7 @@ export function AmphoreusProvider({ children }) {
         'startsAt',
         'asc',
         (items) => {
-          if (items.length > 0) setEvents(items);
+          setEvents(items || []);
         },
         handleErr
       ),
@@ -260,7 +265,7 @@ export function AmphoreusProvider({ children }) {
         'dateISO',
         'asc',
         (items) => {
-          if (items.length > 0) setAgenda(items);
+          setAgenda(items || []);
         },
         handleErr
       ),
@@ -269,7 +274,7 @@ export function AmphoreusProvider({ children }) {
         'createdAt',
         'desc',
         (items) => {
-          if (items.length > 0) setAnnouncements(items);
+          setAnnouncements(items || []);
         },
         handleErr
       ),
@@ -278,7 +283,7 @@ export function AmphoreusProvider({ children }) {
         'createdAt',
         'desc',
         (items) => {
-          if (items.length > 0) setGallery(items);
+          setGallery(items || []);
         },
         handleErr
       ),
@@ -319,15 +324,19 @@ export function AmphoreusProvider({ children }) {
         'system',
         'activityStats',
         (docData) => {
-          setActivityStats((prev) => ({
-            ...prev,
-            ...docData,
-            daily: { ...(prev.daily || {}), ...(docData.daily || {}) },
-            weekly: { ...(prev.weekly || {}), ...(docData.weekly || {}) },
-            hourlyByDate: { ...(prev.hourlyByDate || {}), ...(docData.hourlyByDate || {}) },
-            channels: { ...(prev.channels || {}), ...(docData.channels || {}) },
-            liveVoiceRooms: { ...(prev.liveVoiceRooms || {}), ...(docData.liveVoiceRooms || {}) },
-          }));
+          setActivityStats({
+            hourlyByDate: docData.hourlyByDate || {},
+            daily: docData.daily || {},
+            weekly: docData.weekly || {},
+            channels: docData.channels || {},
+            liveFeed: Array.isArray(docData.liveFeed) ? docData.liveFeed : [],
+            liveVoiceRooms: docData.liveVoiceRooms || {
+              totalActive: 0,
+              peakToday: 0,
+              peakDayKey: getDayKey(),
+            },
+            updatedAt: docData.updatedAt || null,
+          });
         },
         handleErr
       ),
@@ -336,7 +345,7 @@ export function AmphoreusProvider({ children }) {
         'createdAt',
         'desc',
         (items) => {
-          if (items.length > 0) setTitles(items);
+          setTitles(items || []);
         },
         handleErr
       ),
@@ -345,7 +354,7 @@ export function AmphoreusProvider({ children }) {
         null,
         null,
         (items) => {
-          if (items.length > 0) setQuests(items);
+          setQuests(items || []);
         },
         handleErr
       ),
@@ -354,7 +363,7 @@ export function AmphoreusProvider({ children }) {
         null,
         null,
         (items) => {
-          setAdventurers(items);
+          setAdventurers(items || []);
           setAdventurersHydrated(true);
         },
         (err) => {
@@ -367,7 +376,7 @@ export function AmphoreusProvider({ children }) {
         'createdAt',
         'desc',
         (items) => {
-          if (items.length > 0) setReputationLogs(items);
+          setReputationLogs(items || []);
         },
         handleErr
       ),
@@ -379,79 +388,6 @@ export function AmphoreusProvider({ children }) {
       });
     };
   }, [firebaseEnabled]);
-
-  // Simulated realtime bot telemetry & chat/voice heartbeat when in preview mode
-  useEffect(() => {
-    if (firebaseEnabled) return undefined;
-    const textKeys = ['ch-agora-chat', 'ch-hsr-amphoreus', 'ch-lfg-sanctum', 'ch-lore-chronicles'];
-    const voiceKeys = ['vc-agora-hall', 'vc-colosseum', 'vc-star-rail', 'vc-midnight'];
-    const sampleActors = [
-      { actor: 'Castorice', tier: 'Olimpus', ch: '#lore-chronicles' },
-      { actor: 'Mydei of Castrum', tier: 'Titan', ch: 'Colosseum Stage' },
-      { actor: 'Aglaea Weaver', tier: 'Demigod', ch: '#agora-chat' },
-      { actor: 'Phainon Dawn', tier: 'Mortal', ch: '#lfg-sanctum' },
-      { actor: 'Selene Kaelis', tier: 'Primodial', ch: '#hsr-amphoreus' },
-    ];
-
-    const timer = setInterval(() => {
-      const nextPing = Math.max(16, Math.min(62, pingRef.current + Math.round((Math.random() - 0.5) * 10)));
-      pingRef.current = nextPing;
-      setPingHistory((hist) => [...hist.slice(-15), nextPing]);
-
-      let nextVoiceTotal = 27;
-      setBotStatus((prev) => {
-        nextVoiceTotal = botConfig.connected
-          ? Math.max(8, prev.voiceActiveCount + Math.round((Math.random() - 0.5) * 2))
-          : 0;
-        return {
-          ...prev,
-          online: Boolean(botConfig.connected),
-          pingMs: nextPing,
-          onlineCount: botConfig.connected
-            ? Math.max(240, prev.onlineCount + Math.round((Math.random() - 0.5) * 4))
-            : 0,
-          voiceActiveCount: nextVoiceTotal,
-          lastHeartbeat: new Date().toISOString(),
-        };
-      });
-
-      if (botConfig.connected) {
-        const chatDelta = Math.floor(Math.random() * 3) + 1;
-        const voiceDelta = Math.random() < 0.65 ? Math.floor(Math.random() * 2) + 1 : 0;
-        const xpDelta = chatDelta * 18 + voiceDelta * 12;
-        const commandsDelta = Math.random() < 0.25 ? 1 : 0;
-        const pickedText = textKeys[Math.floor(Math.random() * textKeys.length)];
-        const pickedVoice = voiceKeys[Math.floor(Math.random() * voiceKeys.length)];
-        const shouldEmitPulse = Math.random() < 0.45;
-        const sample = sampleActors[Math.floor(Math.random() * sampleActors.length)];
-
-        setActivityStats((prev) =>
-          applyRealtimeActivityPulse(prev, {
-            chatDelta,
-            voiceDelta,
-            xpDelta,
-            commandsDelta,
-            textChannelId: pickedText,
-            voiceChannelId: pickedVoice,
-            nextVoiceTotal,
-            pulse: shouldEmitPulse
-              ? {
-                  type: voiceDelta > 0 && Math.random() < 0.45 ? 'voice' : 'chat',
-                  actor: sample.actor,
-                  tier: sample.tier,
-                  detail:
-                    voiceDelta > 0 && Math.random() < 0.45
-                      ? `Aktif di voice channel (${voiceDelta} mnt terakumulasi)`
-                      : `${sample.ch} mengirim ${chatDelta} pesan baru`,
-                  metric: `+${xpDelta} XP`,
-                }
-              : null,
-          })
-        );
-      }
-    }, 4500);
-    return () => clearInterval(timer);
-  }, [firebaseEnabled, botConfig.connected]);
 
   const getMemberAdventurer = useCallback(
     (discordId, username) =>
@@ -1536,19 +1472,15 @@ export function AmphoreusProvider({ children }) {
       const starterCoins = getStarterCoinsForRace(guildRace);
       await mutateLeaderboardRecord(
         resolvedUser.discordId,
-        (cur) => {
-          const unlocked = Array.isArray(cur.unlockedTitles) ? cur.unlockedTitles : [];
-          const nextUnlocked = unlocked.includes('ttl-guild-initiate') ? unlocked : [...unlocked, 'ttl-guild-initiate'];
-          return {
-            guildRace,
-            guildClass,
-            guildRank: already?.guildRank || 'F',
-            coins: (cur.coins ?? 0) + starterCoins,
-            reputation: (cur.reputation ?? 0) + 25,
-            unlockedTitles: nextUnlocked,
-            equippedTitleId: cur.equippedTitleId || 'ttl-guild-initiate',
-          };
-        },
+        (cur) => ({
+          guildRace,
+          guildClass,
+          guildRank: already?.guildRank || 'F',
+          coins: (cur.coins ?? 0) + starterCoins,
+          reputation: (cur.reputation ?? 0) + 25,
+          unlockedTitles: Array.isArray(cur.unlockedTitles) ? cur.unlockedTitles : [],
+          equippedTitleId: cur.equippedTitleId || '',
+        }),
         resolvedUser
       );
 
@@ -1564,7 +1496,7 @@ export function AmphoreusProvider({ children }) {
         })
       );
 
-      notify(`Pendaftaran selesai! Ras ${guildRace} · Class ${guildClass} · Rank F (+${starterCoins} Coins, +25 Rep, Title Guild Pioneer).`, 'success');
+      notify(`Pendaftaran selesai! Ras ${guildRace} · Class ${guildClass} · Rank F (+${starterCoins} Coins, +25 Rep).`, 'success');
       return true;
     },
     [adventurers, firebaseEnabled, mutateLeaderboardRecord, notify, persistAndBroadcast, resolvedUser]
@@ -1995,62 +1927,54 @@ export function AmphoreusProvider({ children }) {
 
   const seedFirestoreFromPreview = useCallback(async () => {
     if (!firebaseEnabled) {
-      notify('Configure Firebase keys in .env first to push seed data.', 'info');
+      notify('Configure Firebase keys in .env first.', 'info');
       return;
     }
     try {
-      await Promise.all([
-        ...SEED_EVENTS.map((item) => fbSetDoc('events', item.id, item)),
-        ...SEED_AGENDA.map((item) => fbSetDoc('agenda', item.id, item)),
-        ...SEED_ANNOUNCEMENTS.map((item) => fbSetDoc('announcements', item.id, item)),
-        ...SEED_GALLERY.map((item) => fbSetDoc('gallery', item.id, item)),
-        ...SEED_TITLES.map((item) => fbSetDoc('titles', item.id, item)),
-        ...SEED_QUESTS.map((item) => fbSetDoc('quests', item.id, item)),
-        ...SEED_ADVENTURERS.map((item) => fbSetDoc('adventurers', item.id, item)),
-        ...SEED_REPUTATION_LOGS.map((item) => fbSetDoc('reputationLogs', item.id, item)),
-        fbSetDoc('system', 'botStatus', INITIAL_BOT_STATUS),
-        fbSetDoc('system', 'botConfig', INITIAL_BOT_CONFIG),
-        fbSetDoc('system', 'activityStats', INITIAL_ACTIVITY_STATS),
-      ]);
-      notify('Seeded all Amphoreus collections into Firebase Firestore.', 'success');
+      await fbSetDoc('system', 'botConfig', INITIAL_BOT_CONFIG);
+      notify('Synchronized clean botConfig defaults to Firestore without dummy items.', 'success');
     } catch (err) {
-      notify(`Failed to seed Firestore: ${err.message}`, 'error');
+      notify(`Failed to sync Firestore config: ${err.message}`, 'error');
     }
   }, [firebaseEnabled, notify]);
 
   const resetPreviewData = useCallback(() => {
-    setStaff(SEED_STAFF);
-    setLeaderboard(SEED_LEADERBOARD);
-    setEvents(SEED_EVENTS);
-    setAgenda(SEED_AGENDA);
-    setAnnouncements(SEED_ANNOUNCEMENTS);
-    setGallery(SEED_GALLERY);
-    setGamesConnections(SEED_GAMES_CONNECTIONS);
+    if (firebaseEnabled) {
+      notify('Live Firebase mode aktif — semua data dibaca langsung dari Firestore.', 'info');
+      return;
+    }
+    setStaff([]);
+    setLeaderboard([]);
+    setEvents([]);
+    setAgenda([]);
+    setAnnouncements([]);
+    setGallery([]);
+    setGamesConnections([]);
     setBotStatus(INITIAL_BOT_STATUS);
     setBotConfig(INITIAL_BOT_CONFIG);
     setActivityStats(INITIAL_ACTIVITY_STATS);
-    setTitles(SEED_TITLES);
-    setQuests(SEED_QUESTS);
-    setAdventurers(SEED_ADVENTURERS);
-    setReputationLogs(SEED_REPUTATION_LOGS);
+    setTitles([]);
+    setQuests([]);
+    setAdventurers([]);
+    setReputationLogs([]);
     saveLocalStore({
-      staff: SEED_STAFF,
-      leaderboard: SEED_LEADERBOARD,
-      events: SEED_EVENTS,
-      agenda: SEED_AGENDA,
-      announcements: SEED_ANNOUNCEMENTS,
-      gallery: SEED_GALLERY,
-      gamesConnections: SEED_GAMES_CONNECTIONS,
+      staff: [],
+      leaderboard: [],
+      events: [],
+      agenda: [],
+      announcements: [],
+      gallery: [],
+      gamesConnections: [],
       botStatus: INITIAL_BOT_STATUS,
       botConfig: INITIAL_BOT_CONFIG,
       activityStats: INITIAL_ACTIVITY_STATS,
-      titles: SEED_TITLES,
-      quests: SEED_QUESTS,
-      adventurers: SEED_ADVENTURERS,
-      reputationLogs: SEED_REPUTATION_LOGS,
+      titles: [],
+      quests: [],
+      adventurers: [],
+      reputationLogs: [],
     });
-    notify('Restored default Amphoreus Chronicle dataset.', 'info');
-  }, [notify]);
+    notify('Local cache dibersihkan — tidak ada data dummy.', 'info');
+  }, [firebaseEnabled, notify]);
 
   const value = {
     // State

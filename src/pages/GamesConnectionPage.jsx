@@ -188,12 +188,14 @@ export default function GamesConnectionPage() {
 
       <section className="band-base">
         <div className="wrap">
-          <div className="filter-strip">
-            <div className="tab-row">
+          <div className="filter-strip-games">
+            <div className="tab-row" role="tablist" aria-label="Filter game">
               {GAMES.map((g) => (
                 <button
                   key={g}
                   type="button"
+                  role="tab"
+                  aria-selected={gameFilter === g}
                   className={`tab-btn ${gameFilter === g ? 'active' : ''}`}
                   onClick={() => {
                     setGameFilter(g);
@@ -206,44 +208,56 @@ export default function GamesConnectionPage() {
                 </button>
               ))}
             </div>
+          </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-              <div className="tab-row">
-                {STATUS_FILTERS.map((sf) => (
-                  <button
-                    key={sf.id}
-                    type="button"
-                    className={`tab-btn ${statusFilter === sf.id ? 'active' : ''}`}
-                    onClick={() => setStatusFilter(sf.id)}
-                  >
-                    {sf.label}
-                  </button>
-                ))}
-              </div>
-
-              {showCompetitiveFilter && (
-                <div className="tab-row">
-                  {PLAY_MODE_FILTERS.map((pm) => (
+          <div className="filter-subbar">
+            <div className="filter-controls-wrap">
+              <div className="filter-group">
+                <span className="filter-group-label mono">Status</span>
+                <div className="stats-pill-group" role="tablist" aria-label="Filter status bermain">
+                  {STATUS_FILTERS.map((sf) => (
                     <button
-                      key={pm}
+                      key={sf.id}
                       type="button"
-                      className={`tab-btn ${playModeFilter === pm ? 'active' : ''}`}
-                      onClick={() => setPlayModeFilter(pm)}
+                      role="tab"
+                      aria-selected={statusFilter === sf.id}
+                      className={`stats-pill-btn ${statusFilter === sf.id ? 'active' : ''}`}
+                      onClick={() => setStatusFilter(sf.id)}
                     >
-                      {pm === 'All' ? 'All Style' : pm}
+                      {sf.id === 'all' ? 'All' : sf.label}
                     </button>
                   ))}
                 </div>
-              )}
-
-              <div className="search-line">
-                <Search size={14} color="var(--ink-muted)" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search UID or player..."
-                />
               </div>
+
+              {showCompetitiveFilter && (
+                <div className="filter-group">
+                  <span className="filter-group-label mono">Style</span>
+                  <div className="stats-pill-group" role="tablist" aria-label="Filter gaya bermain">
+                    {PLAY_MODE_FILTERS.map((pm) => (
+                      <button
+                        key={pm}
+                        type="button"
+                        role="tab"
+                        aria-selected={playModeFilter === pm}
+                        className={`stats-pill-btn ${playModeFilter === pm ? 'active' : ''}`}
+                        onClick={() => setPlayModeFilter(pm)}
+                      >
+                        {pm}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="search-line">
+              <Search size={14} color="var(--ink-muted)" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search UID or player..."
+              />
             </div>
           </div>
 

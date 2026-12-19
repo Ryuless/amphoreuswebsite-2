@@ -1,15 +1,92 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
+const BOT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ENV_FILE_NAMES = ['.env', '.env.local', 'bot.env', 'config.env', 'env.txt', '.env.txt', 'env'];
+
+function loadEnvFiles() {
+  const dirs = Array.from(new Set([process.cwd(), BOT_ROOT, path.join(BOT_ROOT, 'src')]));
+  for (const dir of dirs) {
+    for (const fileName of ENV_FILE_NAMES) {
+      const fullPath = path.join(dir, fileName);
+      if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) continue;
+      try {
+        const raw = fs.readFileSync(fullPath, 'utf8').replace(/^\uFEFF/, '');
+        const parsed = dotenv.parse(raw);
+        for (const [k, v] of Object.entries(parsed)) {
+          if (!process.env[k] && v !== '') {
+            process.env[k] = v;
+          }
+        }
+      } catch {
+        dotenv.config({ path: fullPath });
+      }
+    }
+  }
+}
+
+loadEnvFiles();
+
+function tryParseServiceAccountFile(filePath) {
+  try {
+    const json = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (json && json.type === 'service_account' && json.client_email && json.private_key) {
+      return json;
+    }
+  } catch {
+    // Ignore malformed or unrelated JSON files
+  }
+  return null;
+}
+
 function loadCredential() {
-  const saPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
-  if (saPath) {
-    const resolved = path.resolve(process.cwd(), saPath);
-    if (fs.existsSync(resolved)) {
-      const json = JSON.parse(fs.readFileSync(resolved, 'utf8'));
-      return cert(json);
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    try {
+      const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON.trim();
+      const decoded = rawJson.startsWith('{')
+        ? rawJson
+        : Buffer.from(rawJson, 'base64').toString('utf8');
+      const parsed = JSON.parse(decoded);
+      if (parsed?.client_email && parsed?.private_key) {
+        return cert(parsed);
+      }
+    } catch {
+      // Fall through to file-based lookup
+    }
+  }
+
+  const searchDirs = Array.from(new Set([process.cwd(), BOT_ROOT, path.join(BOT_ROOT, 'src')]));
+  const explicitCandidates = [
+    process.env.FIREBASE_SERVICE_ACCOUNT_PATH,
+    './serviceAccountKey.json',
+    'serviceAccountKey.json',
+  ].filter(Boolean);
+
+  for (const candidate of explicitCandidates) {
+    for (const base of searchDirs) {
+      const resolved = path.resolve(base, candidate);
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+        const json = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+        return cert(json);
+      }
+    }
+  }
+
+  // Auto-detect case-insensitive serviceAccountKey.json or Firebase Admin SDK JSON (e.g. *-firebase-adminsdk-*.json) on Linux hosts
+  for (const dir of searchDirs) {
+    if (!fs.existsSync(dir)) continue;
+    const entries = fs.readdirSync(dir);
+    for (const name of entries) {
+      if (!name.toLowerCase().endsWith('.json')) continue;
+      if (name === 'package.json' || name === 'package-lock.json') continue;
+      const parsed = tryParseServiceAccountFile(path.join(dir, name));
+      if (parsed) {
+        return cert(parsed);
+      }
     }
   }
 
@@ -21,8 +98,9 @@ function loadCredential() {
     return cert({ projectId, clientEmail, privateKey });
   }
 
+  const foundEnv = searchDirs.some((d) => fs.existsSync(path.join(d, '.env')));
   throw new Error(
-    'Missing Firebase Admin credentials. Provide FIREBASE_SERVICE_ACCOUNT_PATH or FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY.'
+    `Missing Firebase Admin credentials in "${process.cwd()}" (envDetected=${foundEnv}). Upload serviceAccountKey.json AND .env into the container root (/home/container/), or set FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY.`
   );
 }
 

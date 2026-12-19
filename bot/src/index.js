@@ -2,8 +2,8 @@ import 'dotenv/config';
 import { Client, GatewayIntentBits, Partials, Routes } from 'discord.js';
 import { db, FieldValue } from './firebase.js';
 import { commandDefinitions, handleSlashCommand } from './commands/index.js';
-import { preloadBotConfig, startBotConfigListener } from './botConfigStore.js';
-import { registerXpEngine } from './xpEngine.js';
+import { preloadBotConfig, setOnBotConfigUpdate, startBotConfigListener } from './botConfigStore.js';
+import { reconcileActiveVoiceSessions, registerXpEngine } from './xpEngine.js';
 import { registerProfileSyncListeners, syncGuildProfiles } from './profileSync.js';
 import { buildEventEmbed, buildEventRsvpRow, startWebsiteBridge } from './websiteBridge.js';
 import {
@@ -14,7 +14,9 @@ import {
 
 const token = process.env.DISCORD_TOKEN;
 if (!token) {
-  console.error('Missing DISCORD_TOKEN in bot/.env');
+  console.error(
+    `Missing DISCORD_TOKEN in "${process.cwd()}". Create/upload .env (or env.txt / bot.env) into /home/container/ with DISCORD_TOKEN, or set DISCORD_TOKEN in panel environment.`
+  );
   process.exit(1);
 }
 
@@ -80,6 +82,7 @@ function createConfiguredClient(intents) {
     await syncAllGuildSlashCommands(client);
 
     await preloadBotConfig();
+    setOnBotConfigUpdate(() => reconcileActiveVoiceSessions(client));
     stopConfig = startBotConfigListener(client);
     stopBridge = startWebsiteBridge(client);
     stopProfileSync = registerProfileSyncListeners(client);
@@ -93,6 +96,8 @@ function createConfiguredClient(intents) {
     } catch (err) {
       console.error('[ProfileSync] Initial guild sync skipped/partial:', err.message);
     }
+
+    await reconcileActiveVoiceSessions(client).catch(() => {});
   });
 
   client.on('guildCreate', async (guild) => {

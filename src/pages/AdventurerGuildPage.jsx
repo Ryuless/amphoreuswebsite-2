@@ -433,7 +433,12 @@ export default function AdventurerGuildPage() {
                         </div>
                         <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
                           Pasar rahasia khusus akun bereputasi negatif. Tukar 900 Coins untuk Dark Title{' '}
-                          <strong>{darkTitleTarget?.name || 'Shadow Pact-Bearer'}</strong>.
+                          {darkTitleTarget ? (
+                            <strong>{darkTitleTarget.name}</strong>
+                          ) : (
+                            'Abyssal (buat Title rarity Abyssal di Title Atelier Admin)'
+                          )}
+                          .
                         </p>
                       </div>
                       <button
@@ -582,7 +587,12 @@ export default function AdventurerGuildPage() {
           </div>
 
           <div className="stream-list">
-            {filteredQuests.map((q) => {
+            {filteredQuests.length === 0 ? (
+              <p style={{ color: 'var(--ink-muted)', padding: '24px 0' }}>
+                Belum ada quest tersedia. GOD dapat menambahkan quest baru melalui tab Guild &amp; Reputasi di Admin Dashboard.
+              </p>
+            ) : (
+              filteredQuests.map((q) => {
               const qState = evaluateQuestState(q, myLeaderboard, myAdventurer, myRep);
               const isDark = q.cycle === 'dark';
               const isSanctum = q.cycle === 'sanctum';
@@ -662,7 +672,8 @@ export default function AdventurerGuildPage() {
                   </div>
                 </div>
               );
-            })}
+            })
+            )}
           </div>
         </div>
       </section>
@@ -676,34 +687,40 @@ export default function AdventurerGuildPage() {
               Guild Directory ({enrichedAdventurers.length})
             </h2>
             <div className="stream-list">
-              {enrichedAdventurers.map((adv) => (
-                <div
-                  key={adv.id}
-                  className="stream-row interactive"
-                  onClick={() => openProfilePage(adv.discordId)}
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '14px 4px' }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-                    <img src={adv.avatar} alt={adv.displayName} className="avatar-circle" />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <strong>{adv.displayName}</strong>
-                        <TierBadge tier={adv.tier} />
-                        {adv.titleObj && <TitleChip title={adv.titleObj} compact />}
+              {enrichedAdventurers.length === 0 ? (
+                <p style={{ color: 'var(--ink-muted)', padding: '16px 0', fontSize: '0.88rem' }}>
+                  Belum ada member manusia terdaftar di Adventurer Guild.
+                </p>
+              ) : (
+                enrichedAdventurers.map((adv) => (
+                  <div
+                    key={adv.id}
+                    className="stream-row interactive"
+                    onClick={() => openProfilePage(adv.discordId)}
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '14px 4px' }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                      <img src={adv.avatar} alt={adv.displayName} className="avatar-circle" />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <strong>{adv.displayName}</strong>
+                          <TierBadge tier={adv.tier} />
+                          {adv.titleObj && <TitleChip title={adv.titleObj} compact />}
+                        </div>
+                        <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '3px' }}>
+                          Rank {adv.guildRank} | {adv.guildRace || 'Human'} · {adv.guildClass} | {adv.questsCompleted || 0} Quests
+                        </div>
                       </div>
-                      <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '3px' }}>
-                        Rank {adv.guildRank} | {adv.guildRace || 'Human'} · {adv.guildClass} | {adv.questsCompleted || 0} Quests
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <ReputationBadge reputation={adv.reputation} />
+                      <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--accent-bronze)', marginTop: '4px', fontWeight: 600 }}>
+                        {adv.coins.toLocaleString()} Coins
                       </div>
                     </div>
                   </div>
-                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <ReputationBadge reputation={adv.reputation} />
-                    <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--accent-bronze)', marginTop: '4px', fontWeight: 600 }}>
-                      {adv.coins.toLocaleString()} Coins
-                    </div>
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
 
@@ -713,28 +730,34 @@ export default function AdventurerGuildPage() {
               Reputation &amp; Judgement Log
             </h2>
             <div className="stream-list">
-              {reputationLogs.slice(0, 8).map((log) => {
-                const isJudge = log.mode === 'judge' || log.delta < 0;
-                return (
-                  <div key={log.id} className="stream-row" style={{ padding: '14px 0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        {isJudge ? <ShieldAlert size={14} color="var(--accent-terracotta)" /> : <Award size={14} color="var(--accent-laurel)" />}
-                        <strong>{log.targetName}</strong>
-                        <span className="mono" style={{ fontSize: '0.72rem', color: isJudge ? 'var(--accent-terracotta)' : 'var(--accent-laurel)', fontWeight: 700 }}>
-                          {log.delta >= 0 ? `+${log.delta}` : log.delta} Rep
+              {reputationLogs.length === 0 ? (
+                <p style={{ color: 'var(--ink-muted)', padding: '16px 0', fontSize: '0.88rem' }}>
+                  Belum ada riwayat reputasi maupun judgement dari Dewan GOD.
+                </p>
+              ) : (
+                reputationLogs.slice(0, 8).map((log) => {
+                  const isJudge = log.mode === 'judge' || log.delta < 0;
+                  return (
+                    <div key={log.id} className="stream-row" style={{ padding: '14px 0' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          {isJudge ? <ShieldAlert size={14} color="var(--accent-terracotta)" /> : <Award size={14} color="var(--accent-laurel)" />}
+                          <strong>{log.targetName}</strong>
+                          <span className="mono" style={{ fontSize: '0.72rem', color: isJudge ? 'var(--accent-terracotta)' : 'var(--accent-laurel)', fontWeight: 700 }}>
+                            {log.delta >= 0 ? `+${log.delta}` : log.delta} Rep
+                          </span>
+                        </div>
+                        <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                          oleh {log.actorName} ({log.actorTier})
                         </span>
                       </div>
-                      <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
-                        oleh {log.actorName} ({log.actorTier})
-                      </span>
+                      <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '5px' }}>
+                        {log.reason}
+                      </p>
                     </div>
-                    <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '5px' }}>
-                      {log.reason}
-                    </p>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

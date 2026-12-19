@@ -1,5 +1,5 @@
 import { db, FieldValue } from './firebase.js';
-import { isChannelAllowedForActivity } from './botConfigStore.js';
+import { isChannelAllowedForActivity, resolveChannelWithParent } from './botConfigStore.js';
 
 const MAX_FEED_ITEMS = 16;
 const FLUSH_DELAY_MS = 1200;
@@ -296,8 +296,10 @@ export async function syncLiveVoiceSnapshot(guild) {
     let totalVoice = 0;
 
     for (const vs of guild.voiceStates.cache.values()) {
-      if (!vs.channelId || vs.member?.user?.bot) continue;
-      const vc = vs.channel || guild.channels.cache.get(vs.channelId);
+      if (!vs.channelId) continue;
+      const member = vs.member || (await guild.members.fetch(vs.id).catch(() => null));
+      if (!member || member.user?.bot) continue;
+      const vc = await resolveChannelWithParent(guild, vs.channel, vs.channelId);
       if (!isChannelAllowedForActivity(vc, 'voice')) continue;
       totalVoice += 1;
       const cur = roomCounts.get(vs.channelId) || {

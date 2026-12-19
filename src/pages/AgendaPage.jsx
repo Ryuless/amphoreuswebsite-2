@@ -79,7 +79,12 @@ export default function AgendaPage() {
           </div>
 
           <div className="solid-timeline">
-            {filtered.map((slot, idx) => {
+            {filtered.length === 0 ? (
+              <p style={{ color: 'var(--ink-muted)', padding: '32px 0' }}>
+                Belum ada jadwal agenda mingguan. GOD dapat menambahkan melalui <code>/agenda</code> atau Admin Dashboard.
+              </p>
+            ) : (
+              filtered.map((slot, idx) => {
               const isLive = slot.status === 'live';
               const isOpen = expandedId === slot.id;
               const reminded = Boolean(reminders[slot.id]);
@@ -135,7 +140,8 @@ export default function AgendaPage() {
                   </article>
                 </Reveal>
               );
-            })}
+            })
+            )}
           </div>
         </div>
       </section>

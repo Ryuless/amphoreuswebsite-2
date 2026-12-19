@@ -1,5 +1,10 @@
 import { computeLevelFromXp, db, FieldValue, resolveGodTierFromMember } from './firebase.js';
-import { getBotConfig, isChannelAllowedForActivity, isGuildAuthorized } from './botConfigStore.js';
+import {
+  getBotConfig,
+  isChannelAllowedForActivity,
+  isGuildAuthorized,
+  resolveChannelWithParent,
+} from './botConfigStore.js';
 import { getMemberAvatarUrl } from './profileSync.js';
 import {
   getDayKey,
@@ -138,13 +143,207 @@ async function awardMemberStats(
   };
 }
 
+const VOICE_TICK_INTERVAL_MS = 30_000;
+let voiceTickerStarted = false;
+let voiceTickInProgress = false;
+
+async function creditVoiceDuration({ member, channelId, channelName, minutes, repDelta = 0 }) {
+  const mins = Math.max(1, Math.round(Number(minutes) || 0));
+  if (!member || member.user?.bot || mins <= 0) return;
+
+  const cfg = getBotConfig();
+  const perMin = Math.max(1, Number(cfg.voiceXpPerMinute) || 12);
+  const mult = Math.max(0.5, Number(cfg.xpMultiplier) || 1);
+  const voiceXpGain = cfg.xpEnabled ? Math.round(mins * perMin * mult) : 0;
+
+  try {
+    const awarded = await awardMemberStats(member, {
+      voiceXpDelta: voiceXpGain,
+      voiceMinutesDelta: mins,
+      repDelta,
+    });
+    trackVoiceActivity({
+      channelId,
+      channelName: channelName || 'Voice Room',
+      actor: awarded?.actor || member.displayName || member.user?.username || 'Citizen',
+      tier: awarded?.tier || 'Mortal',
+      minutes: mins,
+      xpGain: voiceXpGain,
+    });
+  } catch (err) {
+    console.error('[XP Engine] voice credit error:', err.message);
+  }
+}
+
+async function flushSessionExit(member, session, fallbackChannelName) {
+  if (!session) return;
+  const elapsedMs = Math.max(0, Date.now() - (session.lastCreditedAt || session.startedAt || Date.now()));
+  let remainderMinutes = Math.floor(elapsedMs / 60_000);
+  const remSec = elapsedMs - remainderMinutes * 60_000;
+  // Credit a partial session if >= 30s (or >= 20s on initial exit so quick checks count without false TempVoice-hop inflation)
+  if ((session.creditedMinutes === 0 && remSec >= 20_000) || (session.creditedMinutes > 0 && remSec >= 30_000)) {
+    remainderMinutes += 1;
+  }
+  if (remainderMinutes > 0) {
+    session.repBucketMinutes = (session.repBucketMinutes || 0) + remainderMinutes;
+    const repDelta = Math.min(12, Math.floor(session.repBucketMinutes / 3) || (session.creditedMinutes === 0 ? 1 : 0));
+    await creditVoiceDuration({
+      member,
+      channelId: session.channelId,
+      channelName: session.channelName || fallbackChannelName,
+      minutes: remainderMinutes,
+      repDelta,
+    });
+  }
+}
+
+function buildVoiceSession({ guildId, member, channelId, channelName }) {
+  const now = Date.now();
+  return {
+    guildId,
+    member,
+    startedAt: now,
+    lastCreditedAt: now,
+    creditedMinutes: 0,
+    repBucketMinutes: 0,
+    channelId,
+    channelName: channelName || 'Voice Room',
+  };
+}
+
+/**
+ * Ensures all non-bot members currently inside allowed Discord voice channels
+ * have active tracking sessions (recovers cleanly after bot restart or config changes).
+ */
+export async function reconcileActiveVoiceSessions(client) {
+  if (!client?.guilds?.cache) return;
+
+  for (const guild of client.guilds.cache.values()) {
+    if (!isGuildAuthorized(guild.id)) continue;
+    let changed = false;
+
+    for (const vs of guild.voiceStates.cache.values()) {
+      if (!vs.channelId) continue;
+      const member = vs.member || (await guild.members.fetch(vs.id).catch(() => null));
+      if (!member || member.user?.bot) continue;
+
+      const vc = await resolveChannelWithParent(guild, vs.channel, vs.channelId);
+      const allowed = Boolean(vc && isChannelAllowedForActivity(vc, 'voice'));
+      const existing = voiceSessions.get(member.id);
+
+      if (allowed && !existing) {
+        voiceSessions.set(
+          member.id,
+          buildVoiceSession({
+            guildId: guild.id,
+            member,
+            channelId: vs.channelId,
+            channelName: vc?.name,
+          })
+        );
+        markDiscordMemberActive(member.id);
+        changed = true;
+      } else if (!allowed && existing) {
+        voiceSessions.delete(member.id);
+        await flushSessionExit(member, existing, vc?.name || existing.channelName);
+        changed = true;
+      } else if (allowed && existing) {
+        existing.member = member;
+        if (vc?.name && existing.channelName !== vc.name) {
+          existing.channelName = vc.name;
+        }
+        markDiscordMemberActive(member.id);
+      }
+    }
+
+    if (changed) {
+      await syncLiveVoiceSnapshot(guild).catch(() => {});
+    }
+  }
+}
+
+async function tickActiveVoiceSessions(client) {
+  if (voiceTickInProgress || !client?.isReady?.()) return;
+  voiceTickInProgress = true;
+  try {
+    await reconcileActiveVoiceSessions(client);
+
+    const now = Date.now();
+    const touchedGuilds = new Set();
+
+    for (const [memberId, session] of Array.from(voiceSessions.entries())) {
+      const guild = client.guilds.cache.get(session.guildId);
+      if (!guild || !isGuildAuthorized(guild.id)) {
+        voiceSessions.delete(memberId);
+        continue;
+      }
+
+      const vs = guild.voiceStates.cache.get(memberId);
+      if (!vs || !vs.channelId) {
+        voiceSessions.delete(memberId);
+        await flushSessionExit(session.member, session, session.channelName);
+        touchedGuilds.add(guild);
+        continue;
+      }
+
+      const vc = await resolveChannelWithParent(guild, vs.channel, vs.channelId);
+      if (!vc || !isChannelAllowedForActivity(vc, 'voice')) {
+        voiceSessions.delete(memberId);
+        await flushSessionExit(vs.member || session.member, session, vc?.name || session.channelName);
+        touchedGuilds.add(guild);
+        continue;
+      }
+
+      session.member = vs.member || session.member;
+      if (vc?.name) session.channelName = vc.name;
+      markDiscordMemberActive(memberId);
+
+      const elapsedMs = now - session.lastCreditedAt;
+      if (elapsedMs >= 60_000) {
+        const wholeMinutes = Math.floor(elapsedMs / 60_000);
+        session.lastCreditedAt += wholeMinutes * 60_000;
+        session.creditedMinutes = (session.creditedMinutes || 0) + wholeMinutes;
+        session.repBucketMinutes = (session.repBucketMinutes || 0) + wholeMinutes;
+        const repDelta = Math.min(12, Math.floor(session.repBucketMinutes / 3));
+        session.repBucketMinutes %= 3;
+
+        await creditVoiceDuration({
+          member: session.member,
+          channelId: session.channelId,
+          channelName: session.channelName,
+          minutes: wholeMinutes,
+          repDelta,
+        });
+        touchedGuilds.add(guild);
+      }
+    }
+
+    for (const guild of touchedGuilds) {
+      await syncLiveVoiceSnapshot(guild).catch(() => {});
+    }
+  } catch (err) {
+    console.error('[XP Engine] voice tick error:', err.message);
+  } finally {
+    voiceTickInProgress = false;
+  }
+}
+
 export function registerXpEngine(client) {
+  if (!voiceTickerStarted) {
+    voiceTickerStarted = true;
+    const timer = setInterval(() => {
+      tickActiveVoiceSessions(client);
+    }, VOICE_TICK_INTERVAL_MS);
+    if (typeof timer.unref === 'function') timer.unref();
+  }
+
   client.on('messageCreate', async (message) => {
     if (!message.guild || message.author.bot) return;
     if (isCommandOrNonChatMessage(message, client)) return;
     const cfg = getBotConfig();
     if (!isGuildAuthorized(message.guild.id)) return;
-    if (!isChannelAllowedForActivity(message.channel, 'chat')) return;
+    const resolvedChannel = await resolveChannelWithParent(message.guild, message.channel, message.channelId);
+    if (!isChannelAllowedForActivity(resolvedChannel || message.channel, 'chat')) return;
     markDiscordMemberActive(message.author.id);
 
     const cooldownMs = Math.max(5, Number(cfg.chatCooldownSeconds) || 45) * 1000;
@@ -183,16 +382,15 @@ export function registerXpEngine(client) {
   client.on('voiceStateUpdate', async (oldState, newState) => {
     const member = newState.member || oldState.member;
     if (!member || member.user.bot) return;
-    const cfg = getBotConfig();
     if (!isGuildAuthorized(member.guild?.id)) return;
 
-    const resolveVoiceChannel = (state) =>
-      state?.channel || (state?.channelId ? state.guild?.channels?.cache?.get(state.channelId) : null);
+    const oldVoiceChannel = oldState.channelId
+      ? await resolveChannelWithParent(oldState.guild, oldState.channel, oldState.channelId)
+      : null;
+    const newVoiceChannel = newState.channelId
+      ? await resolveChannelWithParent(newState.guild, newState.channel, newState.channelId)
+      : null;
 
-    const oldVoiceChannel = resolveVoiceChannel(oldState);
-    const newVoiceChannel = resolveVoiceChannel(newState);
-
-    const wasAllowed = Boolean(oldState.channelId && isChannelAllowedForActivity(oldVoiceChannel, 'voice'));
     const isAllowed = Boolean(newState.channelId && isChannelAllowedForActivity(newVoiceChannel, 'voice'));
 
     if (isAllowed) {
@@ -200,42 +398,21 @@ export function registerXpEngine(client) {
     }
 
     const activeSession = voiceSessions.get(member.id);
-    // Flush accumulated voice minutes when leaving tracked voice OR switching channels
     if (activeSession && (!isAllowed || oldState.channelId !== newState.channelId)) {
       voiceSessions.delete(member.id);
-      if (activeSession.startedAt) {
-        const minutes = Math.max(1, Math.round((Date.now() - activeSession.startedAt) / 60_000));
-        const perMin = Math.max(1, Number(cfg.voiceXpPerMinute) || 12);
-        const mult = Math.max(0.5, Number(cfg.xpMultiplier) || 1);
-        const voiceXpGain = cfg.xpEnabled ? Math.round(minutes * perMin * mult) : 0;
-        const voiceRepDelta = Math.min(12, Math.max(2, Math.round(minutes / 3)));
-
-        try {
-          const awarded = await awardMemberStats(member, {
-            voiceXpDelta: voiceXpGain,
-            voiceMinutesDelta: minutes,
-            repDelta: voiceRepDelta,
-          });
-          trackVoiceActivity({
-            channelId: activeSession.channelId || oldState.channelId,
-            channelName: activeSession.channelName || oldVoiceChannel?.name || 'Voice Room',
-            actor: awarded?.actor || member.displayName || member.user.username,
-            tier: awarded?.tier || 'Mortal',
-            minutes,
-            xpGain: voiceXpGain,
-          });
-        } catch (err) {
-          console.error('[XP Engine] voiceStateUpdate error:', err.message);
-        }
-      }
+      await flushSessionExit(member, activeSession, oldVoiceChannel?.name);
     }
 
-    if (isAllowed && (!wasAllowed || oldState.channelId !== newState.channelId)) {
-      voiceSessions.set(member.id, {
-        startedAt: Date.now(),
-        channelId: newState.channelId,
-        channelName: newVoiceChannel?.name || 'Voice Room',
-      });
+    if (isAllowed && (!voiceSessions.has(member.id) || oldState.channelId !== newState.channelId)) {
+      voiceSessions.set(
+        member.id,
+        buildVoiceSession({
+          guildId: member.guild.id,
+          member,
+          channelId: newState.channelId,
+          channelName: newVoiceChannel?.name,
+        })
+      );
     }
 
     syncLiveVoiceSnapshot(member.guild).catch(() => {});

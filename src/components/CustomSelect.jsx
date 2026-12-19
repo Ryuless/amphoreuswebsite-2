@@ -79,32 +79,38 @@ export default function CustomSelect({
 
       {open && (
         <div className="custom-select-menu" role="listbox">
-          {normalized.map((opt) => {
-            const isSelected = String(opt.value) === String(value);
-            return (
-              <button
-                key={String(opt.value)}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                className={`custom-select-option ${isSelected ? 'selected' : ''}`}
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-              >
-                <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', gap: '2px' }}>
-                  <span>{opt.label}</span>
-                  {opt.hint && (
-                    <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--ink-muted)' }}>
-                      {opt.hint}
-                    </span>
-                  )}
-                </span>
-                {isSelected && <Check size={14} className="custom-select-check" />}
-              </button>
-            );
-          })}
+          {normalized.length === 0 ? (
+            <div style={{ padding: '10px 12px', fontSize: '0.82rem', color: 'var(--ink-muted)' }}>
+              Belum ada opsi tersedia.
+            </div>
+          ) : (
+            normalized.map((opt) => {
+              const isSelected = String(opt.value) === String(value);
+              return (
+                <button
+                  key={String(opt.value)}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`custom-select-option ${isSelected ? 'selected' : ''}`}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                >
+                  <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', gap: '2px' }}>
+                    <span>{opt.label}</span>
+                    {opt.hint && (
+                      <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--ink-muted)' }}>
+                        {opt.hint}
+                      </span>
+                    )}
+                  </span>
+                  {isSelected && <Check size={14} className="custom-select-check" />}
+                </button>
+              );
+            })
+          )}
         </div>
       )}
     </div>

@@ -84,7 +84,12 @@ export default function AnnocementPage() {
             </span>
           </div>
 
-          <div className="sticky-split">
+          {filtered.length === 0 ? (
+            <p style={{ color: 'var(--ink-muted)', padding: '32px 0' }}>
+              Belum ada pengumuman resmi. GOD dapat menerbitkan melalui <code>/announce</code> di Discord atau Admin Dashboard.
+            </p>
+          ) : (
+            <div className="sticky-split">
             {/* Selectable Dispatch Index */}
             <div className="stream-list">
               {filtered.map((item) => {
@@ -176,6 +181,7 @@ export default function AnnocementPage() {
               </article>
             )}
           </div>
+          )}
         </div>
       </section>
     </div>

@@ -1,16 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { MessageSquare, Mic, Radio, Search, Trophy, User, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { RadialProgress, Reveal } from '../components/MotionPrimitives';
+import PaginationBar from '../components/PaginationBar';
 import ReputationBadge from '../components/ReputationBadge';
 import TierBadge, { GodBadge } from '../components/TierBadge';
 import TitleChip from '../components/TitleChip';
 
-const TIERS = ['All', 'Primodial', 'Titan', 'Olimpus', 'Demigod', 'Mortal'];
+const PAGE_SIZE = 10;
+
 const MODES = [
-  { id: 'both', label: 'Keduanya (Total)', icon: Trophy, desc: 'Combined Chat & Voice XP' },
   { id: 'chat', label: 'Chat', icon: MessageSquare, desc: 'Text Activity & Messages' },
   { id: 'voice', label: 'Voice', icon: Mic, desc: 'Voice Lounge Time & Voice XP' },
+  { id: 'both', label: 'Chat & Voice', icon: Trophy, desc: 'Combined Chat & Voice XP' },
 ];
 
 export default function LeaderboardPage() {
@@ -28,9 +30,10 @@ export default function LeaderboardPage() {
   } = useAmphoreus();
 
   const [mode, setMode] = useState('both');
-  const [tierFilter, setTierFilter] = useState('All');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [selectedCitizen, setSelectedCitizen] = useState(null);
+  const ledgerRef = useRef(null);
 
   const activeList = useMemo(() => {
     if (mode === 'chat') return chatLeaderboard;
@@ -47,15 +50,27 @@ export default function LeaderboardPage() {
     return activeList
       .map((member, index) => ({ ...member, modeRank: index + 1 }))
       .filter((member) => {
-        const tOk = tierFilter === 'All' || member.tier === tierFilter;
-        const qOk =
-          !q ||
+        if (!q) return true;
+        return (
           member.displayName.toLowerCase().includes(q) ||
           member.username.toLowerCase().includes(q) ||
-          (member.favoriteGame || '').toLowerCase().includes(q);
-        return tOk && qOk;
+          (member.tier || '').toLowerCase().includes(q) ||
+          (member.favoriteGame || '').toLowerCase().includes(q)
+        );
       });
-  }, [activeList, tierFilter, search]);
+  }, [activeList, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginated = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, safePage]);
+
+  const handlePageChange = (nextPage) => {
+    setPage(nextPage);
+    ledgerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const citizenGames = useMemo(() => {
     if (!selectedCitizen) return [];
@@ -88,14 +103,14 @@ export default function LeaderboardPage() {
           </div>
           <div>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-              Divided into three live divisions: <strong>Keduanya (Combined)</strong>, <strong>Chat</strong>, and{' '}
-              <strong>Voice</strong>. Avatars, message counts, and voice duration sync directly from Discord.
+              Divided into three live divisions: <strong>Chat</strong>, <strong>Voice</strong>, and{' '}
+              <strong>Chat &amp; Voice</strong>. Avatars, message counts, and voice duration sync directly from Discord.
             </p>
             <div className="mono" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px', fontSize: '0.74rem', color: 'var(--accent-laurel)', fontWeight: 600 }}>
               <Radio size={14} />
               <span>
                 {liveSyncSource === 'firebase' ? 'LIVE FIRESTORE STREAM' : 'REALTIME PREVIEW STREAM'} | LAST SYNC{' '}
-                {new Date(botStatus.lastHeartbeat).toLocaleTimeString()}
+                {botStatus.lastHeartbeat ? new Date(botStatus.lastHeartbeat).toLocaleTimeString() : 'Menunggu...'}
               </span>
             </div>
           </div>
@@ -127,7 +142,10 @@ export default function LeaderboardPage() {
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setMode(m.id)}
+                    onClick={() => {
+                      setMode(m.id);
+                      setPage(1);
+                    }}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -194,18 +212,23 @@ export default function LeaderboardPage() {
       </section>
 
       {/* Open Data Ledger */}
-      <section className="band-base">
+      <section className="band-base" ref={ledgerRef}>
         <div className="wrap">
           <div className="filter-strip">
-            <div className="tab-row">
-              {TIERS.map((tier) => (
+            <div className="tab-row" role="tablist" aria-label="Leaderboard divisions">
+              {MODES.map((m) => (
                 <button
-                  key={tier}
+                  key={m.id}
                   type="button"
-                  className={`tab-btn ${tierFilter === tier ? 'active' : ''}`}
-                  onClick={() => setTierFilter(tier)}
+                  role="tab"
+                  aria-selected={mode === m.id}
+                  className={`tab-btn ${mode === m.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setMode(m.id);
+                    setPage(1);
+                  }}
                 >
-                  {tier}
+                  {m.label}
                 </button>
               ))}
             </div>
@@ -214,8 +237,11 @@ export default function LeaderboardPage() {
               <Search size={14} color="var(--ink-muted)" />
               <input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search citizen or game..."
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search citizen, order, or game..."
               />
             </div>
           </div>
@@ -228,7 +254,7 @@ export default function LeaderboardPage() {
                   <th>Citizen</th>
                   <th>Order</th>
                   <th>Level</th>
-                  <th>{mode === 'chat' ? 'Chat XP' : mode === 'voice' ? 'Voice XP' : 'Combined XP'}</th>
+                  <th>{mode === 'chat' ? 'Chat XP' : mode === 'voice' ? 'Voice XP' : 'Chat & Voice XP'}</th>
                   <th>Messages</th>
                   <th>Voice Time</th>
                   <th>Streak</th>
@@ -236,7 +262,14 @@ export default function LeaderboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((m) => {
+                {paginated.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: '32px 12px', color: 'var(--ink-muted)' }}>
+                      Tidak ada user yang cocok dengan filter ini.
+                    </td>
+                  </tr>
+                ) : (
+                  paginated.map((m) => {
                   const pct = Math.max(6, Math.round(((m[metricKey] || 0) / maxMetric) * 100));
                   return (
                     <tr key={m.id} className="clickable-row" onClick={() => setSelectedCitizen(m)}>
@@ -287,10 +320,19 @@ export default function LeaderboardPage() {
                       <td style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem' }}>{m.favoriteGame}</td>
                     </tr>
                   );
-                })}
+                })
+                )}
               </tbody>
             </table>
           </div>
+
+          <PaginationBar
+            page={safePage}
+            totalItems={filtered.length}
+            pageSize={PAGE_SIZE}
+            itemLabel="user"
+            onPageChange={handlePageChange}
+          />
         </div>
       </section>
 

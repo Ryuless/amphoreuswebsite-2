@@ -60,221 +60,22 @@ export function computeDeltaPct(current, previous) {
 }
 
 /**
- * Generates deterministic yet natural community telemetry seed data anchored
- * on the current local day & ISO week so preview charts always look live.
+ * Returns an empty realtime telemetry skeleton populated exclusively by live Firebase bot updates.
  */
 export function buildInitialActivityStats(now = new Date()) {
-  const currentHour = now.getHours();
   const todayKey = getDayKey(now);
-  const yesterdayKey = getDayKey(shiftDateDays(now, -1));
-
-  // Realistic circadian Discord rhythm (low early AM, rising afternoon, peak 19:00-23:00)
-  const hourlyWave = [
-    0.48, 0.34, 0.22, 0.16, 0.14, 0.18, 0.28, 0.42, 0.56, 0.68, 0.74, 0.82,
-    0.91, 0.86, 0.88, 0.94, 1.05, 1.18, 1.32, 1.48, 1.62, 1.71, 1.54, 1.16,
-  ];
-
-  const makeHoursMap = (maxHour, seedFactor = 1) => {
-    const out = {};
-    for (let h = 0; h <= maxHour; h += 1) {
-      const k = String(h).padStart(2, '0');
-      const w = hourlyWave[h];
-      const chatMessages = Math.round(62 * w * seedFactor + ((h * 17) % 19));
-      const voiceMinutes = Math.round(34 * w * seedFactor + ((h * 13) % 14));
-      out[k] = {
-        chatMessages,
-        voiceMinutes,
-        xpEarned: chatMessages * 18 + voiceMinutes * 12,
-      };
-    }
-    return out;
-  };
-
-  const hourlyByDate = {
-    [yesterdayKey]: makeHoursMap(23, 0.94),
-    [todayKey]: makeHoursMap(currentHour, 1.06),
-  };
-
-  const daily = {};
-  const weeklyAcc = new Map();
-
-  for (let offset = 13; offset >= 0; offset -= 1) {
-    const d = shiftDateDays(now, -offset);
-    const dk = getDayKey(d);
-    const wk = getIsoWeekKey(d);
-    const dayOfWeek = d.getDay();
-    const weekendBoost = dayOfWeek === 0 || dayOfWeek === 6 ? 1.24 : 1;
-
-    let chatMessages;
-    let voiceMinutes;
-    let xpEarned;
-
-    if (dk === todayKey) {
-      const todayHours = Object.values(hourlyByDate[todayKey]);
-      chatMessages = todayHours.reduce((s, x) => s + x.chatMessages, 0);
-      voiceMinutes = todayHours.reduce((s, x) => s + x.voiceMinutes, 0);
-      xpEarned = todayHours.reduce((s, x) => s + x.xpEarned, 0);
-    } else if (dk === yesterdayKey) {
-      const yHours = Object.values(hourlyByDate[yesterdayKey]);
-      chatMessages = yHours.reduce((s, x) => s + x.chatMessages, 0);
-      voiceMinutes = yHours.reduce((s, x) => s + x.voiceMinutes, 0);
-      xpEarned = yHours.reduce((s, x) => s + x.xpEarned, 0);
-    } else {
-      const variance = 0.88 + ((offset * 19) % 28) / 100;
-      chatMessages = Math.round(1420 * variance * weekendBoost);
-      voiceMinutes = Math.round(780 * variance * weekendBoost);
-      xpEarned = chatMessages * 18 + voiceMinutes * 12;
-    }
-
-    const joins = dk === todayKey ? 7 : 4 + (offset % 6);
-    const leaves = dk === todayKey ? 1 : offset % 3;
-    const boosts = dk === todayKey ? 2 : offset % 4 === 0 ? 2 : 0;
-    const commandsRun = dk === todayKey ? Math.max(18, Math.round(chatMessages * 0.042)) : Math.round(chatMessages * 0.04);
-
-    daily[dk] = {
-      date: dk,
-      chatMessages,
-      voiceMinutes,
-      xpEarned,
-      joins,
-      leaves,
-      boosts,
-      commandsRun,
-    };
-
-    const existingW = weeklyAcc.get(wk) || {
-      weekKey: wk,
-      label: wk.split('-')[1] || wk,
-      chatMessages: 0,
-      voiceMinutes: 0,
-      xpEarned: 0,
-      joins: 0,
-      leaves: 0,
-      boosts: 0,
-      commandsRun: 0,
-    };
-    existingW.chatMessages += chatMessages;
-    existingW.voiceMinutes += voiceMinutes;
-    existingW.xpEarned += xpEarned;
-    existingW.joins += joins;
-    existingW.leaves += leaves;
-    existingW.boosts += boosts;
-    existingW.commandsRun += commandsRun;
-    weeklyAcc.set(wk, existingW);
-  }
-
-  // Ensure 8 continuous historical weeks (filling earlier 6 weeks cleanly)
-  const weekly = {};
-  for (let wOffset = 7; wOffset >= 0; wOffset -= 1) {
-    const sampleDate = shiftDateDays(now, -wOffset * 7);
-    const wk = getIsoWeekKey(sampleDate);
-    if (weeklyAcc.has(wk)) {
-      const merged = weeklyAcc.get(wk);
-      // Scale partial week if fewer than 7 days in this bucket except current week
-      weekly[wk] = merged;
-    } else {
-      const factor = 0.84 + ((wOffset * 13) % 24) / 100;
-      const chatMessages = Math.round(9800 * factor);
-      const voiceMinutes = Math.round(5450 * factor);
-      weekly[wk] = {
-        weekKey: wk,
-        label: wk.split('-')[1] || wk,
-        chatMessages,
-        voiceMinutes,
-        xpEarned: chatMessages * 18 + voiceMinutes * 12,
-        joins: 34 + (wOffset % 14),
-        leaves: 8 + (wOffset % 5),
-        boosts: 3 + (wOffset % 4),
-        commandsRun: Math.round(chatMessages * 0.041),
-      };
-    }
-  }
-
-  const currentWeekKey = getIsoWeekKey(now);
-  const channelDefs = [
-    { id: 'ch-agora-chat', name: '#agora-chat', type: 'text', today: 540, week: 3680, liveActive: 0 },
-    { id: 'ch-hsr-amphoreus', name: '#hsr-amphoreus', type: 'text', today: 392, week: 2740, liveActive: 0 },
-    { id: 'ch-lfg-sanctum', name: '#lfg-sanctum', type: 'text', today: 268, week: 1920, liveActive: 0 },
-    { id: 'ch-lore-chronicles', name: '#lore-chronicles', type: 'text', today: 184, week: 1210, liveActive: 0 },
-    { id: 'ch-art-sanctuary', name: '#art-sanctuary', type: 'text', today: 112, week: 790, liveActive: 0 },
-    { id: 'vc-agora-hall', name: 'Agora Voice Hall', type: 'voice', today: 265, week: 1860, liveActive: 11 },
-    { id: 'vc-colosseum', name: 'Colosseum Stage', type: 'voice', today: 215, week: 1520, liveActive: 8 },
-    { id: 'vc-star-rail', name: 'Star Rail Co-op', type: 'voice', today: 162, week: 1140, liveActive: 5 },
-    { id: 'vc-midnight', name: 'Midnight Lounge', type: 'voice', today: 94, week: 710, liveActive: 3 },
-  ];
-
-  const channels = {};
-  channelDefs.forEach((ch) => {
-    channels[ch.id] = {
-      id: ch.id,
-      name: ch.name,
-      type: ch.type,
-      liveActive: ch.liveActive,
-      byDay: { [todayKey]: ch.today },
-      byWeek: { [currentWeekKey]: ch.week },
-    };
-  });
-
-  const liveFeed = [
-    {
-      id: 'pulse-seed-1',
-      type: 'voice',
-      actor: 'Mydei of Castrum',
-      tier: 'Titan',
-      detail: 'Colosseum Stage aktif 45 menit bersama 7 member',
-      metric: '+540 XP',
-      timestamp: new Date(now.getTime() - 95_000).toISOString(),
-    },
-    {
-      id: 'pulse-seed-2',
-      type: 'chat',
-      actor: 'Castorice',
-      tier: 'Olimpus',
-      detail: '#lore-chronicles memicu diskusi teori Chrysos Heirs',
-      metric: '+24 XP',
-      timestamp: new Date(now.getTime() - 210_000).toISOString(),
-    },
-    {
-      id: 'pulse-seed-3',
-      type: 'command',
-      actor: 'Aglaea Weaver',
-      tier: 'Demigod',
-      detail: 'Menjalankan slash command /leaderboard (Voice)',
-      metric: '/leaderboard',
-      timestamp: new Date(now.getTime() - 420_000).toISOString(),
-    },
-    {
-      id: 'pulse-seed-4',
-      type: 'boost',
-      actor: 'Aurelius Vey',
-      tier: 'Primodial',
-      detail: 'Server Boost Level 3 aktif dengan highlight staff',
-      metric: '+500 XP',
-      timestamp: new Date(now.getTime() - 920_000).toISOString(),
-    },
-    {
-      id: 'pulse-seed-5',
-      type: 'join',
-      actor: 'Membrane Wanderer',
-      tier: 'Mortal',
-      detail: 'Member baru bergabung (Terdeteksi: Human Citizen)',
-      metric: '+Join',
-      timestamp: new Date(now.getTime() - 1_540_000).toISOString(),
-    },
-  ];
-
   return {
-    hourlyByDate,
-    daily,
-    weekly,
-    channels,
-    liveFeed,
+    hourlyByDate: {},
+    daily: {},
+    weekly: {},
+    channels: {},
+    liveFeed: [],
     liveVoiceRooms: {
-      totalActive: 27,
-      peakToday: 38,
+      totalActive: 0,
+      peakToday: 0,
       peakDayKey: todayKey,
     },
-    updatedAt: now.toISOString(),
+    updatedAt: null,
   };
 }
 
@@ -451,7 +252,7 @@ export function selectRealtimeAnalytics(activityStats, leaderboard = [], timefra
     totalCombinedMessages,
     totalCombinedVoice,
     liveVoiceTotal: activityStats?.liveVoiceRooms?.totalActive ?? voiceChannels.reduce((s, c) => s + (c.liveActive || 0), 0),
-    peakVoiceToday: activityStats?.liveVoiceRooms?.peakToday ?? 38,
+    peakVoiceToday: activityStats?.liveVoiceRooms?.peakToday ?? 0,
     liveFeed: Array.isArray(activityStats?.liveFeed) ? activityStats.liveFeed : [],
   };
 }
@@ -461,7 +262,7 @@ export function selectRealtimeAnalytics(activityStats, leaderboard = [], timefra
  */
 export function applyRealtimeActivityPulse(
   prevStats,
-  { chatDelta = 0, voiceDelta = 0, xpDelta = 0, commandsDelta = 0, textChannelId = 'ch-agora-chat', voiceChannelId = 'vc-agora-hall', nextVoiceTotal = null, pulse = null }
+  { chatDelta = 0, voiceDelta = 0, xpDelta = 0, commandsDelta = 0, textChannelId = '', voiceChannelId = '', nextVoiceTotal = null, pulse = null }
 ) {
   const now = new Date();
   const dk = getDayKey(now);
@@ -525,7 +326,7 @@ export function applyRealtimeActivityPulse(
       ].slice(0, 16)
     : prevFeed;
 
-  const prevVoiceMeta = prevStats?.liveVoiceRooms || { totalActive: 27, peakToday: 38, peakDayKey: dk };
+  const prevVoiceMeta = prevStats?.liveVoiceRooms || { totalActive: 0, peakToday: 0, peakDayKey: dk };
   const resolvedVoiceTotal = nextVoiceTotal !== null ? nextVoiceTotal : prevVoiceMeta.totalActive;
   const resolvedPeak =
     prevVoiceMeta.peakDayKey === dk
