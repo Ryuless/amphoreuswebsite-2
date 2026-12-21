@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Activity, ArrowUpRight, Award, BarChart3, Calendar, Clock, Crown, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Trophy, Volume2 } from 'lucide-react';
+import { Activity, ArrowUpRight, Award, BarChart3, Calendar, Clock, Crown, Database, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Trophy, Volume2 } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { GOD_HIERARCHY } from '../data/seedData';
 import AmphoreusLogo from '../components/AmphoreusLogo';
 import CustomSelect from '../components/CustomSelect';
 import { GuildReputationAdminPanel, TitleAtelierPanel } from '../components/GuildGovernancePanel';
+import MongoMonitorPanel from '../components/MongoMonitorPanel';
 import { AnimatedNumber } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
 import RealtimeStatsPanel from '../components/RealtimeStatsPanel';
@@ -26,6 +27,12 @@ const TABS = [
     label: 'Statistik Realtime',
     icon: BarChart3,
     subtitle: 'Analisis aktivitas chat dan durasi voice harian hingga mingguan dari seluruh channel terpantau.',
+  },
+  {
+    id: 'database',
+    label: 'Monitor Database',
+    icon: Database,
+    subtitle: 'Pantau statistik operasi Read & Write MongoDB dari Web API dan Bot Discord, ukuran Atlas, koleksi, serta opcounters.',
   },
   {
     id: 'bot-settings',
@@ -1450,6 +1457,8 @@ export default function AdminDashboardPage() {
     clearDatabaseError,
     networkTelemetry,
     replayNetworkScene,
+    dbMetrics,
+    clientDbStats,
     staff,
     leaderboard,
     adventurers,
@@ -1814,6 +1823,7 @@ export default function AdminDashboardPage() {
                   const navChipMap = {
                     overview: { label: 'LIVE', tone: 'is-live' },
                     analytics: { label: '24H/7D', tone: '' },
+                    database: { label: 'R/W', tone: '' },
                     'bot-settings': {
                       label: botConfig.connected ? 'ON' : 'OFF',
                       tone: botConfig.connected ? 'is-on' : 'is-off',
@@ -1960,6 +1970,10 @@ export default function AdminDashboardPage() {
                       ['Guild', `${botStatus.guildName} (${botStatus.humanCount} humans · ${botStatus.botCount} bots)`],
                       ['Latency', `${botStatus.pingMs} ms`],
                       [
+                        'MongoDB Read / Write',
+                        `${(((dbMetrics?.web?.readsTotal || 0) + (dbMetrics?.bot?.readsTotal || 0))).toLocaleString('id-ID')} Read · ${(((dbMetrics?.web?.writesTotal || 0) + (dbMetrics?.bot?.writesTotal || 0))).toLocaleString('id-ID')} Write (Tab: ${clientDbStats?.sessionReads || 0}R / ${clientDbStats?.sessionWrites || 0}W)`,
+                      ],
+                      [
                         'Client Network',
                         networkTelemetry
                           ? `${networkTelemetry.effectiveLabel} · ${networkTelemetry.downlinkLabel} (${networkTelemetry.rttMs} ms)`
@@ -1992,6 +2006,14 @@ export default function AdminDashboardPage() {
                     <button
                       type="button"
                       className="action-outline"
+                      onClick={() => setTab('database')}
+                    >
+                      <Database size={15} />
+                      <span>Monitor Database (R/W)</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="action-outline"
                       onClick={() => setTab('bot-settings')}
                     >
                       <Activity size={15} />
@@ -2010,6 +2032,8 @@ export default function AdminDashboardPage() {
               )}
 
               {tab === 'analytics' && <RealtimeStatsPanel />}
+
+              {tab === 'database' && <MongoMonitorPanel />}
 
               {tab === 'titles' && <TitleAtelierPanel />}
 

@@ -1179,10 +1179,12 @@ export function startWebsiteBridge(client) {
             });
           } catch (err) {
             console.error('[WebsiteBridge] Outbox dispatch error:', err.message);
-            await change.doc.ref.update({
-              status: 'failed',
-              error: err.message,
-            });
+            await change.doc.ref
+              .update({
+                status: 'failed',
+                error: err.message,
+              })
+              .catch(() => {});
           }
         }
       },

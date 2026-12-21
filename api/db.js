@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { MongoClient } from 'mongodb';
 
 const ALLOWED_COLLECTIONS = new Set([
@@ -18,6 +19,168 @@ const ALLOWED_COLLECTIONS = new Set([
   'botOutbox',
   'system',
 ]);
+
+const JAK_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Jakarta',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const JAK_HOUR_FMT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Jakarta',
+  hour: '2-digit',
+  hour12: false,
+});
+
+function getJakartaDayHour(now = new Date()) {
+  const dayKey = JAK_DATE_FMT.format(now);
+  const rawH = JAK_HOUR_FMT.format(now).slice(0, 2);
+  return { dayKey, hourKey: rawH === '24' ? '00' : rawH };
+}
+
+function getWebMetricsBuffer() {
+  if (!globalThis.__amphoreusWebDbBuf) {
+    globalThis.__amphoreusWebDbBuf = {
+      reads: 0,
+      writes: 0,
+      errors: 0,
+      latSum: 0,
+      latCount: 0,
+      lastLatencyMs: 0,
+      byCol: {},
+      byDay: {},
+      byHour: {},
+      recentOps: [],
+      lastFlushedAt: Date.now(),
+      flushing: false,
+    };
+  }
+  return globalThis.__amphoreusWebDbBuf;
+}
+
+function recordWebDbOp({ kind = 'read', collectionName = '', opName = 'read', count = 1, latencyMs = 0, isError = false }) {
+  if (!collectionName) return;
+  const qty = Math.max(1, Number(count) || 1);
+  const buf = getWebMetricsBuffer();
+  const { dayKey, hourKey } = getJakartaDayHour();
+  const safeLat = Math.max(0, Math.round(latencyMs));
+
+  if (isError) buf.errors += 1;
+  else if (kind === 'write') buf.writes += qty;
+  else buf.reads += qty;
+
+  buf.lastLatencyMs = safeLat;
+  buf.latSum += safeLat;
+  buf.latCount += 1;
+
+  if (!buf.byCol[collectionName]) buf.byCol[collectionName] = { reads: 0, writes: 0 };
+  if (kind === 'write') buf.byCol[collectionName].writes += qty;
+  else if (!isError) buf.byCol[collectionName].reads += qty;
+
+  if (!buf.byDay[dayKey]) buf.byDay[dayKey] = { reads: 0, writes: 0 };
+  if (kind === 'write') buf.byDay[dayKey].writes += qty;
+  else if (!isError) buf.byDay[dayKey].reads += qty;
+
+  const hk = `${dayKey}|${hourKey}`;
+  if (!buf.byHour[hk]) buf.byHour[hk] = { reads: 0, writes: 0 };
+  if (kind === 'write') buf.byHour[hk].writes += qty;
+  else if (!isError) buf.byHour[hk].reads += qty;
+
+  if (kind === 'write' || isError || buf.recentOps.length < 3) {
+    buf.recentOps.unshift({
+      source: 'web',
+      op: isError ? 'error' : kind === 'write' ? opName : 'read',
+      collection: collectionName,
+      detail: `${opName} (${qty})`,
+      latencyMs: safeLat,
+      at: new Date().toISOString(),
+    });
+    if (buf.recentOps.length > 12) buf.recentOps.length = 12;
+  }
+}
+
+async function flushWebDbMetrics(database, force = false) {
+  const buf = getWebMetricsBuffer();
+  if (buf.flushing) return;
+  const totalPending = buf.reads + buf.writes + buf.errors;
+  if (totalPending === 0) return;
+
+  const elapsed = Date.now() - buf.lastFlushedAt;
+  if (!force && buf.writes === 0 && buf.errors === 0 && buf.reads < 35 && elapsed < 45_000) {
+    return;
+  }
+
+  buf.flushing = true;
+  const snapReads = buf.reads;
+  const snapWrites = buf.writes;
+  const snapErrors = buf.errors;
+  const snapLatSum = buf.latSum;
+  const snapLatCount = buf.latCount;
+  const snapLastLat = buf.lastLatencyMs;
+  const snapByCol = buf.byCol;
+  const snapByDay = buf.byDay;
+  const snapByHour = buf.byHour;
+  const snapRecent = buf.recentOps.splice(0, 12);
+
+  buf.reads = 0;
+  buf.writes = 0;
+  buf.errors = 0;
+  buf.latSum = 0;
+  buf.latCount = 0;
+  buf.byCol = {};
+  buf.byDay = {};
+  buf.byHour = {};
+  buf.lastFlushedAt = Date.now();
+
+  try {
+    const incObj = {};
+    if (snapReads > 0) incObj['web.readsTotal'] = snapReads;
+    if (snapWrites > 0) incObj['web.writesTotal'] = snapWrites;
+    if (snapErrors > 0) incObj['web.errorsTotal'] = snapErrors;
+
+    for (const [col, c] of Object.entries(snapByCol)) {
+      if (c.reads > 0) incObj[`web.byCollection.${col}.reads`] = c.reads;
+      if (c.writes > 0) incObj[`web.byCollection.${col}.writes`] = c.writes;
+    }
+    for (const [dayKey, d] of Object.entries(snapByDay)) {
+      if (d.reads > 0) incObj[`web.daily.${dayKey}.reads`] = d.reads;
+      if (d.writes > 0) incObj[`web.daily.${dayKey}.writes`] = d.writes;
+    }
+    for (const [comp, h] of Object.entries(snapByHour)) {
+      const [dayKey, hourKey] = comp.split('|');
+      if (h.reads > 0) incObj[`web.hourlyByDate.${dayKey}.${hourKey}.reads`] = h.reads;
+      if (h.writes > 0) incObj[`web.hourlyByDate.${dayKey}.${hourKey}.writes`] = h.writes;
+    }
+
+    const avgLat = snapLatCount > 0 ? Math.round(snapLatSum / snapLatCount) : snapLastLat;
+    const nowIso = new Date().toISOString();
+    const updateDoc = {
+      $set: {
+        id: 'dbMetrics',
+        'web.lastLatencyMs': snapLastLat,
+        'web.avgLatencyMs': avgLat,
+        updatedAt: nowIso,
+        _syncedMs: Date.now(),
+      },
+    };
+    if (Object.keys(incObj).length > 0) updateDoc.$inc = incObj;
+    if (snapRecent.length > 0) {
+      updateDoc.$push = {
+        recentOps: {
+          $each: snapRecent,
+          $position: 0,
+          $slice: 20,
+        },
+      };
+    }
+
+    await database.collection('system').updateOne({ _id: 'dbMetrics' }, updateDoc, { upsert: true });
+  } catch {
+    // Non-blocking telemetry write
+  } finally {
+    buf.flushing = false;
+  }
+}
 
 function getMongoConfig() {
   const uri = String(process.env.MONGODB_URI || '').trim();
@@ -187,6 +350,48 @@ function buildWhereFilter(field, op, value) {
   return {};
 }
 
+function getQueryCacheStore() {
+  if (!globalThis.__amphoreusQueryCache) {
+    globalThis.__amphoreusQueryCache = new Map();
+  }
+  return globalThis.__amphoreusQueryCache;
+}
+
+function getSyncCacheTtlMs(item) {
+  const col = String(item?.collection || '');
+  if (!col || col === 'chatMessages' || col === 'chatThreads' || col === 'botOutbox') return 0;
+  if (col === 'system' && item?.docId === 'dbMetrics') return 0;
+  if (col === 'system' && (item?.docId === 'botStatus' || item?.docId === 'activityStats')) return 8_000;
+  if (col === 'leaderboard' || col === 'adventurers' || col === 'friendships') return 12_000;
+  return 30_000;
+}
+
+function buildSyncCacheKey(item) {
+  return JSON.stringify([
+    item?.collection || '',
+    item?.type || '',
+    item?.docId || '',
+    item?.field || '',
+    item?.op || '',
+    item?.value ?? '',
+    item?.sortField || '',
+    item?.sortDir || '',
+  ]);
+}
+
+function invalidateQueryCache(collectionName = '') {
+  const store = getQueryCacheStore();
+  if (!collectionName) {
+    store.clear();
+    return;
+  }
+  for (const [key, entry] of store.entries()) {
+    if (entry.collection === collectionName) {
+      store.delete(key);
+    }
+  }
+}
+
 async function runSingleSyncQuery(database, item) {
   const colName = assertAllowedCollection(item.collection);
   const col = database.collection(colName);
@@ -214,6 +419,311 @@ async function runSingleSyncQuery(database, item) {
   }
   const docs = await cursor.toArray();
   return docs.map((d) => normalizeDoc(d));
+}
+
+const ATLAS_ACCEPT = 'application/vnd.atlas.2024-08-05+json';
+const ATLAS_META_TTL_MS = 10 * 60 * 1000;
+const ATLAS_MEAS_TTL_MS = 15 * 1000;
+const ATLAS_METRICS_LIST = [
+  'CONNECTIONS',
+  'NETWORK_BYTES_IN',
+  'NETWORK_BYTES_OUT',
+  'NETWORK_NUM_REQUESTS',
+  'OPCOUNTER_QUERY',
+  'OPCOUNTER_GETMORE',
+  'OPCOUNTER_INSERT',
+  'OPCOUNTER_UPDATE',
+  'OPCOUNTER_DELETE',
+  'OPCOUNTER_CMD',
+  'LOGICAL_SIZE',
+];
+
+function parseDigestChallenge(header) {
+  const out = {};
+  const str = String(header || '').replace(/^Digest\s+/i, '');
+  const re = /([a-zA-Z0-9_-]+)=("([^"]*)"|([^,]*))/g;
+  let match;
+  while ((match = re.exec(str)) !== null) {
+    out[match[1]] = match[3] !== undefined ? match[3] : (match[4] || '').trim();
+  }
+  return out;
+}
+
+function hashDigestToken(alg, value) {
+  const algo = String(alg || 'MD5').toUpperCase().startsWith('SHA-256') ? 'sha256' : 'md5';
+  return crypto.createHash(algo).update(value).digest('hex');
+}
+
+async function fetchAtlasDigestJson(pathAndQuery, publicKey, privateKey) {
+  const url = `https://cloud.mongodb.com${pathAndQuery}`;
+  const res1 = await fetch(url, {
+    headers: { Accept: ATLAS_ACCEPT },
+    signal: AbortSignal.timeout(5500),
+  });
+  if (res1.status !== 401) {
+    if (!res1.ok) {
+      throw new Error(`Atlas HTTP ${res1.status}`);
+    }
+    return await res1.json();
+  }
+
+  const ch = parseDigestChallenge(res1.headers.get('www-authenticate') || '');
+  if (!ch.realm || !ch.nonce) {
+    throw new Error('Atlas Digest challenge tidak valid');
+  }
+
+  const alg = ch.algorithm || 'MD5';
+  const nc = '00000001';
+  const cnonce = crypto.randomBytes(8).toString('hex');
+  const qop = String(ch.qop || '')
+    .split(',')
+    .map((s) => s.trim())
+    .includes('auth')
+    ? 'auth'
+    : '';
+  const ha1 = hashDigestToken(alg, `${publicKey}:${ch.realm}:${privateKey}`);
+  const ha2 = hashDigestToken(alg, `GET:${pathAndQuery}`);
+  const response = qop
+    ? hashDigestToken(alg, `${ha1}:${ch.nonce}:${nc}:${cnonce}:${qop}:${ha2}`)
+    : hashDigestToken(alg, `${ha1}:${ch.nonce}:${ha2}`);
+
+  const parts = [
+    `username="${publicKey}"`,
+    `realm="${ch.realm}"`,
+    `nonce="${ch.nonce}"`,
+    `uri="${pathAndQuery}"`,
+    `algorithm="${alg}"`,
+    `response="${response}"`,
+  ];
+  if (qop) parts.push(`qop=${qop}`, `nc=${nc}`, `cnonce="${cnonce}"`);
+  if (ch.opaque) parts.push(`opaque="${ch.opaque}"`);
+
+  const res2 = await fetch(url, {
+    headers: {
+      Accept: ATLAS_ACCEPT,
+      Authorization: `Digest ${parts.join(', ')}`,
+    },
+    signal: AbortSignal.timeout(6500),
+  });
+  if (!res2.ok) {
+    const errText = await res2.text().catch(() => '');
+    throw new Error(`Atlas HTTP ${res2.status}${errText ? `: ${errText.slice(0, 120)}` : ''}`);
+  }
+  return await res2.json();
+}
+
+async function resolveAtlasMetadata(publicKey, privateKey) {
+  const now = Date.now();
+  const cached = globalThis.__amphoreusAtlasMetaCache;
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+
+  let projectId = String(process.env.ATLAS_PROJECT_ID || '').trim();
+  let projectName = '';
+
+  const groupsData = await fetchAtlasDigestJson('/api/atlas/v2/groups', publicKey, privateKey);
+  const groups = Array.isArray(groupsData?.results) ? groupsData.results : [];
+  const chosenGroup = projectId ? groups.find((g) => g.id === projectId) || groups[0] : groups[0];
+  if (!chosenGroup?.id && !projectId) {
+    throw new Error('Project Atlas tidak ditemukan pada API key ini');
+  }
+  if (!projectId) projectId = chosenGroup.id;
+  projectName = chosenGroup?.name || projectId;
+
+  const targetCluster = String(process.env.ATLAS_CLUSTER_NAME || '').trim().toLowerCase();
+  const [clustersData, processesData] = await Promise.all([
+    fetchAtlasDigestJson(`/api/atlas/v2/groups/${projectId}/clusters`, publicKey, privateKey),
+    fetchAtlasDigestJson(`/api/atlas/v2/groups/${projectId}/processes`, publicKey, privateKey),
+  ]);
+
+  const clusters = Array.isArray(clustersData?.results) ? clustersData.results : [];
+  const cluster = targetCluster
+    ? clusters.find((c) => String(c.name || '').toLowerCase() === targetCluster) || clusters[0]
+    : clusters[0];
+  const processes = Array.isArray(processesData?.results) ? processesData.results : [];
+  const primaryProc =
+    processes.find((p) => p.typeName === 'REPLICA_PRIMARY') || processes[0] || null;
+
+  const regionSpec = cluster?.replicationSpecs?.[0]?.regionConfigs?.[0];
+  const instanceSize = regionSpec?.electableSpecs?.instanceSize || 'M0';
+
+  const meta = {
+    projectId,
+    projectName,
+    clusterName: cluster?.name || process.env.MONGODB_DB_NAME || 'cluster',
+    stateName: cluster?.stateName || 'UNKNOWN',
+    mongoDBVersion: cluster?.mongoDBVersion || primaryProc?.version || '',
+    provider: regionSpec?.providerName || '',
+    region: regionSpec?.regionName || '',
+    instanceSize,
+    storageLimitBytes: instanceSize === 'M0' ? 512 * 1024 * 1024 : null,
+    primaryId: primaryProc?.id || '',
+    primaryHost: primaryProc?.userAlias || primaryProc?.id || '',
+    replicaNodes: processes.map((p) => ({
+      host: p.userAlias || p.id,
+      typeName: p.typeName || 'NODE',
+      version: p.version || '',
+    })),
+  };
+
+  globalThis.__amphoreusAtlasMetaCache = {
+    data: meta,
+    expiresAt: now + ATLAS_META_TTL_MS,
+  };
+  return meta;
+}
+
+function buildAtlasSeriesFromMeasurements(measurements = []) {
+  const byTs = new Map();
+  const latestVal = {};
+
+  for (const metric of measurements) {
+    const name = metric?.name;
+    if (!name) continue;
+    const pts = Array.isArray(metric.dataPoints) ? metric.dataPoints : [];
+    for (const pt of pts) {
+      if (pt?.value === null || pt?.value === undefined || !pt?.timestamp) continue;
+      latestVal[name] = { value: Number(pt.value), timestamp: pt.timestamp };
+      if (!byTs.has(pt.timestamp)) {
+        byTs.set(pt.timestamp, {
+          timestamp: pt.timestamp,
+          readsPerSec: 0,
+          writesPerSec: 0,
+          cmdPerSec: 0,
+          connections: 0,
+          netInBps: 0,
+          netOutBps: 0,
+        });
+      }
+      const row = byTs.get(pt.timestamp);
+      const val = Number(pt.value) || 0;
+      if (name === 'OPCOUNTER_QUERY' || name === 'OPCOUNTER_GETMORE') {
+        row.readsPerSec += val;
+      } else if (name === 'OPCOUNTER_INSERT' || name === 'OPCOUNTER_UPDATE' || name === 'OPCOUNTER_DELETE') {
+        row.writesPerSec += val;
+      } else if (name === 'OPCOUNTER_CMD') {
+        row.cmdPerSec = val;
+      } else if (name === 'CONNECTIONS') {
+        row.connections = val;
+      } else if (name === 'NETWORK_BYTES_IN') {
+        row.netInBps = val;
+      } else if (name === 'NETWORK_BYTES_OUT') {
+        row.netOutBps = val;
+      }
+    }
+  }
+
+  const series1h = Array.from(byTs.values())
+    .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+    .slice(-60)
+    .map((pt) => ({
+      ...pt,
+      readsPerSec: Number(pt.readsPerSec.toFixed(2)),
+      writesPerSec: Number(pt.writesPerSec.toFixed(2)),
+      cmdPerSec: Number(pt.cmdPerSec.toFixed(2)),
+      netInBps: Math.round(pt.netInBps),
+      netOutBps: Math.round(pt.netOutBps),
+    }));
+
+  const readPerSec = Number(
+    ((latestVal.OPCOUNTER_QUERY?.value || 0) + (latestVal.OPCOUNTER_GETMORE?.value || 0)).toFixed(2)
+  );
+  const writePerSec = Number(
+    (
+      (latestVal.OPCOUNTER_INSERT?.value || 0) +
+      (latestVal.OPCOUNTER_UPDATE?.value || 0) +
+      (latestVal.OPCOUNTER_DELETE?.value || 0)
+    ).toFixed(2)
+  );
+
+  return {
+    series1h,
+    latest: {
+      connections: Math.round(latestVal.CONNECTIONS?.value || 0),
+      networkBytesInPerSec: Math.round(latestVal.NETWORK_BYTES_IN?.value || 0),
+      networkBytesOutPerSec: Math.round(latestVal.NETWORK_BYTES_OUT?.value || 0),
+      networkRequestsPerSec: Number((latestVal.NETWORK_NUM_REQUESTS?.value || 0).toFixed(2)),
+      logicalSizeBytes: Math.round(latestVal.LOGICAL_SIZE?.value || 0),
+      queryPerSec: Number((latestVal.OPCOUNTER_QUERY?.value || 0).toFixed(2)),
+      getmorePerSec: Number((latestVal.OPCOUNTER_GETMORE?.value || 0).toFixed(2)),
+      insertPerSec: Number((latestVal.OPCOUNTER_INSERT?.value || 0).toFixed(2)),
+      updatePerSec: Number((latestVal.OPCOUNTER_UPDATE?.value || 0).toFixed(2)),
+      deletePerSec: Number((latestVal.OPCOUNTER_DELETE?.value || 0).toFixed(2)),
+      cmdPerSec: Number((latestVal.OPCOUNTER_CMD?.value || 0).toFixed(2)),
+      readPerSec,
+      writePerSec,
+      timestamp:
+        latestVal.CONNECTIONS?.timestamp ||
+        latestVal.OPCOUNTER_QUERY?.timestamp ||
+        series1h[series1h.length - 1]?.timestamp ||
+        null,
+    },
+  };
+}
+
+async function fetchAtlasClusterTelemetry() {
+  const publicKey = String(process.env.ATLAS_PUBLIC_KEY || '').trim();
+  const privateKey = String(process.env.ATLAS_PRIVATE_KEY || '').trim();
+  if (!publicKey || !privateKey) {
+    return {
+      available: false,
+      reason: 'ATLAS_PUBLIC_KEY / ATLAS_PRIVATE_KEY belum dikonfigurasi pada environment server',
+    };
+  }
+
+  const now = Date.now();
+  const cached = globalThis.__amphoreusAtlasMeasCache;
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+
+  try {
+    const meta = await resolveAtlasMetadata(publicKey, privateKey);
+    let series1h = [];
+    let latest = null;
+
+    if (meta.primaryId) {
+      const mParams = ATLAS_METRICS_LIST.map((m) => `m=${encodeURIComponent(m)}`).join('&');
+      const measData = await fetchAtlasDigestJson(
+        `/api/atlas/v2/groups/${meta.projectId}/processes/${encodeURIComponent(meta.primaryId)}/measurements?granularity=PT1M&period=PT1H&${mParams}`,
+        publicKey,
+        privateKey
+      );
+      const parsed = buildAtlasSeriesFromMeasurements(measData?.measurements || []);
+      series1h = parsed.series1h;
+      latest = parsed.latest;
+    }
+
+    const result = {
+      available: true,
+      projectName: meta.projectName,
+      projectId: meta.projectId,
+      clusterName: meta.clusterName,
+      stateName: meta.stateName,
+      mongoDBVersion: meta.mongoDBVersion,
+      provider: meta.provider,
+      region: meta.region,
+      instanceSize: meta.instanceSize,
+      storageLimitBytes: meta.storageLimitBytes,
+      primaryHost: meta.primaryHost,
+      replicaNodes: meta.replicaNodes,
+      latest,
+      series1h,
+      fetchedAt: new Date().toISOString(),
+    };
+
+    globalThis.__amphoreusAtlasMeasCache = {
+      data: result,
+      expiresAt: now + ATLAS_MEAS_TTL_MS,
+    };
+    return result;
+  } catch (err) {
+    return {
+      available: false,
+      reason: err?.message || 'Gagal menghubungi MongoDB Atlas Admin API',
+    };
+  }
 }
 
 export default async function handler(req, res) {
@@ -258,26 +768,159 @@ export default async function handler(req, res) {
     const database = await getDatabase();
 
     if (action === 'batchSync') {
+      const tStart = Date.now();
       const queries = Array.isArray(body?.queries) ? body.queries.slice(0, 32) : [];
+      const cacheStore = getQueryCacheStore();
+      if (cacheStore.size > 200) {
+        cacheStore.clear();
+      }
+      let cacheHits = 0;
+
       const entries = await Promise.all(
         queries.map(async (q) => {
+          const ttlMs = getSyncCacheTtlMs(q);
+          const cacheKey = ttlMs > 0 ? buildSyncCacheKey(q) : '';
+          const now = Date.now();
+          if (cacheKey) {
+            const hit = cacheStore.get(cacheKey);
+            if (hit && hit.expiresAt > now) {
+              cacheHits += 1;
+              return [q.key, { ok: true, data: hit.data }];
+            }
+          }
+
+          const qt0 = Date.now();
           try {
             const data = await runSingleSyncQuery(database, q);
+            if (cacheKey) {
+              cacheStore.set(cacheKey, {
+                collection: q.collection,
+                data,
+                expiresAt: Date.now() + ttlMs,
+              });
+            }
+            if (!(q.collection === 'system' && q.docId === 'dbMetrics')) {
+              recordWebDbOp({
+                kind: 'read',
+                collectionName: q.collection,
+                opName: 'sync',
+                count: 1,
+                latencyMs: Date.now() - qt0,
+              });
+            }
             return [q.key, { ok: true, data }];
           } catch (err) {
+            recordWebDbOp({
+              kind: 'read',
+              collectionName: q.collection,
+              opName: 'sync',
+              latencyMs: Date.now() - qt0,
+              isError: true,
+            });
             return [q.key, { ok: false, error: err.message }];
           }
         })
       );
+      await flushWebDbMetrics(database, false);
       sendJson(res, 200, {
         ok: true,
         results: Object.fromEntries(entries),
+        cacheHits,
         syncedAt: Date.now(),
+        durationMs: Date.now() - tStart,
       });
       return;
     }
 
+    if (action === 'dbSnapshot') {
+      const t0 = Date.now();
+      await flushWebDbMetrics(database, true);
+      await database.command({ ping: 1 });
+      const pingMs = Date.now() - t0;
+
+      const [dbStatsRaw, metricsRaw, atlasCloud, ...colCounts] = await Promise.all([
+        database.stats().catch(() => null),
+        database.collection('system').findOne({ _id: 'dbMetrics' }).catch(() => null),
+        fetchAtlasClusterTelemetry().catch((err) => ({
+          available: false,
+          reason: err?.message || 'Atlas telemetry error',
+        })),
+        ...Array.from(ALLOWED_COLLECTIONS).map(async (colName) => {
+          try {
+            const count = await database.collection(colName).countDocuments({});
+            return { name: colName, count };
+          } catch {
+            return { name: colName, count: 0 };
+          }
+        }),
+      ]);
+
+      let serverStatus = { available: false };
+      try {
+        const srv = await database.admin().command({ serverStatus: 1 });
+        serverStatus = {
+          available: true,
+          opcounters: srv.opcounters || {},
+          connections: srv.connections || null,
+          uptimeSeconds: srv.uptime || 0,
+          version: srv.version || '',
+        };
+      } catch (srvErr) {
+        serverStatus = {
+          available: false,
+          reason: srvErr?.codeName || srvErr?.message || 'Restricted by cluster tier',
+        };
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        pingMs,
+        dbStats: dbStatsRaw
+          ? {
+              db: dbStatsRaw.db || database.databaseName,
+              collections: dbStatsRaw.collections || 0,
+              objects: dbStatsRaw.objects || 0,
+              avgObjSize: Math.round(dbStatsRaw.avgObjSize || 0),
+              dataSize: dbStatsRaw.dataSize || 0,
+              storageSize: dbStatsRaw.storageSize || 0,
+              indexes: dbStatsRaw.indexes || 0,
+              indexSize: dbStatsRaw.indexSize || 0,
+            }
+          : null,
+        serverStatus,
+        atlasCloud,
+        collections: colCounts.sort((a, b) => b.count - a.count),
+        metrics: normalizeDoc(metricsRaw),
+        fetchedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    if (action === 'resetDbMetrics') {
+      const buf = getWebMetricsBuffer();
+      buf.reads = 0;
+      buf.writes = 0;
+      buf.errors = 0;
+      buf.byCol = {};
+      buf.byDay = {};
+      buf.byHour = {};
+      buf.recentOps = [];
+      const emptyStats = {
+        _id: 'dbMetrics',
+        id: 'dbMetrics',
+        bot: { readsTotal: 0, writesTotal: 0, errorsTotal: 0, daily: {}, hourlyByDate: {}, byCollection: {} },
+        web: { readsTotal: 0, writesTotal: 0, errorsTotal: 0, daily: {}, hourlyByDate: {}, byCollection: {} },
+        recentOps: [],
+        updatedAt: new Date().toISOString(),
+        _syncedMs: Date.now(),
+      };
+      await database.collection('system').replaceOne({ _id: 'dbMetrics' }, emptyStats, { upsert: true });
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (action === 'getDoc') {
+      const qt0 = Date.now();
       const colName = assertAllowedCollection(body.collection);
       const docId = String(body.docId || '').trim();
       if (!docId) {
@@ -285,11 +928,15 @@ export default async function handler(req, res) {
         return;
       }
       const raw = await database.collection(colName).findOne({ _id: docId });
+      if (!(colName === 'system' && docId === 'dbMetrics')) {
+        recordWebDbOp({ kind: 'read', collectionName: colName, opName: 'getDoc', count: 1, latencyMs: Date.now() - qt0 });
+      }
       sendJson(res, 200, { ok: true, data: normalizeDoc(raw) });
       return;
     }
 
     if (action === 'createDoc') {
+      const qt0 = Date.now();
       const colName = assertAllowedCollection(body.collection);
       const cleanData = resolveFieldSentinels(body.data || {});
       const id = String(cleanData.id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
@@ -306,11 +953,15 @@ export default async function handler(req, res) {
         },
         { upsert: true }
       );
+      invalidateQueryCache(colName);
+      recordWebDbOp({ kind: 'write', collectionName: colName, opName: 'create', count: 1, latencyMs: Date.now() - qt0 });
+      await flushWebDbMetrics(database, true);
       sendJson(res, 200, { ok: true, id });
       return;
     }
 
     if (action === 'setDoc') {
+      const qt0 = Date.now();
       const colName = assertAllowedCollection(body.collection);
       const docId = String(body.docId || '').trim();
       if (!docId) {
@@ -327,11 +978,17 @@ export default async function handler(req, res) {
       if (Object.keys(ops.$inc).length > 0) updateDoc.$inc = ops.$inc;
       if (Object.keys(ops.$unset).length > 0) updateDoc.$unset = ops.$unset;
       await database.collection(colName).updateOne({ _id: docId }, updateDoc, { upsert: true });
+      invalidateQueryCache(colName);
+      if (!(colName === 'system' && docId === 'dbMetrics')) {
+        recordWebDbOp({ kind: 'write', collectionName: colName, opName: 'set', count: 1, latencyMs: Date.now() - qt0 });
+        await flushWebDbMetrics(database, true);
+      }
       sendJson(res, 200, { ok: true, id: docId });
       return;
     }
 
     if (action === 'updateDoc') {
+      const qt0 = Date.now();
       const colName = assertAllowedCollection(body.collection);
       const docId = String(body.docId || '').trim();
       if (!docId) {
@@ -348,11 +1005,17 @@ export default async function handler(req, res) {
       if (Object.keys(ops.$inc).length > 0) updateDoc.$inc = ops.$inc;
       if (Object.keys(ops.$unset).length > 0) updateDoc.$unset = ops.$unset;
       await database.collection(colName).updateOne({ _id: docId }, updateDoc);
+      invalidateQueryCache(colName);
+      if (!(colName === 'system' && docId === 'dbMetrics')) {
+        recordWebDbOp({ kind: 'write', collectionName: colName, opName: 'update', count: 1, latencyMs: Date.now() - qt0 });
+        await flushWebDbMetrics(database, true);
+      }
       sendJson(res, 200, { ok: true, id: docId });
       return;
     }
 
     if (action === 'deleteDoc') {
+      const qt0 = Date.now();
       const colName = assertAllowedCollection(body.collection);
       const docId = String(body.docId || '').trim();
       if (!docId) {
@@ -360,11 +1023,15 @@ export default async function handler(req, res) {
         return;
       }
       await database.collection(colName).deleteOne({ _id: docId });
+      invalidateQueryCache(colName);
+      recordWebDbOp({ kind: 'write', collectionName: colName, opName: 'delete', count: 1, latencyMs: Date.now() - qt0 });
+      await flushWebDbMetrics(database, true);
       sendJson(res, 200, { ok: true, id: docId });
       return;
     }
 
     if (action === 'queueBotOutbox') {
+      const qt0 = Date.now();
       const cleanPayload = resolveFieldSentinels(body.payload || {});
       const type = String(body.type || '').trim();
       if (!type) {
@@ -383,6 +1050,8 @@ export default async function handler(req, res) {
         _serverSyncedAt: nowIso,
         _syncedMs: Date.now(),
       });
+      recordWebDbOp({ kind: 'write', collectionName: 'botOutbox', opName: `outbox:${type}`, count: 1, latencyMs: Date.now() - qt0 });
+      await flushWebDbMetrics(database, true);
       sendJson(res, 200, { ok: true, id });
       return;
     }

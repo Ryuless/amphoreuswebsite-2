@@ -10,12 +10,14 @@ lerna-debug.log*
 # Secrets & Environment
 .env
 .env.*
-!.env.example
+*.env
+**/*.env
 **/.env
 **/.env.*
+**/env.txt
+**/env.txt.txt
+!.env.example
 !**/.env.example
-*serviceAccountKey*.json
-*-firebase-adminsdk-*.json
 
 node_modules
 dist

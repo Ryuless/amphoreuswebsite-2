@@ -5,54 +5,290 @@ import dotenv from 'dotenv';
 import { MongoClient } from 'mongodb';
 
 const BOT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ENV_FILE_NAMES = ['.env', '.env.local', 'bot.env', 'config.env', 'env.txt', '.env.txt', 'env'];
+const ENV_FILE_NAMES = [
+  '.env',
+  '.env.local',
+  '.env.production',
+  'bot.env',
+  'config.env',
+  'mongo.env',
+  'env.txt',
+  'env.txt.txt',
+  '.env.txt',
+  'env',
+];
 
 function loadEnvFiles() {
-  const dirs = Array.from(new Set([process.cwd(), BOT_ROOT, path.join(BOT_ROOT, 'src')]));
+  const dirs = Array.from(
+    new Set([process.cwd(), BOT_ROOT, path.join(BOT_ROOT, 'src'), path.join(BOT_ROOT, 'bot')])
+  );
+  const foundFiles = [];
+  const seenPaths = new Set();
+
+  const tryReadEnv = (fullPath) => {
+    if (seenPaths.has(fullPath)) return;
+    if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) return;
+    seenPaths.add(fullPath);
+    foundFiles.push(fullPath);
+    try {
+      const raw = fs.readFileSync(fullPath, 'utf8').replace(/^\uFEFF/, '');
+      const parsed = dotenv.parse(raw);
+      for (const [k, v] of Object.entries(parsed)) {
+        const cleanKey = String(k || '').trim();
+        if (cleanKey && !process.env[cleanKey] && v !== '') {
+          process.env[cleanKey] = String(v).trim();
+        }
+      }
+    } catch {
+      dotenv.config({ path: fullPath });
+    }
+  };
+
   for (const dir of dirs) {
     for (const fileName of ENV_FILE_NAMES) {
-      const fullPath = path.join(dir, fileName);
-      if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) continue;
-      try {
-        const raw = fs.readFileSync(fullPath, 'utf8').replace(/^\uFEFF/, '');
-        const parsed = dotenv.parse(raw);
-        for (const [k, v] of Object.entries(parsed)) {
-          if (!process.env[k] && v !== '') {
-            process.env[k] = v;
+      tryReadEnv(path.join(dir, fileName));
+    }
+    try {
+      if (fs.existsSync(dir)) {
+        for (const entry of fs.readdirSync(dir)) {
+          const lower = entry.toLowerCase();
+          if (lower === '.env.example' || lower === 'env.example') continue;
+          if (lower.endsWith('.env') || /^(\.?env)(\.|$)/i.test(lower)) {
+            tryReadEnv(path.join(dir, entry));
           }
         }
-      } catch {
-        dotenv.config({ path: fullPath });
       }
+    } catch {
+      // Ignore unreadable directory entries
     }
+  }
+  return foundFiles;
+}
+
+const detectedEnvFiles = loadEnvFiles();
+
+function resolveMongoUri() {
+  return String(
+    process.env.MONGODB_URI || process.env.MONGO_URI || process.env.MONGODB_URL || ''
+  ).trim();
+}
+
+const MONGO_DB_NAME = String(process.env.MONGODB_DB_NAME || 'amphoreus').trim() || 'amphoreus';
+
+let client = null;
+let connectPromise = null;
+
+function ensureMongoClient() {
+  if (client) return client;
+  const uri = resolveMongoUri();
+  if (!uri) {
+    const envList = detectedEnvFiles.length > 0 ? detectedEnvFiles.join(', ') : 'none found';
+    let cwdEntries = [];
+    try {
+      cwdEntries = fs.readdirSync(process.cwd()).filter((n) => n !== 'node_modules').slice(0, 25);
+    } catch {
+      // Ignore
+    }
+    throw new Error(
+      `Missing MONGODB_URI in "${process.cwd()}" (envFilesLoaded=[${envList}], cwdFiles=[${cwdEntries.join(', ')}]). Create a ".env" file (or "env.txt") inside /home/container/ with MONGODB_URI, or add MONGODB_URI in hosting environment variables.`
+    );
+  }
+  client = new MongoClient(uri, {
+    maxPoolSize: 20,
+    minPoolSize: 2,
+    serverSelectionTimeoutMS: 12000,
+  });
+  return client;
+}
+
+const JAK_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Jakarta',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const JAK_HOUR_FMT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Jakarta',
+  hour: '2-digit',
+  hour12: false,
+});
+
+function getJakartaDayHour(now = new Date()) {
+  const dayKey = JAK_DATE_FMT.format(now);
+  const hourRaw = JAK_HOUR_FMT.format(now).slice(0, 2);
+  const hourKey = hourRaw === '24' ? '00' : hourRaw;
+  return { dayKey, hourKey };
+}
+
+const pendingBotMetrics = {
+  reads: 0,
+  writes: 0,
+  errors: 0,
+  latSum: 0,
+  latCount: 0,
+  lastLatencyMs: 0,
+  byCol: new Map(),
+  byDay: new Map(),
+  byHour: new Map(),
+  recentOps: [],
+};
+let metricsFlushTimer = null;
+let metricsFlushInFlight = false;
+
+export async function flushBotDbMetrics() {
+  if (metricsFlushInFlight) return;
+  if (
+    pendingBotMetrics.reads === 0 &&
+    pendingBotMetrics.writes === 0 &&
+    pendingBotMetrics.errors === 0
+  ) {
+    return;
+  }
+  if (metricsFlushTimer) {
+    clearTimeout(metricsFlushTimer);
+    metricsFlushTimer = null;
+  }
+
+  metricsFlushInFlight = true;
+  const snapReads = pendingBotMetrics.reads;
+  const snapWrites = pendingBotMetrics.writes;
+  const snapErrors = pendingBotMetrics.errors;
+  const snapLatSum = pendingBotMetrics.latSum;
+  const snapLatCount = pendingBotMetrics.latCount;
+  const snapLastLat = pendingBotMetrics.lastLatencyMs;
+  const snapByCol = new Map(pendingBotMetrics.byCol);
+  const snapByDay = new Map(pendingBotMetrics.byDay);
+  const snapByHour = new Map(pendingBotMetrics.byHour);
+  const snapRecent = pendingBotMetrics.recentOps.splice(0, 12);
+
+  pendingBotMetrics.reads = 0;
+  pendingBotMetrics.writes = 0;
+  pendingBotMetrics.errors = 0;
+  pendingBotMetrics.latSum = 0;
+  pendingBotMetrics.latCount = 0;
+  pendingBotMetrics.byCol.clear();
+  pendingBotMetrics.byDay.clear();
+  pendingBotMetrics.byHour.clear();
+
+  try {
+    const database = await connectMongoDb();
+    const incObj = {};
+    if (snapReads > 0) incObj['bot.readsTotal'] = snapReads;
+    if (snapWrites > 0) incObj['bot.writesTotal'] = snapWrites;
+    if (snapErrors > 0) incObj['bot.errorsTotal'] = snapErrors;
+
+    for (const [col, c] of snapByCol.entries()) {
+      if (c.reads > 0) incObj[`bot.byCollection.${col}.reads`] = c.reads;
+      if (c.writes > 0) incObj[`bot.byCollection.${col}.writes`] = c.writes;
+    }
+    for (const [dayKey, d] of snapByDay.entries()) {
+      if (d.reads > 0) incObj[`bot.daily.${dayKey}.reads`] = d.reads;
+      if (d.writes > 0) incObj[`bot.daily.${dayKey}.writes`] = d.writes;
+    }
+    for (const [comp, h] of snapByHour.entries()) {
+      const [dayKey, hourKey] = comp.split('|');
+      if (h.reads > 0) incObj[`bot.hourlyByDate.${dayKey}.${hourKey}.reads`] = h.reads;
+      if (h.writes > 0) incObj[`bot.hourlyByDate.${dayKey}.${hourKey}.writes`] = h.writes;
+    }
+
+    const avgLat = snapLatCount > 0 ? Math.round(snapLatSum / snapLatCount) : snapLastLat;
+    const nowIso = new Date().toISOString();
+    const updateDoc = {
+      $set: {
+        id: 'dbMetrics',
+        'bot.lastLatencyMs': snapLastLat,
+        'bot.avgLatencyMs': avgLat,
+        updatedAt: nowIso,
+        _syncedMs: Date.now(),
+      },
+    };
+    if (Object.keys(incObj).length > 0) {
+      updateDoc.$inc = incObj;
+    }
+    if (snapRecent.length > 0) {
+      updateDoc.$push = {
+        recentOps: {
+          $each: snapRecent,
+          $position: 0,
+          $slice: 20,
+        },
+      };
+    }
+
+    await database.collection('system').updateOne({ _id: 'dbMetrics' }, updateDoc, { upsert: true });
+  } catch {
+    // Non-blocking metrics flush; avoid retry storms
+  } finally {
+    metricsFlushInFlight = false;
   }
 }
 
-loadEnvFiles();
+function recordBotDbOp({ kind = 'read', collectionName = '', opName = 'read', count = 1, latencyMs = 0, isError = false }) {
+  if (!collectionName) return;
+  const qty = Math.max(1, Number(count) || 1);
+  const { dayKey, hourKey } = getJakartaDayHour();
+  const safeLat = Math.max(0, Math.round(latencyMs));
 
-const MONGO_URI = String(process.env.MONGODB_URI || '').trim();
-const MONGO_DB_NAME = String(process.env.MONGODB_DB_NAME || 'amphoreus').trim() || 'amphoreus';
+  if (isError) {
+    pendingBotMetrics.errors += 1;
+  } else if (kind === 'write') {
+    pendingBotMetrics.writes += qty;
+  } else {
+    pendingBotMetrics.reads += qty;
+  }
 
-if (!MONGO_URI) {
-  throw new Error(
-    `Missing MONGODB_URI in "${process.cwd()}". Set MONGODB_URI in bot/.env or hosting environment variables.`
-  );
+  pendingBotMetrics.lastLatencyMs = safeLat;
+  pendingBotMetrics.latSum += safeLat;
+  pendingBotMetrics.latCount += 1;
+
+  const colEntry = pendingBotMetrics.byCol.get(collectionName) || { reads: 0, writes: 0 };
+  if (kind === 'write') colEntry.writes += qty;
+  else if (!isError) colEntry.reads += qty;
+  pendingBotMetrics.byCol.set(collectionName, colEntry);
+
+  const dayEntry = pendingBotMetrics.byDay.get(dayKey) || { reads: 0, writes: 0 };
+  if (kind === 'write') dayEntry.writes += qty;
+  else if (!isError) dayEntry.reads += qty;
+  pendingBotMetrics.byDay.set(dayKey, dayEntry);
+
+  const hk = `${dayKey}|${hourKey}`;
+  const hourEntry = pendingBotMetrics.byHour.get(hk) || { reads: 0, writes: 0 };
+  if (kind === 'write') hourEntry.writes += qty;
+  else if (!isError) hourEntry.reads += qty;
+  pendingBotMetrics.byHour.set(hk, hourEntry);
+
+  if (kind === 'write' || isError || pendingBotMetrics.recentOps.length < 3) {
+    pendingBotMetrics.recentOps.unshift({
+      source: 'bot',
+      op: isError ? 'error' : kind === 'write' ? opName : 'read',
+      collection: collectionName,
+      detail: `${opName} (${qty})`,
+      latencyMs: safeLat,
+      at: new Date().toISOString(),
+    });
+    if (pendingBotMetrics.recentOps.length > 12) {
+      pendingBotMetrics.recentOps.length = 12;
+    }
+  }
+
+  if (pendingBotMetrics.reads + pendingBotMetrics.writes >= 25) {
+    flushBotDbMetrics().catch(() => {});
+  } else if (!metricsFlushTimer) {
+    metricsFlushTimer = setTimeout(() => {
+      metricsFlushTimer = null;
+      flushBotDbMetrics().catch(() => {});
+    }, 30_000);
+    if (typeof metricsFlushTimer.unref === 'function') metricsFlushTimer.unref();
+  }
 }
-
-const client = new MongoClient(MONGO_URI, {
-  maxPoolSize: 20,
-  minPoolSize: 2,
-  serverSelectionTimeoutMS: 12000,
-});
-
-let connectPromise = null;
 
 export async function connectMongoDb() {
   if (!connectPromise) {
-    connectPromise = client
+    const activeClient = ensureMongoClient();
+    connectPromise = activeClient
       .connect()
       .then(() => {
-        const database = client.db(MONGO_DB_NAME);
+        const database = activeClient.db(MONGO_DB_NAME);
         return database;
       })
       .catch((err) => {
@@ -64,8 +300,11 @@ export async function connectMongoDb() {
 }
 
 export async function closeMongoDb() {
+  await flushBotDbMetrics().catch(() => {});
   connectPromise = null;
-  await client.close().catch(() => {});
+  if (client) {
+    await client.close().catch(() => {});
+  }
 }
 
 export const FieldValue = {
@@ -151,17 +390,22 @@ function normalizeMongoDoc(doc) {
   };
 }
 
-function makeDocSnapshot(docId, data) {
+function makeDocSnapshot(collectionName, docId, data) {
+  const cleanId = String(docId ?? data?._id ?? data?.id ?? '');
+  const docRef = createDocRef(collectionName, cleanId);
   if (!data) {
     return {
-      id: docId,
+      id: cleanId,
+      ref: docRef,
       exists: false,
       data: () => undefined,
     };
   }
   const clean = normalizeMongoDoc(data);
+  const resolvedId = clean.id || cleanId;
   return {
-    id: clean.id || docId,
+    id: resolvedId,
+    ref: createDocRef(collectionName, resolvedId),
     exists: true,
     data: () => clean,
   };
@@ -202,29 +446,37 @@ function stableComparableString(docData) {
 
 function createQueryWrapper(collectionName, state = { filters: [], sorts: [], limitVal: null }) {
   const runFind = async () => {
-    const database = await connectMongoDb();
-    const col = database.collection(collectionName);
-    const filter = buildMongoFilter(state.filters);
-    let cursor = col.find(filter);
-    if (state.sorts.length > 0) {
-      const sortObj = {};
-      for (const s of state.sorts) {
-        const key = s.field === 'id' ? '_id' : s.field;
-        sortObj[key] = s.dir === 'asc' ? 1 : -1;
+    const t0 = Date.now();
+    try {
+      const database = await connectMongoDb();
+      const col = database.collection(collectionName);
+      const filter = buildMongoFilter(state.filters);
+      let cursor = col.find(filter);
+      if (state.sorts.length > 0) {
+        const sortObj = {};
+        for (const s of state.sorts) {
+          const key = s.field === 'id' ? '_id' : s.field;
+          sortObj[key] = s.dir === 'asc' ? 1 : -1;
+        }
+        cursor = cursor.sort(sortObj);
       }
-      cursor = cursor.sort(sortObj);
+      if (typeof state.limitVal === 'number' && state.limitVal > 0) {
+        cursor = cursor.limit(state.limitVal);
+      }
+      const rawDocs = await cursor.toArray();
+      recordBotDbOp({ kind: 'read', collectionName, opName: 'find', count: 1, latencyMs: Date.now() - t0 });
+      const docs = rawDocs.map((raw) => makeDocSnapshot(collectionName, String(raw._id), raw));
+      return {
+        docs,
+        empty: docs.length === 0,
+        size: docs.length,
+        forEach: (cb) => docs.forEach(cb),
+        docChanges: () => docs.map((d) => ({ type: 'added', doc: d })),
+      };
+    } catch (err) {
+      recordBotDbOp({ kind: 'read', collectionName, opName: 'find', latencyMs: Date.now() - t0, isError: true });
+      throw err;
     }
-    if (typeof state.limitVal === 'number' && state.limitVal > 0) {
-      cursor = cursor.limit(state.limitVal);
-    }
-    const rawDocs = await cursor.toArray();
-    const docs = rawDocs.map((raw) => makeDocSnapshot(String(raw._id), raw));
-    return {
-      docs,
-      empty: docs.length === 0,
-      size: docs.length,
-      docChanges: () => docs.map((d) => ({ type: 'added', doc: d })),
-    };
   };
 
   return {
@@ -292,6 +544,7 @@ function createQueryWrapper(collectionName, state = { filters: [], sorts: [], li
               docs: snap.docs,
               empty: snap.empty,
               size: snap.size,
+              forEach: (cb) => snap.docs.forEach(cb),
               docChanges: () => changes,
             });
           }
@@ -338,19 +591,69 @@ function createQueryWrapper(collectionName, state = { filters: [], sorts: [], li
 
 function createDocRef(collectionName, docId) {
   const cleanId = String(docId);
+  const skipMetrics = collectionName === 'system' && cleanId === 'dbMetrics';
   return {
     id: cleanId,
     collectionName,
     async get() {
-      const database = await connectMongoDb();
-      const raw = await database.collection(collectionName).findOne({ _id: cleanId });
-      return makeDocSnapshot(cleanId, raw);
+      const t0 = Date.now();
+      try {
+        const database = await connectMongoDb();
+        const raw = await database.collection(collectionName).findOne({ _id: cleanId });
+        if (!skipMetrics) {
+          recordBotDbOp({ kind: 'read', collectionName, opName: 'get', count: 1, latencyMs: Date.now() - t0 });
+        }
+        return makeDocSnapshot(collectionName, cleanId, raw);
+      } catch (err) {
+        if (!skipMetrics) {
+          recordBotDbOp({ kind: 'read', collectionName, opName: 'get', latencyMs: Date.now() - t0, isError: true });
+        }
+        throw err;
+      }
     },
     async set(data, options = {}) {
-      const database = await connectMongoDb();
-      const col = database.collection(collectionName);
-      if (options?.merge) {
-        const ops = compileMergeUpdate(data);
+      const t0 = Date.now();
+      try {
+        const database = await connectMongoDb();
+        const col = database.collection(collectionName);
+        if (options?.merge) {
+          const ops = compileMergeUpdate(data);
+          ops.$set.id = cleanId;
+          ops.$set._syncedMs = Date.now();
+          const updateDoc = {};
+          if (Object.keys(ops.$set).length > 0) updateDoc.$set = ops.$set;
+          if (Object.keys(ops.$inc).length > 0) updateDoc.$inc = ops.$inc;
+          if (Object.keys(ops.$unset).length > 0) updateDoc.$unset = ops.$unset;
+          await col.updateOne({ _id: cleanId }, updateDoc, { upsert: true });
+        } else {
+          const replacement = resolveDocForReplace(data || {});
+          await col.replaceOne(
+            { _id: cleanId },
+            {
+              ...replacement,
+              _id: cleanId,
+              id: cleanId,
+              _syncedMs: Date.now(),
+            },
+            { upsert: true }
+          );
+        }
+        if (!skipMetrics) {
+          recordBotDbOp({ kind: 'write', collectionName, opName: 'set', count: 1, latencyMs: Date.now() - t0 });
+        }
+      } catch (err) {
+        if (!skipMetrics) {
+          recordBotDbOp({ kind: 'write', collectionName, opName: 'set', latencyMs: Date.now() - t0, isError: true });
+        }
+        throw err;
+      }
+    },
+    async update(patch) {
+      const t0 = Date.now();
+      try {
+        const database = await connectMongoDb();
+        const col = database.collection(collectionName);
+        const ops = compileMergeUpdate(patch);
         ops.$set.id = cleanId;
         ops.$set._syncedMs = Date.now();
         const updateDoc = {};
@@ -358,35 +661,30 @@ function createDocRef(collectionName, docId) {
         if (Object.keys(ops.$inc).length > 0) updateDoc.$inc = ops.$inc;
         if (Object.keys(ops.$unset).length > 0) updateDoc.$unset = ops.$unset;
         await col.updateOne({ _id: cleanId }, updateDoc, { upsert: true });
-      } else {
-        const replacement = resolveDocForReplace(data || {});
-        await col.replaceOne(
-          { _id: cleanId },
-          {
-            ...replacement,
-            _id: cleanId,
-            id: cleanId,
-            _syncedMs: Date.now(),
-          },
-          { upsert: true }
-        );
+        if (!skipMetrics) {
+          recordBotDbOp({ kind: 'write', collectionName, opName: 'update', count: 1, latencyMs: Date.now() - t0 });
+        }
+      } catch (err) {
+        if (!skipMetrics) {
+          recordBotDbOp({ kind: 'write', collectionName, opName: 'update', latencyMs: Date.now() - t0, isError: true });
+        }
+        throw err;
       }
     },
-    async update(patch) {
-      const database = await connectMongoDb();
-      const col = database.collection(collectionName);
-      const ops = compileMergeUpdate(patch);
-      ops.$set.id = cleanId;
-      ops.$set._syncedMs = Date.now();
-      const updateDoc = {};
-      if (Object.keys(ops.$set).length > 0) updateDoc.$set = ops.$set;
-      if (Object.keys(ops.$inc).length > 0) updateDoc.$inc = ops.$inc;
-      if (Object.keys(ops.$unset).length > 0) updateDoc.$unset = ops.$unset;
-      await col.updateOne({ _id: cleanId }, updateDoc, { upsert: true });
-    },
     async delete() {
-      const database = await connectMongoDb();
-      await database.collection(collectionName).deleteOne({ _id: cleanId });
+      const t0 = Date.now();
+      try {
+        const database = await connectMongoDb();
+        await database.collection(collectionName).deleteOne({ _id: cleanId });
+        if (!skipMetrics) {
+          recordBotDbOp({ kind: 'write', collectionName, opName: 'delete', count: 1, latencyMs: Date.now() - t0 });
+        }
+      } catch (err) {
+        if (!skipMetrics) {
+          recordBotDbOp({ kind: 'write', collectionName, opName: 'delete', latencyMs: Date.now() - t0, isError: true });
+        }
+        throw err;
+      }
     },
     onSnapshot(onNext, onError) {
       let stopped = false;
@@ -396,16 +694,23 @@ function createDocRef(collectionName, docId) {
 
       const emitDoc = async () => {
         if (stopped) return;
+        const t0 = Date.now();
         try {
           const database = await connectMongoDb();
           const raw = await database.collection(collectionName).findOne({ _id: cleanId });
-          const snap = makeDocSnapshot(cleanId, raw);
+          if (!skipMetrics) {
+            recordBotDbOp({ kind: 'read', collectionName, opName: 'watch', count: 1, latencyMs: Date.now() - t0 });
+          }
+          const snap = makeDocSnapshot(collectionName, cleanId, raw);
           const nextSig = snap.exists ? stableComparableString(snap.data()) : '__MISSING__';
           if (nextSig !== lastSig) {
             lastSig = nextSig;
             onNext(snap);
           }
         } catch (err) {
+          if (!skipMetrics) {
+            recordBotDbOp({ kind: 'read', collectionName, opName: 'watch', latencyMs: Date.now() - t0, isError: true });
+          }
           if (onError) onError(err);
         }
       };

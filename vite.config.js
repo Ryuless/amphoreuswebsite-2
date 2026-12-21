@@ -5,11 +5,17 @@ import mongoApiHandler from './api/db.js';
 function mongoDevApiPlugin() {
   const attachMiddleware = (server, mode) => {
     const env = loadEnv(mode || 'development', process.cwd(), '');
-    if (env.MONGODB_URI && !process.env.MONGODB_URI) {
-      process.env.MONGODB_URI = env.MONGODB_URI;
-    }
-    if (env.MONGODB_DB_NAME && !process.env.MONGODB_DB_NAME) {
-      process.env.MONGODB_DB_NAME = env.MONGODB_DB_NAME;
+    for (const envKey of [
+      'MONGODB_URI',
+      'MONGODB_DB_NAME',
+      'ATLAS_PUBLIC_KEY',
+      'ATLAS_PRIVATE_KEY',
+      'ATLAS_PROJECT_ID',
+      'ATLAS_CLUSTER_NAME',
+    ]) {
+      if (env[envKey] && !process.env[envKey]) {
+        process.env[envKey] = env[envKey];
+      }
     }
 
     server.middlewares.use('/api/db', async (req, res) => {

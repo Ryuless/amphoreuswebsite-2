@@ -25,9 +25,12 @@ import {
   dbCreateDoc,
   dbSetDoc,
   dbUpdateDoc,
+  fetchDbSnapshot,
+  getClientDbStats,
   getServerTimestampSentinel,
   isDatabaseConfigured,
   queueBotOutbox,
+  resetDbTelemetry as resetMongoMetricsApi,
   subscribeCollection,
   subscribeWhereCollection,
   subscribeDoc,
@@ -213,6 +216,13 @@ export function AmphoreusProvider({ children }) {
   const [activityStats, setActivityStats] = useState(() =>
     databaseEnabled ? INITIAL_ACTIVITY_STATS : initialLocal?.activityStats || INITIAL_ACTIVITY_STATS
   );
+  const [dbMetrics, setDbMetrics] = useState(() => ({
+    bot: { readsTotal: 0, writesTotal: 0, errorsTotal: 0, daily: {}, hourlyByDate: {}, byCollection: {} },
+    web: { readsTotal: 0, writesTotal: 0, errorsTotal: 0, daily: {}, hourlyByDate: {}, byCollection: {} },
+    recentOps: [],
+    updatedAt: null,
+  }));
+  const [dbSnapshot, setDbSnapshot] = useState(null);
   const [titles, setTitles] = useState(() => (databaseEnabled ? [] : initialLocal?.titles || []));
   const [quests, setQuests] = useState(() => (databaseEnabled ? [] : initialLocal?.quests || []));
   const [adventurers, setAdventurers] = useState(() =>
@@ -595,6 +605,19 @@ export function AmphoreusProvider({ children }) {
               peakToday: 0,
               peakDayKey: getDayKey(),
             },
+            updatedAt: docData.updatedAt || null,
+          });
+        },
+        handleErr
+      ),
+      subscribeDoc(
+        'system',
+        'dbMetrics',
+        (docData) => {
+          setDbMetrics({
+            bot: docData.bot || { readsTotal: 0, writesTotal: 0, errorsTotal: 0, daily: {}, hourlyByDate: {}, byCollection: {} },
+            web: docData.web || { readsTotal: 0, writesTotal: 0, errorsTotal: 0, daily: {}, hourlyByDate: {}, byCollection: {} },
+            recentOps: Array.isArray(docData.recentOps) ? docData.recentOps : [],
             updatedAt: docData.updatedAt || null,
           });
         },
@@ -3872,6 +3895,50 @@ export function AmphoreusProvider({ children }) {
     [databaseEnabled, notify, resolvedUser, updateBotConfig]
   );
 
+  const refreshDbSnapshot = useCallback(async () => {
+    if (!databaseEnabled) return null;
+    try {
+      const snap = await fetchDbSnapshot();
+      if (snap?.ok) {
+        setDbSnapshot(snap);
+        if (snap.metrics) {
+          setDbMetrics({
+            bot: snap.metrics.bot || { readsTotal: 0, writesTotal: 0, errorsTotal: 0, daily: {}, hourlyByDate: {}, byCollection: {} },
+            web: snap.metrics.web || { readsTotal: 0, writesTotal: 0, errorsTotal: 0, daily: {}, hourlyByDate: {}, byCollection: {} },
+            recentOps: Array.isArray(snap.metrics.recentOps) ? snap.metrics.recentOps : [],
+            updatedAt: snap.metrics.updatedAt || null,
+          });
+        }
+      }
+      return snap;
+    } catch (err) {
+      notify(`Gagal mengambil snapshot MongoDB: ${err.message}`, 'error');
+      return null;
+    }
+  }, [databaseEnabled, notify]);
+
+  const resetDbTelemetry = useCallback(async () => {
+    if (!databaseEnabled) {
+      notify('Mode preview aktif — tidak ada metrik database MongoDB.', 'info');
+      return false;
+    }
+    try {
+      await resetMongoMetricsApi();
+      setDbMetrics({
+        bot: { readsTotal: 0, writesTotal: 0, errorsTotal: 0, daily: {}, hourlyByDate: {}, byCollection: {} },
+        web: { readsTotal: 0, writesTotal: 0, errorsTotal: 0, daily: {}, hourlyByDate: {}, byCollection: {} },
+        recentOps: [],
+        updatedAt: new Date().toISOString(),
+      });
+      await refreshDbSnapshot();
+      notify('Statistik read & write MongoDB berhasil direset.', 'success');
+      return true;
+    } catch (err) {
+      notify(`Gagal mereset metrik MongoDB: ${err.message}`, 'error');
+      return false;
+    }
+  }, [databaseEnabled, notify, refreshDbSnapshot]);
+
   const seedMongoFromPreview = useCallback(async () => {
     if (!databaseEnabled) {
       notify('Set MONGODB_URI in Vercel Environment Variables or .env first.', 'info');
@@ -3983,6 +4050,11 @@ export function AmphoreusProvider({ children }) {
     databaseEnabled,
     databaseError,
     clearDatabaseError: () => setDatabaseError(null),
+    dbMetrics,
+    dbSnapshot,
+    clientDbStats: getClientDbStats(),
+    refreshDbSnapshot,
+    resetDbTelemetry,
     networkTelemetry,
     hydrationState,
     networkSceneOpen,

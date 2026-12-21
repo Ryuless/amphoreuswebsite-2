@@ -1,7 +1,27 @@
 const DB_API_ENDPOINT = '/api/db';
 const DB_WRITE_TIMEOUT_MS = 9500;
-const STANDARD_POLL_MS = 2500;
-const FAST_CHAT_POLL_MS = 1100;
+const CHAT_POLL_MS = 2500;
+const LIVE_POLL_MS = 12000;
+const COMMUNITY_POLL_MS = 20000;
+const STATIC_POLL_MS = 60000;
+const MIN_SCHEDULER_TICK_MS = 1200;
+
+function getSubscriptionIntervalMs(querySpec) {
+  const col = String(querySpec?.collection || '');
+  if (col === 'chatMessages' || col === 'chatThreads') {
+    return CHAT_POLL_MS;
+  }
+  if (
+    col === 'friendships' ||
+    (col === 'system' && (querySpec?.docId === 'botStatus' || querySpec?.docId === 'activityStats'))
+  ) {
+    return LIVE_POLL_MS;
+  }
+  if (col === 'leaderboard' || col === 'adventurers') {
+    return COMMUNITY_POLL_MS;
+  }
+  return STATIC_POLL_MS;
+}
 
 export function isDatabaseConfigured() {
   return import.meta.env.VITE_DB_MODE !== 'preview';
@@ -49,9 +69,78 @@ export function getServerTimestampSentinel() {
   return { __mongoOp: 'serverTimestamp' };
 }
 
+const clientTelemetry = {
+  httpRequests: 0,
+  sessionReads: 0,
+  sessionWrites: 0,
+  sessionErrors: 0,
+  lastRttMs: 0,
+  rttSum: 0,
+  rttCount: 0,
+  lastSyncAt: null,
+  recentClientOps: [],
+};
+
+export function getClientDbStats() {
+  const avgRttMs = clientTelemetry.rttCount > 0 ? Math.round(clientTelemetry.rttSum / clientTelemetry.rttCount) : 0;
+  return {
+    httpRequests: clientTelemetry.httpRequests,
+    sessionReads: clientTelemetry.sessionReads,
+    sessionWrites: clientTelemetry.sessionWrites,
+    sessionErrors: clientTelemetry.sessionErrors,
+    lastRttMs: clientTelemetry.lastRttMs,
+    avgRttMs,
+    lastSyncAt: clientTelemetry.lastSyncAt,
+    recentClientOps: [...clientTelemetry.recentClientOps],
+  };
+}
+
+function recordClientApiTelemetry(payload, opName, rttMs, isError = false, responseJson = null) {
+  const safeRtt = Math.max(1, Math.round(rttMs));
+  clientTelemetry.httpRequests += 1;
+  clientTelemetry.lastRttMs = safeRtt;
+  clientTelemetry.rttSum += safeRtt;
+  clientTelemetry.rttCount += 1;
+  clientTelemetry.lastSyncAt = new Date().toISOString();
+
+  const action = payload?.action || opName;
+  let readQty = 0;
+  let writeQty = 0;
+  if (isError) {
+    clientTelemetry.sessionErrors += 1;
+  } else if (action === 'batchSync') {
+    const rawCount = Array.isArray(payload?.queries) ? payload.queries.length : 1;
+    const cacheHits = Number(responseJson?.cacheHits || 0);
+    readQty = Math.max(0, rawCount - cacheHits);
+    clientTelemetry.sessionReads += readQty;
+  } else if (action === 'getDoc') {
+    readQty = 1;
+    clientTelemetry.sessionReads += 1;
+  } else if (['createDoc', 'setDoc', 'updateDoc', 'deleteDoc', 'queueBotOutbox'].includes(action)) {
+    writeQty = 1;
+    clientTelemetry.sessionWrites += 1;
+  }
+
+  if (writeQty > 0 || isError || clientTelemetry.recentClientOps.length < 4) {
+    clientTelemetry.recentClientOps.unshift({
+      action,
+      collection: payload?.collection || (action === 'queueBotOutbox' ? 'botOutbox' : action === 'batchSync' ? 'multi' : 'system'),
+      reads: readQty,
+      writes: writeQty,
+      rttMs: safeRtt,
+      isError,
+      at: clientTelemetry.lastSyncAt,
+    });
+    if (clientTelemetry.recentClientOps.length > 15) {
+      clientTelemetry.recentClientOps.length = 15;
+    }
+  }
+}
+
 async function callDbApi(payload, opName = 'db') {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = setTimeout(() => controller?.abort(), DB_WRITE_TIMEOUT_MS);
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
   try {
     const res = await fetch(DB_API_ENDPOINT, {
@@ -60,15 +149,20 @@ async function callDbApi(payload, opName = 'db') {
       body: JSON.stringify(payload),
       signal: controller?.signal,
     });
+    const rttMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json.ok === false) {
+      recordClientApiTelemetry(payload, opName, rttMs, true);
       const apiErr = new Error(json.error || `HTTP ${res.status} (${opName})`);
       apiErr.code = json.code || `HTTP_${res.status}`;
       throw apiErr;
     }
+    recordClientApiTelemetry(payload, opName, rttMs, false, json);
     return json;
   } catch (err) {
+    const rttMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
     if (err?.name === 'AbortError') {
+      recordClientApiTelemetry(payload, opName, rttMs, true);
       const timeoutErr = new Error(
         `${opName} melewati batas waktu tunggu MongoDB (${Math.round(DB_WRITE_TIMEOUT_MS / 1000)}s).`,
         { cause: err }
@@ -98,18 +192,31 @@ function ensureVisibilityHook() {
   visibilityBound = true;
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && activeSubscriptions.size > 0) {
+      const now = Date.now();
+      for (const sub of activeSubscriptions.values()) {
+        const col = sub.query?.collection;
+        if ((col === 'chatMessages' || col === 'chatThreads') && now - sub.lastFetchedAt >= CHAT_POLL_MS) {
+          sub.dirty = true;
+        }
+      }
       runBatchSync();
     }
   });
 }
 
-function getPollDelay() {
+function getNextPollDelayMs(now = Date.now()) {
+  let minDelay = STATIC_POLL_MS;
   for (const sub of activeSubscriptions.values()) {
-    if (sub.query.collection === 'chatMessages' || sub.query.collection === 'chatThreads') {
-      return FAST_CHAT_POLL_MS;
+    if (sub.dirty || sub.lastFetchedAt === 0) {
+      return MIN_SCHEDULER_TICK_MS;
+    }
+    const elapsed = Math.max(0, now - sub.lastFetchedAt);
+    const remaining = Math.max(MIN_SCHEDULER_TICK_MS, sub.intervalMs - elapsed);
+    if (remaining < minDelay) {
+      minDelay = remaining;
     }
   }
-  return STANDARD_POLL_MS;
+  return minDelay;
 }
 
 function scheduleNextPoll() {
@@ -125,7 +232,7 @@ function scheduleNextPoll() {
       return;
     }
     runBatchSync();
-  }, getPollDelay());
+  }, getNextPollDelayMs());
 }
 
 async function runBatchSync() {
@@ -134,22 +241,42 @@ async function runBatchSync() {
     pendingImmediateResync = true;
     return;
   }
+  if (typeof document !== 'undefined' && document.hidden) {
+    scheduleNextPoll();
+    return;
+  }
+
+  const now = Date.now();
+  const dueEntries = [];
+  for (const sub of activeSubscriptions.values()) {
+    if (sub.dirty || sub.lastFetchedAt === 0 || now - sub.lastFetchedAt >= sub.intervalMs) {
+      dueEntries.push(sub);
+    }
+  }
+
+  if (dueEntries.length === 0) {
+    scheduleNextPoll();
+    return;
+  }
+
   syncInFlight = true;
 
   try {
-    const entries = Array.from(activeSubscriptions.values());
-    const queries = entries.map((sub) => ({
+    const queries = dueEntries.map((sub) => ({
       key: sub.key,
       ...sub.query,
     }));
 
     const json = await callDbApi({ action: 'batchSync', queries }, 'batchSync');
     const results = json.results || {};
+    const fetchedAt = Date.now();
 
-    for (const sub of entries) {
+    for (const sub of dueEntries) {
       if (!activeSubscriptions.has(sub.key)) continue;
       const entryRes = results[sub.key];
       if (!entryRes) continue;
+      sub.lastFetchedAt = fetchedAt;
+      sub.dirty = false;
       if (!entryRes.ok) {
         if (sub.onError) sub.onError(new Error(entryRes.error || 'MongoDB sync error'));
         continue;
@@ -164,7 +291,7 @@ async function runBatchSync() {
       }
     }
   } catch (err) {
-    for (const sub of activeSubscriptions.values()) {
+    for (const sub of dueEntries) {
       if (sub.onError) sub.onError(err);
     }
   } finally {
@@ -186,6 +313,9 @@ function registerSubscription(querySpec, onData, onError) {
   activeSubscriptions.set(key, {
     key,
     query: querySpec,
+    intervalMs: getSubscriptionIntervalMs(querySpec),
+    lastFetchedAt: 0,
+    dirty: true,
     onData,
     onError,
     lastSig: null,
@@ -208,10 +338,24 @@ function registerSubscription(querySpec, onData, onError) {
   };
 }
 
-export function triggerImmediateSync() {
-  if (activeSubscriptions.size > 0 && isDatabaseConfigured()) {
-    runBatchSync();
+export function triggerImmediateSync(targetCollection = '') {
+  if (activeSubscriptions.size === 0 || !isDatabaseConfigured()) return;
+  if (targetCollection) {
+    for (const sub of activeSubscriptions.values()) {
+      const col = sub.query?.collection;
+      if (
+        col === targetCollection ||
+        (targetCollection === 'chatMessages' && col === 'chatThreads')
+      ) {
+        sub.dirty = true;
+      }
+    }
+  } else {
+    for (const sub of activeSubscriptions.values()) {
+      sub.dirty = true;
+    }
   }
+  runBatchSync();
 }
 
 export function subscribeCollection(collectionName, sortField, sortDir, onData, onError) {
@@ -255,7 +399,7 @@ export async function dbCreateDoc(collectionName, data) {
     { action: 'createDoc', collection: collectionName, data: cleanData },
     `create:${collectionName}`
   );
-  triggerImmediateSync();
+  triggerImmediateSync(collectionName);
   return json.id;
 }
 
@@ -266,7 +410,7 @@ export async function dbSetDoc(collectionName, docId, data) {
     { action: 'setDoc', collection: collectionName, docId, data: cleanData },
     `set:${collectionName}/${docId}`
   );
-  triggerImmediateSync();
+  triggerImmediateSync(collectionName);
 }
 
 export async function dbUpdateDoc(collectionName, docId, patch) {
@@ -276,7 +420,7 @@ export async function dbUpdateDoc(collectionName, docId, patch) {
     { action: 'updateDoc', collection: collectionName, docId, patch: cleanPatch },
     `update:${collectionName}/${docId}`
   );
-  triggerImmediateSync();
+  triggerImmediateSync(collectionName);
 }
 
 export async function dbDeleteDoc(collectionName, docId) {
@@ -285,7 +429,7 @@ export async function dbDeleteDoc(collectionName, docId) {
     { action: 'deleteDoc', collection: collectionName, docId },
     `delete:${collectionName}/${docId}`
   );
-  triggerImmediateSync();
+  triggerImmediateSync(collectionName);
 }
 
 export async function queueBotOutbox(type, payload) {
@@ -295,6 +439,22 @@ export async function queueBotOutbox(type, payload) {
     { action: 'queueBotOutbox', type, payload: cleanPayload },
     `outbox:${type}`
   );
-  triggerImmediateSync();
+  triggerImmediateSync('system');
   return json.id;
+}
+
+export async function fetchDbSnapshot() {
+  if (!isDatabaseConfigured()) return null;
+  return callDbApi({ action: 'dbSnapshot' }, 'dbSnapshot');
+}
+
+export async function resetDbTelemetry() {
+  if (!isDatabaseConfigured()) return null;
+  const json = await callDbApi({ action: 'resetDbMetrics' }, 'resetDbMetrics');
+  clientTelemetry.sessionReads = 0;
+  clientTelemetry.sessionWrites = 0;
+  clientTelemetry.sessionErrors = 0;
+  clientTelemetry.recentClientOps = [];
+  triggerImmediateSync('system');
+  return json;
 }

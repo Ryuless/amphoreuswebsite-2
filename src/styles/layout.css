@@ -2614,6 +2614,11 @@
   color: var(--ink-primary);
 }
 
+.stats-pill-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
 .stats-kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2881,6 +2886,324 @@
   justify-content: center;
   flex-shrink: 0;
   margin-top: 2px;
+}
+
+.stats-legend-dot.is-read {
+  background: var(--accent-cobalt);
+}
+
+.stats-legend-dot.is-write {
+  background: var(--accent-terracotta);
+}
+
+.dbmon-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dbmon-header {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.dbmon-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.dbmon-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-nav-capsule);
+  font-size: 0.84rem;
+  margin-top: 16px;
+}
+
+.dbmon-session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-nav-capsule);
+}
+
+.dbmon-session-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dbmon-session-metrics {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+}
+
+.dbmon-collection-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dbmon-collection-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.dbmon-collection-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dbmon-doc-pill {
+  font-size: 0.68rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-nav-capsule);
+  color: var(--ink-muted);
+}
+
+.dbmon-opcounter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-nav-capsule);
+}
+
+.dbmon-opcounter-cell {
+  min-width: 0;
+}
+
+.dbmon-atlas-shell {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-nav-capsule);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dbmon-atlas-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.dbmon-quota-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dbmon-atlas-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-hairline);
+}
+
+.dbmon-nodes-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule-hairline);
+}
+
+.dbmon-node-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-ground);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.dbmon-col-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.dbmon-col-stats-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dbmon-col-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-nav-capsule);
+}
+
+.dbmon-share-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dbmon-share-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.dbmon-share-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  color: var(--ink-secondary);
+}
+
+.dbmon-docs-chart-grid {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  padding: 12px 0;
+}
+
+.dbmon-donut-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dbmon-donut-svg {
+  width: 164px;
+  height: 164px;
+  display: block;
+}
+
+.dbmon-doc-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dbmon-doc-bar-row {
+  padding: 4px 6px;
+  border-radius: 8px;
+  transition: background-color 0.2s ease;
+}
+
+.dbmon-doc-bar-row.is-active {
+  background: var(--surface-nav-capsule);
+}
+
+.dbmon-doc-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dbmon-col-table {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--rule-hairline);
+}
+
+.dbmon-col-table-head,
+.dbmon-col-table-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) 44px 54px 54px 52px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--rule-hairline);
+  font-size: 0.72rem;
+}
+
+.dbmon-col-table-head {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.dbmon-col-table-row > span:not(:first-child),
+.dbmon-col-table-head > span:not(:first-child) {
+  text-align: right;
+}
+
+.dbmon-col-table-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 960px) {
+  .dbmon-atlas-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 580px) {
+  .dbmon-atlas-grid {
+    grid-template-columns: 1fr;
+  }
+  .dbmon-col-summary-grid {
+    grid-template-columns: 1fr;
+  }
+  .dbmon-docs-chart-grid {
+    grid-template-columns: 1fr;
+  }
+  .dbmon-col-table-head,
+  .dbmon-col-table-row {
+    grid-template-columns: minmax(0, 1.5fr) 36px 46px 46px 44px;
+    gap: 5px;
+    font-size: 0.68rem;
+  }
+  .dbmon-opcounter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dbmon-controls {
+    gap: 8px;
+  }
 }
 
 /* ---------- Title Chip, Reputation Badge & Adventurer Guild ---------- */

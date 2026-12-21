@@ -240,9 +240,9 @@ export const WIKI_WEBSITE_MODULES = [
     access: 'Khusus Role GOD (Primodial, Titan, Olimpus, Demigod)',
     iconKey: 'Shield',
     summary:
-      'Konsol manajemen terpusat berisi 11 modul kendali untuk memantau bridge, mengelola konten komunitas, Title Atelier, Verifikasi Rank, Reputasi, serta seluruh konfigurasi bot Discord.',
+      'Konsol manajemen terpusat berisi 12 modul kendali untuk memantau bridge, statistik database MongoDB, mengelola konten komunitas, Title Atelier, Verifikasi Rank, Reputasi, serta seluruh konfigurasi bot Discord.',
     highlights: [
-      'Modul tersedia: Bridge & Telemetry, Statistik Realtime (grafik chat/voice 24H/7D), Setting Bot (connect/disconnect, filter channel/category, welcome/goodbye/boost/DM), Title Atelier, Guild & Reputasi, Annocement, Event, Agenda, Galery, GOD Roster, dan Leaderboard XP.',
+      'Modul tersedia: Bridge & Telemetry, Statistik Realtime (grafik chat/voice 24H/7D), Monitor Database (statistik Read/Write Web & Bot, ukuran storage Atlas, jumlah dokumen koleksi, dan opcounters), Setting Bot (connect/disconnect, filter channel/category, welcome/goodbye/boost/DM), Title Atelier, Guild & Reputasi, Annocement, Event, Agenda, Galery, GOD Roster, dan Leaderboard XP.',
       'Memiliki sakelar Discord Dispatch untuk memilih publikasi ke website saja atau otomatis diposting ke channel Discord via botOutbox.',
     ],
   },
