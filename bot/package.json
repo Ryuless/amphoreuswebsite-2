@@ -1,7 +1,7 @@
 {
   "name": "amphoreus-oracle-bot",
-  "version": "2.4.0",
-  "description": "Discord bot for Amphoreus Universe synchronized in real time with Firebase Firestore and the community website.",
+  "version": "2.6.0",
+  "description": "Discord bot for Amphoreus Universe synchronized in real time with MongoDB Atlas and the community website.",
   "type": "module",
   "main": "index.js",
   "scripts": {
@@ -11,6 +11,6 @@
   "dependencies": {
     "discord.js": "^14.16.3",
     "dotenv": "^16.4.7",
-    "firebase-admin": "^12.7.0"
+    "mongodb": "^7.10.1"
   }
 }

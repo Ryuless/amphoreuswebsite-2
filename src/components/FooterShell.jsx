@@ -14,7 +14,7 @@ export default function FooterShell() {
             <AmphoreusLogo size={42} showText onDark />
             <p style={{ color: 'rgba(244,239,230,0.72)', fontSize: '0.92rem', maxWidth: '38ch', lineHeight: 1.65 }}>
               Sanctuary for lorekeepers, co-op squads, and visual creators across the Amphoreus Universe.
-              Synchronized directly with our Discord Oracle bot via Firebase Firestore.
+              Synchronized directly with our Discord Oracle bot via MongoDB.
             </p>
             <div style={{ display: 'flex', gap: '18px', alignItems: 'center', flexWrap: 'wrap' }}>
               <a
@@ -88,6 +88,7 @@ export default function FooterShell() {
                 ['event', 'Event'],
                 ['agenda', 'Agenda'],
                 ['annocement', 'Annocement'],
+                ['wiki', 'Wiki & Panduan'],
               ].map(([id, label]) => {
                 const locked = !isGuildRegistered && id !== 'home';
                 return (
@@ -137,7 +138,7 @@ export default function FooterShell() {
         >
           <span>AMPHOREUS UNIVERSE DISCORD COMMUNITY</span>
           <span>
-            ORACLE BOT {botStatus.version} | {liveSyncSource === 'firebase' ? 'FIRESTORE LIVE' : 'LOCAL REALTIME PREVIEW'}
+            ORACLE BOT {botStatus.version} | {liveSyncSource === 'mongodb' ? 'MONGODB LIVE' : 'LOCAL REALTIME PREVIEW'}
           </span>
         </div>
       </div>

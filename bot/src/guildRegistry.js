@@ -1,4 +1,4 @@
-import { db } from './firebase.js';
+import { db } from './db.js';
 import { EMBED_COLORS, createAmphoreusEmbed } from './ui/amphoreusEmbeds.js';
 
 const registeredAdventurers = new Map();
@@ -43,7 +43,7 @@ export function startGuildRegistryListener() {
       resolveInitialWaiters();
     },
     (err) => {
-      console.error('[GuildRegistry] Firestore listener error:', err.message);
+      console.error('[GuildRegistry] MongoDB listener error:', err.message);
       resolveInitialWaiters();
     }
   );
@@ -70,7 +70,7 @@ export function isUserCachedAsRegistered(discordId) {
 
 /**
  * Checks whether a Discord user has completed Adventurer Guild registration
- * (both guildRace and guildClass saved in Firestore `adventurers/{id}`).
+ * (both guildRace and guildClass saved in MongoDB `adventurers/{id}`).
  * Uses zero-latency in-memory snapshot cache first, then a bounded single-doc check on miss.
  */
 export async function ensureUserGuildRegistered(discordId) {
@@ -124,7 +124,7 @@ export function buildGuildRegistrationRequiredPayload({ siteUrl, commandName, bu
     ].join('\n'),
     fields: [
       { name: '◆ Reward Awal', value: '`+250/+265 Coins` · `+25 Rep` · `Rank F`', inline: true },
-      { name: '◆ Sinkronisasi', value: 'Realtime Firebase & Website', inline: true },
+      { name: '◆ Sinkronisasi', value: 'Realtime MongoDB & Website', inline: true },
     ],
     withLogoThumbnail: true,
     footerText: 'Amphoreus Adventurer Guild Gate',

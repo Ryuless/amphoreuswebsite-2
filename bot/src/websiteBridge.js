@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, GatewayIntentBits } from 'discord.js';
-import { computeLevelFromXp, db, FieldValue, GOD_TIERS, resolveGodTierFromMember } from './firebase.js';
+import { computeLevelFromXp, db, FieldValue, GOD_TIERS, resolveGodTierFromMember } from './db.js';
 import {
   EMBED_COLORS,
   applyEmbedSiteMeta,
@@ -25,11 +25,16 @@ import {
   syncLiveVoiceSnapshot,
   trackLifecycleMetric,
 } from './activityTracker.js';
+import { notifyLevelUp, notifyTierUp } from './progressionNotifier.js';
+import { renderDiscordTemplate, setLiveGuildMetrics } from './templateEngine.js';
 
 const ONLINE_STATUSES = new Set(['online', 'idle', 'dnd']);
 const knownBotIds = new Set();
 const chatDmCooldownMap = new Map();
 let cachedGuildCounts = { guildId: '', fetchedAt: 0, memberCount: 0, approxPresenceCount: 0 };
+let lastHeartbeatWrite = { sig: '', pingMs: 0, writtenAt: 0 };
+const HEARTBEAT_INTERVAL_MS = 60_000;
+const HEARTBEAT_KEEPALIVE_MS = 180_000;
 
 const GOLD = EMBED_COLORS.GOLD;
 const LAUREL = EMBED_COLORS.LAUREL;
@@ -38,14 +43,6 @@ const SAPPHIRE = EMBED_COLORS.COBALT;
 const BOOST_PINK = EMBED_COLORS.BOOST;
 
 export { applyEmbedSiteMeta, buildWebLinkRow, filterPublicUrl };
-
-function applyTemplate(template, vars) {
-  let out = String(template || '');
-  Object.entries(vars).forEach(([key, val]) => {
-    out = out.replaceAll(`{${key}}`, String(val ?? ''));
-  });
-  return out;
-}
 
 export function buildEventEmbed(evt) {
   const attendeesCount = (evt.attendees || []).length;
@@ -146,14 +143,39 @@ export function buildGalleryEmbed(plate) {
   });
 }
 
-function buildWelcomeEmbed({ mention, username, avatar, serverName, memberCount, isBot, botMode, template }) {
+function buildWelcomeEmbed({
+  mention,
+  discordId = '',
+  member = null,
+  guild = null,
+  channel = null,
+  botConfig = null,
+  username,
+  avatar,
+  serverName,
+  memberCount,
+  isBot,
+  botMode,
+  template,
+}) {
   const accountType = isBot ? 'BOT ACCOUNT' : 'HUMAN CITIZEN';
-  const desc = applyTemplate(template, {
-    user: mention,
-    username,
-    server: serverName,
-    memberCount,
-    accountType,
+  const desc = renderDiscordTemplate(template, {
+    guild,
+    member,
+    user: member?.user || null,
+    channel,
+    targetChannel: channel,
+    botConfig,
+    discordId,
+    username: member?.user?.username || username,
+    displayName: username,
+    extraVars: {
+      user: mention,
+      username,
+      server: serverName,
+      memberCount,
+      accountType,
+    },
   });
 
   const fields =
@@ -177,14 +199,38 @@ function buildWelcomeEmbed({ mention, username, avatar, serverName, memberCount,
   });
 }
 
-function buildGoodbyeEmbed({ username, avatar, serverName, memberCount, isBot, botMode, template }) {
+function buildGoodbyeEmbed({
+  discordId = '',
+  member = null,
+  guild = null,
+  channel = null,
+  botConfig = null,
+  username,
+  avatar,
+  serverName,
+  memberCount,
+  isBot,
+  botMode,
+  template,
+}) {
   const accountType = isBot ? 'BOT ACCOUNT' : 'HUMAN CITIZEN';
-  const desc = applyTemplate(template, {
-    username,
-    user: username,
-    server: serverName,
-    memberCount,
-    accountType,
+  const desc = renderDiscordTemplate(template, {
+    guild,
+    member,
+    user: member?.user || null,
+    channel,
+    targetChannel: channel,
+    botConfig,
+    discordId,
+    username: member?.user?.username || username,
+    displayName: username,
+    extraVars: {
+      username,
+      user: discordId ? `<@${discordId}>` : `**${username}**`,
+      server: serverName,
+      memberCount,
+      accountType,
+    },
   });
 
   const fields =
@@ -207,16 +253,45 @@ function buildGoodbyeEmbed({ username, avatar, serverName, memberCount, isBot, b
   });
 }
 
-function buildBoostEmbed({ mention, username, avatar, serverName, boostCount, boostTier, roleOrder, bonusXp, tagGodStaff, template }) {
+function buildBoostEmbed({
+  mention,
+  discordId = '',
+  member = null,
+  guild = null,
+  channel = null,
+  botConfig = null,
+  username,
+  avatar,
+  serverName,
+  boostCount,
+  boostTier,
+  roleOrder,
+  bonusXp,
+  tagGodStaff,
+  template,
+}) {
   const isGod = GOD_TIERS.includes(roleOrder);
   const roleLabel = tagGodStaff && isGod ? `GOD Staff (${roleOrder})` : 'Citizen Booster';
-  const desc = applyTemplate(template, {
-    user: mention,
-    username,
-    server: serverName,
-    boostCount,
-    boostTier,
-    roleOrder: roleLabel,
+  const desc = renderDiscordTemplate(template, {
+    guild,
+    member,
+    user: member?.user || null,
+    channel,
+    targetChannel: channel,
+    botConfig,
+    discordId,
+    username: member?.user?.username || username,
+    displayName: username,
+    extraVars: {
+      user: mention,
+      username,
+      server: serverName,
+      boostCount,
+      boostTier,
+      roleOrder: roleLabel,
+      tier: roleOrder,
+      bonusXp: Number(bonusXp || 0).toLocaleString(),
+    },
   });
 
   const fields = [
@@ -240,6 +315,9 @@ function buildBoostEmbed({ mention, username, avatar, serverName, boostCount, bo
 }
 
 function buildChatDmNotificationEmbed({
+  guild = null,
+  botConfig = null,
+  receiverId = '',
   receiverName,
   senderId,
   senderName,
@@ -255,14 +333,24 @@ function buildChatDmNotificationEmbed({
   const safeSender = senderName || senderUsername || 'Warga Amphoreus';
   const safeReceiver = receiverName || 'Citizen';
   const cleanPreview = String(previewText || '').trim();
-  const baseLine = applyTemplate(
+  const baseLine = renderDiscordTemplate(
     template || 'Halo {receiver}, Anda menerima pesan baru di Website Live Chat dari {sender}.',
     {
-      receiver: safeReceiver,
-      sender: safeSender,
-      senderTag: senderUsername ? `@${senderUsername}` : safeSender,
-      server: serverName || 'Amphoreus Universe',
-      preview: includePreview && cleanPreview ? cleanPreview : '(isi pesan disembunyikan)',
+      guild,
+      channel: { id: '', name: 'website-live-chat', topic: 'Website Realtime Direct Message', categoryName: 'Direct Message' },
+      botConfig,
+      discordId: receiverId,
+      username: safeReceiver,
+      displayName: safeReceiver,
+      extraVars: {
+        receiver: safeReceiver,
+        receiverHandle: safeReceiver,
+        sender: safeSender,
+        senderTag: senderUsername ? `@${senderUsername}` : safeSender,
+        senderTier: senderTier || 'Mortal',
+        server: serverName || 'Amphoreus Universe',
+        preview: includePreview && cleanPreview ? cleanPreview : '(isi pesan disembunyikan)',
+      },
     }
   );
 
@@ -445,31 +533,63 @@ export async function publishStatusHeartbeat(client) {
       }).size;
     }
 
-    await db
-      .collection('system')
-      .doc('botStatus')
-      .set(
-        {
-          online: Boolean(cfg.connected),
-          botTag: client.user?.tag || 'Amphoreus Oracle',
-          guildId: guild?.id || cfg.activeGuildId || '',
-          guildName: guild?.name || cfg.activeGuildName || 'Amphoreus Universe',
-          memberCount,
-          humanCount,
-          botCount,
-          activeBotCount,
-          presenceIntentActive,
-          memberSplitExact,
-          onlineCount,
-          godOnlineCount: FieldValue.delete(),
-          voiceActiveCount,
-          pingMs: Math.max(1, Math.round(client.ws.ping)),
-          lastHeartbeat: new Date().toISOString(),
-          version: '2.5.0',
-          _serverSyncedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
+    if (guild) {
+      setLiveGuildMetrics({
+        guildId: guild.id,
+        memberCount,
+        humanCount,
+        botCount,
+        onlineCount,
+      });
+    }
+
+    const nextPingMs = Math.max(1, Math.round(client.ws.ping));
+    const statusSig = [
+      Boolean(cfg.connected),
+      guild?.id || cfg.activeGuildId || '',
+      guild?.name || cfg.activeGuildName || 'Amphoreus Universe',
+      memberCount,
+      humanCount,
+      botCount,
+      activeBotCount,
+      presenceIntentActive,
+      memberSplitExact,
+      onlineCount,
+      voiceActiveCount,
+    ].join('|');
+
+    const nowHeartbeatMs = Date.now();
+    const pingShifted = Math.abs(nextPingMs - lastHeartbeatWrite.pingMs) >= 15;
+    const heartbeatStale = nowHeartbeatMs - lastHeartbeatWrite.writtenAt >= HEARTBEAT_KEEPALIVE_MS;
+
+    if (statusSig !== lastHeartbeatWrite.sig || pingShifted || heartbeatStale) {
+      await db
+        .collection('system')
+        .doc('botStatus')
+        .set(
+          {
+            online: Boolean(cfg.connected),
+            botTag: client.user?.tag || 'Amphoreus Oracle',
+            guildId: guild?.id || cfg.activeGuildId || '',
+            guildName: guild?.name || cfg.activeGuildName || 'Amphoreus Universe',
+            memberCount,
+            humanCount,
+            botCount,
+            activeBotCount,
+            presenceIntentActive,
+            memberSplitExact,
+            onlineCount,
+            godOnlineCount: FieldValue.delete(),
+            voiceActiveCount,
+            pingMs: nextPingMs,
+            lastHeartbeat: new Date().toISOString(),
+            version: '2.5.0',
+            _serverSyncedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      lastHeartbeatWrite = { sig: statusSig, pingMs: nextPingMs, writtenAt: nowHeartbeatMs };
+    }
 
     if (guild && cfg.connected) {
       await syncLiveVoiceSnapshot(guild);
@@ -481,7 +601,7 @@ export async function publishStatusHeartbeat(client) {
 
 export function startWebsiteBridge(client) {
   publishStatusHeartbeat(client);
-  const heartbeatInterval = setInterval(() => publishStatusHeartbeat(client), 15_000);
+  const heartbeatInterval = setInterval(() => publishStatusHeartbeat(client), HEARTBEAT_INTERVAL_MS);
 
   // 1) Welcome Chat + Bot Detection + Auto-Role on Join
   const onMemberJoin = async (member) => {
@@ -517,6 +637,11 @@ export function startWebsiteBridge(client) {
 
       const embed = buildWelcomeEmbed({
         mention: `<@${member.id}>`,
+        discordId: member.id,
+        member,
+        guild: member.guild,
+        channel: ch,
+        botConfig: cfg,
         username: member.displayName || member.user.username,
         avatar: member.displayAvatarURL({ size: 256, extension: 'png' }),
         serverName: member.guild.name,
@@ -559,6 +684,11 @@ export function startWebsiteBridge(client) {
       if (!ch || !ch.isTextBased()) return;
 
       const embed = buildGoodbyeEmbed({
+        discordId: member.id,
+        member,
+        guild: member.guild,
+        channel: ch,
+        botConfig: cfg,
         username: member.displayName || member.user?.username || 'Member',
         avatar: member.displayAvatarURL({ size: 256, extension: 'png' }),
         serverName: member.guild.name,
@@ -599,14 +729,20 @@ export function startWebsiteBridge(client) {
 
       if (bonusXp > 0) {
         const lbRef = db.collection('leaderboard').doc(newMember.id);
+        let boostOldLevel = 1;
+        let boostNextLevel = 1;
+        let boostNextXp = 0;
         await db.runTransaction(async (tx) => {
           const snap = await tx.get(lbRef);
           const cur = snap.exists ? snap.data() : {};
           const curChat = cur.chatXp ?? Math.round((cur.xp || 0) * 0.56);
           const curVoice = cur.voiceXp ?? Math.max(0, (cur.xp || 0) - curChat);
+          const curTotal = cur.xp ?? curChat + curVoice;
+          boostOldLevel = cur.level || computeLevelFromXp(curTotal);
           const nextChat = curChat + Math.round(bonusXp / 2);
           const nextVoice = curVoice + (bonusXp - Math.round(bonusXp / 2));
-          const nextXp = nextChat + nextVoice;
+          boostNextXp = nextChat + nextVoice;
+          boostNextLevel = computeLevelFromXp(boostNextXp);
           tx.set(
             lbRef,
             {
@@ -617,14 +753,27 @@ export function startWebsiteBridge(client) {
               tier: roleOrder,
               chatXp: nextChat,
               voiceXp: nextVoice,
-              xp: nextXp,
-              level: computeLevelFromXp(nextXp),
+              xp: boostNextXp,
+              level: boostNextLevel,
               updatedAt: new Date().toISOString(),
               _serverSyncedAt: FieldValue.serverTimestamp(),
             },
             { merge: true }
           );
         });
+        if (boostNextLevel > boostOldLevel) {
+          notifyLevelUp(client, {
+            member: newMember,
+            discordId: newMember.id,
+            username: newMember.user.username,
+            displayName: newMember.displayName || newMember.user.username,
+            avatar: newMember.displayAvatarURL({ size: 256, extension: 'png' }),
+            oldLevel: boostOldLevel,
+            newLevel: boostNextLevel,
+            totalXp: boostNextXp,
+            source: 'Server Boost Bonus XP',
+          }).catch(() => {});
+        }
       }
 
       const boostChannelId = getChannelId('boostHighlight');
@@ -634,6 +783,11 @@ export function startWebsiteBridge(client) {
 
       const embed = buildBoostEmbed({
         mention: `<@${newMember.id}>`,
+        discordId: newMember.id,
+        member: newMember,
+        guild: newMember.guild,
+        channel: ch,
+        botConfig: cfg,
         username: newMember.displayName || newMember.user.username,
         avatar: newMember.displayAvatarURL({ size: 256, extension: 'png' }),
         serverName: newMember.guild.name,
@@ -663,7 +817,7 @@ export function startWebsiteBridge(client) {
     presenceDebounce = setTimeout(() => {
       presenceDebounce = null;
       publishStatusHeartbeat(client);
-    }, 2500);
+    }, 15_000);
   };
   client.on('presenceUpdate', onPresenceRefresh);
 
@@ -682,8 +836,9 @@ export function startWebsiteBridge(client) {
           try {
             if (type === 'SYNC_MEMBER_PROFILE') {
               await syncMemberByDiscordId(client, payload?.discordId);
-              await publishStatusHeartbeat(client);
-              await change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() });
+              await change.doc.ref.delete().catch(() =>
+                change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() })
+              );
               continue;
             }
 
@@ -724,8 +879,101 @@ export function startWebsiteBridge(client) {
               continue;
             }
 
+            if (type === 'TEST_LEVEL_UP' || type === 'TEST_TIER_UP') {
+              const guild = getActiveGuild(client);
+              const simId = String(payload?.requestedByDiscordId || '').trim();
+              const simMember =
+                guild && /^\d{17,22}$/.test(simId) ? await guild.members.fetch(simId).catch(() => null) : null;
+              const avatar =
+                simMember?.displayAvatarURL({ size: 256, extension: 'png' }) ||
+                client.user?.displayAvatarURL({ size: 256, extension: 'png' });
+              if (type === 'TEST_LEVEL_UP') {
+                await notifyLevelUp(client, {
+                  member: simMember,
+                  discordId: simId,
+                  username: simMember?.user?.username || payload?.requestedBy || 'Citizen',
+                  displayName: `${simMember?.displayName || payload?.requestedBy || 'Citizen'} (Simulasi)`,
+                  avatar,
+                  oldLevel: 4,
+                  newLevel: 5,
+                  totalXp: 420,
+                  source: 'Simulasi Setting Bot',
+                  explicitChannelId: payload?.channelId,
+                  explicitTitleTemplate: payload?.titleTemplate || '',
+                  explicitMessageTemplate: payload?.messageTemplate || '',
+                  explicitMentionUser: payload?.mentionUser ?? null,
+                  isTest: true,
+                });
+              } else {
+                await notifyTierUp(client, {
+                  member: simMember,
+                  discordId: simId,
+                  username: simMember?.user?.username || payload?.requestedBy || 'Citizen',
+                  displayName: `${simMember?.displayName || payload?.requestedBy || 'Citizen'} (Simulasi)`,
+                  avatar,
+                  tierKind: 'Adventurer Guild Rank',
+                  oldTier: 'Rank F (New Human)',
+                  newTier: 'Rank E (Copper Initiate)',
+                  note: 'Contoh notifikasi promosi tier otomatis dari Setting Bot.',
+                  explicitChannelId: payload?.channelId,
+                  explicitTitleTemplate: payload?.titleTemplate || '',
+                  explicitMessageTemplate: payload?.messageTemplate || '',
+                  explicitMentionUser: payload?.mentionUser ?? null,
+                  isTest: true,
+                });
+              }
+              await change.doc.ref.delete().catch(() =>
+                change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() })
+              );
+              continue;
+            }
+
+            if (type === 'LEVEL_UP_NOTIFY' || type === 'TIER_UP_NOTIFY') {
+              if (!cfg.connected) {
+                await change.doc.ref.update({ status: 'skipped_paused', dispatchedAt: new Date().toISOString() });
+                continue;
+              }
+              const guild = getActiveGuild(client);
+              const targetMember =
+                guild && /^\d{17,22}$/.test(String(payload?.discordId || ''))
+                  ? await guild.members.fetch(payload.discordId).catch(() => null)
+                  : null;
+              if (type === 'LEVEL_UP_NOTIFY') {
+                await notifyLevelUp(client, {
+                  member: targetMember,
+                  discordId: payload?.discordId || '',
+                  username: payload?.username || 'Citizen',
+                  displayName: payload?.displayName || payload?.username || 'Citizen',
+                  avatar: payload?.avatar || null,
+                  oldLevel: payload?.oldLevel || 1,
+                  newLevel: payload?.newLevel || 2,
+                  totalXp: payload?.totalXp || 0,
+                  source: payload?.source || 'Website Admin / Quest',
+                });
+              } else {
+                await notifyTierUp(client, {
+                  member: targetMember,
+                  discordId: payload?.discordId || '',
+                  username: payload?.username || 'Citizen',
+                  displayName: payload?.displayName || payload?.username || 'Citizen',
+                  avatar: payload?.avatar || null,
+                  tierKind: payload?.tierKind || 'Adventurer Guild Rank',
+                  oldTier: payload?.oldTier || 'Rank F',
+                  newTier: payload?.newTier || 'Rank E',
+                  note: payload?.note || '',
+                });
+              }
+              await change.doc.ref.delete().catch(() =>
+                change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() })
+              );
+              continue;
+            }
+
             if (type === 'TEST_WELCOME' || type === 'TEST_GOODBYE' || type === 'TEST_BOOST') {
               const guild = getActiveGuild(client);
+              const simId = String(payload?.requestedByDiscordId || '').trim();
+              const simMember =
+                guild && /^\d{17,22}$/.test(simId) ? await guild.members.fetch(simId).catch(() => null) : null;
               const targetId =
                 payload?.channelId ||
                 (type === 'TEST_WELCOME'
@@ -737,40 +985,59 @@ export function startWebsiteBridge(client) {
               if (targetId) {
                 const ch = await client.channels.fetch(targetId).catch(() => null);
                 if (ch && ch.isTextBased()) {
-                  const avatar = client.user?.displayAvatarURL({ size: 256, extension: 'png' });
+                  const avatar =
+                    simMember?.displayAvatarURL({ size: 256, extension: 'png' }) ||
+                    client.user?.displayAvatarURL({ size: 256, extension: 'png' });
+                  const simName = simMember?.displayName || payload?.requestedBy || 'Citizen';
                   const embed =
                     type === 'TEST_WELCOME'
                       ? buildWelcomeEmbed({
-                          mention: `**${payload?.requestedBy || 'Citizen'}**`,
-                          username: payload?.requestedBy || 'Citizen',
+                          mention: simId ? `<@${simId}>` : `**${simName}**`,
+                          discordId: simId,
+                          member: simMember,
+                          guild,
+                          channel: ch,
+                          botConfig: cfg,
+                          username: simName,
                           avatar,
                           serverName: guild?.name || cfg.activeGuildName,
                           memberCount: guild?.memberCount || 1,
                           isBot: false,
-                          botMode: cfg.welcomeBotMode || 'detect_and_tag',
-                          template: cfg.welcomeMessageTemplate,
+                          botMode: payload?.botMode || cfg.welcomeBotMode || 'detect_and_tag',
+                          template: payload?.template || cfg.welcomeMessageTemplate,
                         })
                       : type === 'TEST_GOODBYE'
                         ? buildGoodbyeEmbed({
-                            username: payload?.requestedBy || 'Citizen',
+                            discordId: simId,
+                            member: simMember,
+                            guild,
+                            channel: ch,
+                            botConfig: cfg,
+                            username: simName,
                             avatar,
                             serverName: guild?.name || cfg.activeGuildName,
                             memberCount: Math.max(0, (guild?.memberCount || 1) - 1),
                             isBot: false,
-                            botMode: cfg.goodbyeBotMode || 'ignore_bots',
-                            template: cfg.goodbyeMessageTemplate,
+                            botMode: payload?.botMode || cfg.goodbyeBotMode || 'ignore_bots',
+                            template: payload?.template || cfg.goodbyeMessageTemplate,
                           })
                         : buildBoostEmbed({
-                            mention: `**${payload?.requestedBy || 'GOD Booster'}**`,
-                            username: payload?.requestedBy || 'GOD Booster',
+                            mention: simId ? `<@${simId}>` : `**${simName}**`,
+                            discordId: simId,
+                            member: simMember,
+                            guild,
+                            channel: ch,
+                            botConfig: cfg,
+                            username: simName || 'GOD Booster',
                             avatar,
                             serverName: guild?.name || cfg.activeGuildName,
                             boostCount: guild?.premiumSubscriptionCount || 14,
                             boostTier: guild?.premiumTier || 3,
                             roleOrder: 'Primodial',
-                            bonusXp: Number(cfg.boostBonusXp) || 500,
-                            tagGodStaff: Boolean(cfg.boostTagGodStaff),
-                            template: cfg.boostMessageTemplate,
+                            bonusXp: Number(payload?.bonusXp ?? cfg.boostBonusXp) || 500,
+                            tagGodStaff:
+                              payload?.tagGodStaff !== undefined ? Boolean(payload.tagGodStaff) : Boolean(cfg.boostTagGodStaff),
+                            template: payload?.template || cfg.boostMessageTemplate,
                           });
                   await ch.send({ embeds: [embed] });
                 }
@@ -829,6 +1096,9 @@ export function startWebsiteBridge(client) {
 
               const guild = getActiveGuild(client);
               const { embed, row } = buildChatDmNotificationEmbed({
+                guild,
+                botConfig: cfg,
+                receiverId,
                 receiverName: isTest
                   ? targetUser.displayName || targetUser.username
                   : payload?.receiverName || targetUser.displayName || targetUser.username,
@@ -845,8 +1115,11 @@ export function startWebsiteBridge(client) {
                 previewText: isTest
                   ? 'Ini adalah simulasi notifikasi DM Discord untuk pesan baru Website Live Chat.'
                   : payload?.previewText,
-                includePreview: cfg.chatDmIncludePreview !== false,
-                template: cfg.chatDmTemplate,
+                includePreview:
+                  payload?.includePreview !== undefined
+                    ? Boolean(payload.includePreview)
+                    : cfg.chatDmIncludePreview !== false,
+                template: payload?.template || cfg.chatDmTemplate,
                 isTest,
               });
 

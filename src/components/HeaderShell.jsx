@@ -137,7 +137,7 @@ export default function HeaderShell() {
             type="button"
             className="pulse-trigger hide-tablet"
             onClick={() => setTelemetryOpen(true)}
-            title="Inspect live Discord Bot & Firebase telemetry"
+            title="Inspect live Discord Bot & MongoDB telemetry"
           >
             <span className={`pulse-beacon ${botStatus.online ? '' : 'offline'}`} aria-hidden="true" />
             <span className="pulse-label mono">

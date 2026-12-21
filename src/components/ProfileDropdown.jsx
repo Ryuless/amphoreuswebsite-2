@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Coins, Compass, Copy, Gamepad2, Lock, LogOut, MessageCircle, Shield, User, Users } from 'lucide-react';
+import { BookOpen, ChevronDown, Coins, Compass, Copy, Gamepad2, Lock, LogOut, MessageCircle, Shield, User, Users } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import ReputationBadge from './ReputationBadge';
 import TierBadge, { GodBadge } from './TierBadge';
@@ -364,6 +364,29 @@ export default function ProfileDropdown() {
                 <span className="mono" style={{ fontSize: '0.7rem' }}>{currentUser.tier}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              className="profile-menu-btn"
+              onClick={() => {
+                setOpen(false);
+                navigate('wiki');
+              }}
+              style={!isGuildRegistered ? { opacity: 0.68 } : undefined}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+                <BookOpen size={15} color="var(--accent-bronze)" />
+                <span>Wiki &amp; Panduan</span>
+              </span>
+              {!isGuildRegistered ? (
+                <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.66rem', color: 'var(--ink-muted)' }}>
+                  <Lock size={11} />
+                  <span>TERKUNCI</span>
+                </span>
+              ) : (
+                <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>CODEX</span>
+              )}
+            </button>
 
             <button
               type="button"

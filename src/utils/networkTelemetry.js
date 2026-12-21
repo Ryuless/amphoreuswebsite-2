@@ -43,6 +43,8 @@ export function buildNetworkTelemetry({
       downlinkMbps: 0,
       downlinkLabel: '0.0 Mbps',
       rttMs: 0,
+      signalBars: 0,
+      latencyGrade: 'OFFLINE',
       speedFactor: 0.28,
       orbitSeconds: 42,
       waveSpeedFactor: 0.35,
@@ -79,7 +81,8 @@ export function buildNetworkTelemetry({
   let tierKey = '4g';
   let effectiveLabel = '4G CELESTIAL';
   let tierTitle = 'Koneksi Stabil 4G';
-  let statusHeadline = 'Menyelaraskan aliran aset visual dan koleksi Firestore secara realtime.';
+  let statusHeadline = 'Menyelaraskan aliran aset visual dan koleksi MongoDB secara realtime.';
+  let signalBars = 3;
   let speedFactor = 1.05;
   let orbitSeconds = 18;
   let waveSpeedFactor = 1.05;
@@ -91,7 +94,8 @@ export function buildNetworkTelemetry({
     tierKey = 'fiber';
     effectiveLabel = 'FIBER OPTIC';
     tierTitle = 'Jaringan Berkecepatan Tinggi';
-    statusHeadline = 'Koneksi sangat cepat terdeteksi. Menyelaraskan jembatan Firebase pada kecepatan penuh.';
+    statusHeadline = 'Koneksi sangat cepat terdeteksi. Menyelaraskan jembatan MongoDB pada kecepatan penuh.';
+    signalBars = 4;
     speedFactor = 1.55;
     orbitSeconds = 11.5;
     waveSpeedFactor = 1.6;
@@ -102,7 +106,8 @@ export function buildNetworkTelemetry({
     tierKey = '2g';
     effectiveLabel = rawEffective === 'slow-2g' ? 'SLOW-2G SHIELD' : '2G LOW BANDWIDTH';
     tierTitle = 'Mode Hemat Bandwidth';
-    statusHeadline = 'Jaringan lambat terdeteksi. Mengalibrasi pemuatan aset ringan & paket Firestore bertahap.';
+    statusHeadline = 'Jaringan lambat terdeteksi. Mengalibrasi pemuatan aset ringan & paket MongoDB bertahap.';
+    signalBars = 1;
     speedFactor = 0.38;
     orbitSeconds = 38;
     waveSpeedFactor = 0.42;
@@ -114,6 +119,7 @@ export function buildNetworkTelemetry({
     effectiveLabel = '3G CALIBRATING';
     tierTitle = 'Jaringan Menengah (3G)';
     statusHeadline = 'Menyeimbangkan tempo sinkronisasi aset dan aliran realtime agar tetap responsif.';
+    signalBars = 2;
     speedFactor = 0.62;
     orbitSeconds = 27;
     waveSpeedFactor = 0.68;
@@ -121,6 +127,8 @@ export function buildNetworkTelemetry({
     accentVar = 'var(--accent-bronze)';
     minSceneMs = 1450;
   }
+
+  const latencyGrade = effectiveRtt <= 85 ? 'OPTIMAL' : effectiveRtt <= 180 ? 'STABLE' : 'ELEVATED';
 
   return {
     online: true,
@@ -133,6 +141,8 @@ export function buildNetworkTelemetry({
     downlinkMbps: effectiveMbps,
     downlinkLabel: `${effectiveMbps >= 10 ? effectiveMbps.toFixed(1) : effectiveMbps.toFixed(2)} Mbps`,
     rttMs: effectiveRtt,
+    signalBars,
+    latencyGrade,
     speedFactor,
     orbitSeconds,
     waveSpeedFactor,
@@ -164,20 +174,28 @@ export async function measureLiveNetworkSpeed() {
       signal: controller.signal,
     });
     const ttfbMs = Math.max(1, performance.now() - start);
+    const bodyStart = performance.now();
     const buffer = await res.arrayBuffer();
+    const bodyTransferMs = Math.max(0.2, performance.now() - bodyStart);
     const totalMs = Math.max(1, performance.now() - start);
     window.clearTimeout(timer);
 
     const bytes = buffer.byteLength || Number(res.headers.get('content-length')) || FALLBACK_ASSET_BYTES;
-    // Ultra-fast localhost responses (< 6ms) reflect local loopback rather than true WAN cap
     const conn = getBrowserConnectionApi();
+    const rawEffective = String(conn?.effectiveType || '').toLowerCase();
+    const isExplicitSlowLink = rawEffective === 'slow-2g' || rawEffective === '2g' || rawEffective === '3g';
+
+    // Tiny 12KB probe files finish body transfer in < 14ms on fast links even when WAN handshake/TTFB is ~60ms;
+    // avoid misclassifying fast broadband/Wi-Fi as 1 Mbps 3G due to TTFB overhead alone.
     let measuredMbps;
-    if (totalMs <= 6 && typeof conn?.downlink === 'number' && conn.downlink > 0) {
-      measuredMbps = conn.downlink;
-    } else if (totalMs <= 6) {
-      measuredMbps = 48.5;
+    if (totalMs <= 6 || (bodyTransferMs <= 14 && ttfbMs <= 140 && !isExplicitSlowLink)) {
+      if (typeof conn?.downlink === 'number' && conn.downlink > 0) {
+        measuredMbps = conn.downlink;
+      } else {
+        measuredMbps = ttfbMs <= 45 ? 42.0 : ttfbMs <= 95 ? 18.5 : 10.4;
+      }
     } else {
-      const effectiveSeconds = Math.max(0.01, totalMs / 1000);
+      const effectiveSeconds = Math.max(0.01, (bodyTransferMs > 18 ? bodyTransferMs : totalMs) / 1000);
       measuredMbps = Number(((bytes * 8) / effectiveSeconds / 1_000_000).toFixed(2));
     }
 

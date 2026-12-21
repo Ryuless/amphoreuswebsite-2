@@ -565,8 +565,8 @@ export default function SettingsDrawer() {
             </div>
             <div className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
               <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>Sumber Sinkronisasi</span>
-              <span className="mono" style={{ fontSize: '0.82rem', fontWeight: 600, color: liveSyncSource === 'firebase' ? 'var(--accent-laurel)' : 'var(--accent-bronze)' }}>
-                {liveSyncSource === 'firebase' ? 'FIRESTORE LIVE' : 'LOCAL PREVIEW'}
+              <span className="mono" style={{ fontSize: '0.82rem', fontWeight: 600, color: liveSyncSource === 'mongodb' ? 'var(--accent-laurel)' : 'var(--accent-bronze)' }}>
+                {liveSyncSource === 'mongodb' ? 'MONGODB LIVE' : 'LOCAL PREVIEW'}
               </span>
             </div>
           </div>

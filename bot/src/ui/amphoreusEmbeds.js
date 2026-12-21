@@ -131,7 +131,7 @@ export function createAmphoreusEmbed({
   imageUrl = null,
   authorName = null,
   authorIconUrl = null,
-  footerText = 'Amphoreus Universe · Firebase Synchronized',
+  footerText = 'Amphoreus Universe · MongoDB Synchronized',
   pagePath = '',
   withLogoThumbnail = false,
   timestamp = true,

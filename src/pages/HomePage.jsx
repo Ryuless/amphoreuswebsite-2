@@ -134,14 +134,14 @@ export default function HomePage() {
             <p className="hero-summary">
               An interactive home for lorekeepers, co-op squads, and visual creators of Amphoreus Universe.
               Stewarded by the four orders of GOD (Primodial, Titan, Olimpus, and Demigod) with live
-              leaderboards, events, and dispatches streamed directly from Discord via Firebase.
+              leaderboards, events, and dispatches streamed directly from Discord via MongoDB.
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap', marginTop: '30px' }}>
               {isGuildRegistered ? (
-                <button type="button" className="action-primary" onClick={() => navigate('leaderboard')}>
-                  <span>Open Live Leaderboard</span>
-                  <ArrowRight size={16} />
+                <button type="button" className="action-primary" onClick={() => navigate('guild')}>
+                  <span>Enter Adventurer Guild</span>
+                  <ArrowRight size={16} aria-hidden="true" />
                 </button>
               ) : currentUser ? (
                 <button type="button" className="action-primary" onClick={() => setGuildModalOpen(true)}>

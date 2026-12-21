@@ -165,7 +165,7 @@ export default function GuildRegistrationForm({ onSuccess }) {
                 <Compass size={15} />
                 <span>
                   {submitting
-                    ? 'Menyimpan ke Firebase...'
+                    ? 'Menyimpan ke MongoDB...'
                     : `Selesaikan Pendaftaran (+${getStarterCoinsForRace(selectedRace)} Coins, +25 Rep)`}
                 </span>
               </button>

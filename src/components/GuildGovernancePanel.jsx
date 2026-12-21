@@ -59,6 +59,8 @@ export function TitleAtelierPanel() {
   const [targetUserId, setTargetUserId] = useState(leaderboard[0]?.discordId || '');
   const [selectedTitleId, setSelectedTitleId] = useState(titles[0]?.id || '');
   const [autoEquip, setAutoEquip] = useState(true);
+  const [submittingTitle, setSubmittingTitle] = useState(false);
+  const [grantingTitle, setGrantingTitle] = useState(false);
 
   const activeTargetUserId = leaderboard.some((m) => m.discordId === targetUserId)
     ? targetUserId
@@ -79,24 +81,35 @@ export function TitleAtelierPanel() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    const created = await createTitle(form);
-    if (created) {
-      setSelectedTitleId(created.id);
-      setForm({
-        name: '',
-        description: '',
-        rarity: 'Celestial',
-        category: 'GOD Decree',
-        iconKey: 'Flame',
-        minReputation: 0,
-      });
+    if (submittingTitle) return;
+    setSubmittingTitle(true);
+    try {
+      const created = await createTitle(form);
+      if (created) {
+        setSelectedTitleId(created.id);
+        setForm({
+          name: '',
+          description: '',
+          rarity: 'Celestial',
+          category: 'GOD Decree',
+          iconKey: 'Flame',
+          minReputation: 0,
+        });
+      }
+    } finally {
+      setSubmittingTitle(false);
     }
   };
 
   const handleGrant = async (e) => {
     e.preventDefault();
-    if (!activeTargetUserId || !activeTitleId) return;
-    await grantTitleToMember(activeTargetUserId, activeTitleId, autoEquip);
+    if (grantingTitle || !activeTargetUserId || !activeTitleId) return;
+    setGrantingTitle(true);
+    try {
+      await grantTitleToMember(activeTargetUserId, activeTitleId, autoEquip);
+    } finally {
+      setGrantingTitle(false);
+    }
   };
 
   return (
@@ -141,11 +154,11 @@ export function TitleAtelierPanel() {
           <button
             type="submit"
             className="action-primary"
-            disabled={!activeTargetUserId || !activeTitleId}
+            disabled={grantingTitle || !activeTargetUserId || !activeTitleId}
             style={{ opacity: activeTargetUserId && activeTitleId ? 1 : 0.45 }}
           >
             <UserCheck size={15} />
-            <span>Berikan Title ke Member</span>
+            <span>{grantingTitle ? 'Menyimpan...' : 'Berikan Title ke Member'}</span>
           </button>
         </div>
       </form>
@@ -206,9 +219,9 @@ export function TitleAtelierPanel() {
           />
         </div>
 
-        <button type="submit" className="action-primary">
+        <button type="submit" className="action-primary" disabled={submittingTitle}>
           <Plus size={15} />
-          <span>Buat Title Baru ke Katalog</span>
+          <span>{submittingTitle ? 'Menyimpan...' : 'Buat Title Baru ke Katalog'}</span>
         </button>
       </form>
 
@@ -286,6 +299,7 @@ function AdventurerVerificationRow({ adv, memberRec, verifyPromoteAdventurer }) 
       : evalRes.nextRank || evalRes.currentRank
   );
   const [note, setNote] = useState('');
+  const [verifyingRank, setVerifyingRank] = useState(false);
   const isPending = adv.rankRequest?.status === 'pending';
 
   return (
@@ -326,8 +340,8 @@ function AdventurerVerificationRow({ adv, memberRec, verifyPromoteAdventurer }) 
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: '1 1 260px' }}>
-          <div style={{ width: 'min(215px, 100%)', flex: '1 1 160px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: '1 1 200px', minWidth: 0, maxWidth: '100%' }}>
+          <div style={{ width: 'min(215px, 100%)', flex: '1 1 150px', minWidth: 0 }}>
             <CustomSelect
               value={targetRank}
               onChange={setTargetRank}
@@ -339,28 +353,42 @@ function AdventurerVerificationRow({ adv, memberRec, verifyPromoteAdventurer }) 
             placeholder="Catatan verifikasi GOD..."
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            style={{ width: 'min(190px, 100%)', flex: '1 1 140px', padding: '8px 4px', fontSize: '0.82rem' }}
+            style={{ width: 'min(190px, 100%)', flex: '1 1 130px', minWidth: 0, padding: '8px 4px', fontSize: '0.82rem' }}
           />
           <button
             type="button"
             className="action-primary"
             style={{ padding: '8px 14px', fontSize: '0.78rem' }}
-            onClick={() => {
-              verifyPromoteAdventurer(adv.discordId, { targetRank, approved: true, note });
-              setNote('');
+            disabled={verifyingRank}
+            onClick={async () => {
+              if (verifyingRank) return;
+              setVerifyingRank(true);
+              try {
+                const ok = await verifyPromoteAdventurer(adv.discordId, { targetRank, approved: true, note });
+                if (ok !== false) setNote('');
+              } finally {
+                setVerifyingRank(false);
+              }
             }}
           >
             <CheckCircle2 size={14} />
-            <span>Verifikasi &amp; Promosi</span>
+            <span>{verifyingRank ? 'Menyimpan...' : 'Verifikasi & Promosi'}</span>
           </button>
           {isPending && (
             <button
               type="button"
               className="action-subtle"
               style={{ color: 'var(--accent-terracotta)', fontSize: '0.76rem' }}
-              onClick={() => {
-                verifyPromoteAdventurer(adv.discordId, { approved: false, note });
-                setNote('');
+              disabled={verifyingRank}
+              onClick={async () => {
+                if (verifyingRank) return;
+                setVerifyingRank(true);
+                try {
+                  const ok = await verifyPromoteAdventurer(adv.discordId, { approved: false, note });
+                  if (ok !== false) setNote('');
+                } finally {
+                  setVerifyingRank(false);
+                }
               }}
             >
               Tolak
@@ -392,6 +420,8 @@ export function GuildReputationAdminPanel() {
     reason: '',
   });
   const [rosterPage, setRosterPage] = useState(1);
+  const [submittingRep, setSubmittingRep] = useState(false);
+  const [submittingQuest, setSubmittingQuest] = useState(false);
 
   const [qForm, setQForm] = useState({
     title: '',
@@ -416,34 +446,50 @@ export function GuildReputationAdminPanel() {
 
   const handleApplyRep = async (e) => {
     e.preventDefault();
-    if (!activeRepMemberId) return;
-    const mag = Math.abs(Number(repForm.amount) || 50);
-    const delta = repForm.mode === 'judge' ? -mag : mag;
-    await adjustReputation(activeRepMemberId, {
-      delta,
-      reason: repForm.reason,
-      mode: repForm.mode,
-    });
-    setRepForm((prev) => ({ ...prev, reason: '' }));
+    if (submittingRep || !activeRepMemberId) return;
+    setSubmittingRep(true);
+    try {
+      const mag = Math.abs(Number(repForm.amount) || 50);
+      const delta = repForm.mode === 'judge' ? -mag : mag;
+      const ok = await adjustReputation(activeRepMemberId, {
+        delta,
+        reason: repForm.reason,
+        mode: repForm.mode,
+      });
+      if (ok !== false) {
+        setRepForm((prev) => ({ ...prev, reason: '' }));
+      }
+    } finally {
+      setSubmittingRep(false);
+    }
   };
 
   const handleCreateQuest = async (e) => {
     e.preventDefault();
-    await createQuest({
-      ...qForm,
-      minReputation: qForm.cycle === 'sanctum' ? 200 : -1000,
-      maxReputation: qForm.cycle === 'dark' ? -200 : undefined,
-    });
-    setQForm({
-      title: '',
-      description: '',
-      cycle: 'daily',
-      metricType: 'chat',
-      targetCount: 30,
-      rewardXp: 240,
-      rewardCoins: 180,
-      rewardRep: 25,
-    });
+    if (submittingQuest) return;
+    setSubmittingQuest(true);
+    try {
+      const ok = await createQuest({
+        ...qForm,
+        ...(qForm.cycle === 'dark'
+          ? { maxReputation: -200 }
+          : { minReputation: qForm.cycle === 'sanctum' ? 200 : -1000 }),
+      });
+      if (ok !== false) {
+        setQForm({
+          title: '',
+          description: '',
+          cycle: 'daily',
+          metricType: 'chat',
+          targetCount: 30,
+          rewardXp: 240,
+          rewardCoins: 180,
+          rewardRep: 25,
+        });
+      }
+    } finally {
+      setSubmittingQuest(false);
+    }
   };
 
   return (
@@ -556,10 +602,17 @@ export function GuildReputationAdminPanel() {
         <button
           type="submit"
           className="action-primary"
+          disabled={submittingRep}
           style={repForm.mode === 'judge' ? { background: 'var(--accent-terracotta)', color: '#fff' } : undefined}
         >
           <Scale size={15} />
-          <span>{repForm.mode === 'judge' ? 'Jatuhkan Judgement Sekarang' : 'Berikan Penghargaan Reputasi'}</span>
+          <span>
+            {submittingRep
+              ? 'Menyimpan...'
+              : repForm.mode === 'judge'
+                ? 'Jatuhkan Judgement Sekarang'
+                : 'Berikan Penghargaan Reputasi'}
+          </span>
         </button>
       </form>
 
@@ -659,9 +712,9 @@ export function GuildReputationAdminPanel() {
           />
         </div>
 
-        <button type="submit" className="action-primary">
+        <button type="submit" className="action-primary" disabled={submittingQuest}>
           <Swords size={15} />
-          <span>Terbitkan Quest ke Adventurer Guild</span>
+          <span>{submittingQuest ? 'Menyimpan...' : 'Terbitkan Quest ke Adventurer Guild'}</span>
         </button>
       </form>
 
@@ -730,7 +783,7 @@ export function GuildReputationAdminPanel() {
         const pagedRoster = leaderboard.slice(startIdx, startIdx + pageSize);
         return (
           <>
-            <div className="ledger-table-wrap" style={{ marginTop: '28px' }}>
+            <div className="ledger-table-wrap desktop-ledger-only" style={{ marginTop: '28px' }}>
               <table className="ledger-table">
                 <thead>
                   <tr>
@@ -785,6 +838,49 @@ export function GuildReputationAdminPanel() {
                   ))}
                 </tbody>
               </table>
+            </div>
+
+            <div className="mobile-ledger-list" style={{ marginTop: '24px' }}>
+              {pagedRoster.map((m) => {
+                const eqTitle = getTitleById(m.equippedTitleId);
+                return (
+                  <div key={m.id} className="mobile-ledger-row" style={{ cursor: 'default' }}>
+                    <div className="mobile-ledger-head" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                      <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+                        <div style={{ fontWeight: 600, wordBreak: 'break-word' }}>{m.displayName}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                          <TierBadge tier={m.tier} />
+                          {eqTitle && <TitleChip title={eqTitle} compact />}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
+                        <ReputationBadge reputation={m.reputation ?? 0} />
+                        <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--accent-bronze)' }}>
+                          {(m.coins ?? 250).toLocaleString()} Coins
+                        </span>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="action-outline"
+                        style={{ padding: '5px 10px', fontSize: '0.74rem' }}
+                        onClick={() => adjustReputation(m.discordId, { delta: 50, reason: 'Apresiasi Cepat GOD', mode: 'commend' })}
+                      >
+                        +50 Rep
+                      </button>
+                      <button
+                        type="button"
+                        className="action-subtle"
+                        style={{ padding: '5px 10px', fontSize: '0.74rem', color: 'var(--accent-terracotta)' }}
+                        onClick={() => adjustReputation(m.discordId, { delta: -150, reason: 'Sanction Cepat Dewan GOD', mode: 'judge' })}
+                      >
+                        Judge -150
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             <PaginationBar

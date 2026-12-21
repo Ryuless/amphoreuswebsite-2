@@ -1,4 +1,4 @@
-import { db, DEFAULT_AMPHOREUS_ROLE_IDS, FieldValue } from './firebase.js';
+import { db, DEFAULT_AMPHOREUS_ROLE_IDS, FieldValue } from './db.js';
 
 const DEFAULT_CONFIG = {
   connected: true,
@@ -35,6 +35,19 @@ const DEFAULT_CONFIG = {
   boostMessageTemplate:
     '{user} ({roleOrder}) just boosted {server}! Server Boost Level {boostTier} ({boostCount} total boosts).',
 
+  // Level & Tier Up Notification (Separate Channels & Customizable Texts)
+  levelUpNotifyEnabled: true,
+  levelUpMentionUser: true,
+  levelUpTitleTemplate: 'Naik Level · LV.{oldLevel} -> LV.{newLevel}',
+  levelUpMessageTemplate:
+    'Selamat {user}, Anda naik ke Level {newLevel} ({totalXp} XP) di {server}!',
+
+  tierUpNotifyEnabled: true,
+  tierUpMentionUser: true,
+  tierUpTitleTemplate: 'Naik Tier · {newTier}',
+  tierUpMessageTemplate:
+    'Pencapaian baru {user}! {tierKind} Anda naik dari {oldTier} menjadi {newTier} di {server}!',
+
   // Website Live Chat -> Discord DM Notification
   chatDmNotifyEnabled: true,
   chatDmIncludePreview: true,
@@ -53,6 +66,8 @@ const DEFAULT_CONFIG = {
     welcome: process.env.CHANNEL_WELCOME || '',
     goodbye: process.env.CHANNEL_GOODBYE || '',
     boostHighlight: process.env.CHANNEL_BOOST_HIGHLIGHT || '',
+    levelUp: process.env.CHANNEL_LEVEL_UP || '',
+    tierUp: process.env.CHANNEL_TIER_UP || '',
     botLogs: process.env.CHANNEL_BOT_LOGS || '',
   },
   roles: {
@@ -151,6 +166,8 @@ export function getChannelId(kind) {
     welcome: process.env.CHANNEL_WELCOME,
     goodbye: process.env.CHANNEL_GOODBYE,
     boostHighlight: process.env.CHANNEL_BOOST_HIGHLIGHT,
+    levelUp: process.env.CHANNEL_LEVEL_UP,
+    tierUp: process.env.CHANNEL_TIER_UP,
     botLogs: process.env.CHANNEL_BOT_LOGS,
   };
   return envMap[kind] || '';
@@ -218,21 +235,36 @@ export function getActiveGuild(client) {
 }
 
 export async function updateBotConfig(patch) {
+  const safePatch = { ...(patch || {}) };
+  const mergedChannels = safePatch.channels
+    ? { ...runtimeConfig.channels, ...safePatch.channels }
+    : runtimeConfig.channels;
+  const mergedRoles = safePatch.roles
+    ? mergeNonEmptyRoles(runtimeConfig.roles, safePatch.roles)
+    : runtimeConfig.roles;
   const next = {
     ...runtimeConfig,
-    ...patch,
-    channels: { ...runtimeConfig.channels, ...(patch.channels || {}) },
-    roles: mergeNonEmptyRoles(runtimeConfig.roles, patch.roles),
-    activityTargets: Array.isArray(patch.activityTargets)
-      ? patch.activityTargets
+    ...safePatch,
+    channels: mergedChannels,
+    roles: mergedRoles,
+    activityTargets: Array.isArray(safePatch.activityTargets)
+      ? safePatch.activityTargets
       : Array.isArray(runtimeConfig.activityTargets)
         ? runtimeConfig.activityTargets
         : [],
     updatedAt: new Date().toISOString(),
-    _serverSyncedAt: FieldValue.serverTimestamp(),
   };
   runtimeConfig = next;
-  await db.collection('system').doc('botConfig').set(next, { merge: true });
+
+  // Write ONLY patched fields so bot metadata sync never overwrites website Admin settings
+  const dbPatch = {
+    ...safePatch,
+    ...(safePatch.channels ? { channels: mergedChannels } : {}),
+    ...(safePatch.roles ? { roles: mergedRoles } : {}),
+    updatedAt: next.updatedAt,
+    _serverSyncedAt: FieldValue.serverTimestamp(),
+  };
+  await db.collection('system').doc('botConfig').set(dbPatch, { merge: true });
   return next;
 }
 
@@ -294,7 +326,7 @@ export function startBotConfigListener(client) {
       }
     },
     (err) => {
-      console.error('[BotConfig] Firestore listener error:', err.message);
+      console.error('[BotConfig] MongoDB listener error:', err.message);
     }
   );
 }

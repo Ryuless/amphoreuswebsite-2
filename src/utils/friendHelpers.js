@@ -416,3 +416,59 @@ export function getSharedGamesList(gamesConnections = [], userAId, userBId) {
   }
   return Array.from(shared);
 }
+
+export function toTimestampMs(rawTs) {
+  if (!rawTs) return 0;
+  if (typeof rawTs === 'number') return Number.isFinite(rawTs) ? rawTs : 0;
+  if (typeof rawTs?.toMillis === 'function') return rawTs.toMillis();
+  if (typeof rawTs?.seconds === 'number') {
+    return rawTs.seconds * 1000 + Math.floor((rawTs.nanoseconds || 0) / 1e6);
+  }
+  const parsed = new Date(rawTs).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+export function isMessagePendingOrUnsent(msg, databaseEnabled = true) {
+  if (!msg) return false;
+  if (msg.deliveryStatus === 'failed' || msg.deliveryStatus === 'sending') return true;
+  if (msg._hasPendingWrites) return true;
+  if (databaseEnabled && !msg._serverSyncedAt && !msg.serverCreatedAt && msg.deliveryStatus !== 'sent') {
+    return true;
+  }
+  return false;
+}
+
+export function getChatMessageTimeMs(msg) {
+  if (!msg) return 0;
+  const serverCreatedMs = toTimestampMs(msg.serverCreatedAt);
+  if (serverCreatedMs > 0) return serverCreatedMs;
+  if (!msg.deleted) {
+    const serverSyncedMs = toTimestampMs(msg._serverSyncedAt);
+    if (serverSyncedMs > 0) return serverSyncedMs;
+  }
+  const clientFloorMs = Number(msg.sentAfterMs) || 0;
+  const createdMs = toTimestampMs(msg.createdAt);
+  return Math.max(createdMs, clientFloorMs > 0 ? clientFloorMs + 1 : 0);
+}
+
+export function compareChatMessages(a, b, databaseEnabled = true) {
+  const aUnconfirmed = isMessagePendingOrUnsent(a, databaseEnabled);
+  const bUnconfirmed = isMessagePendingOrUnsent(b, databaseEnabled);
+  if (aUnconfirmed !== bUnconfirmed) {
+    return aUnconfirmed ? 1 : -1;
+  }
+
+  const timeA = getChatMessageTimeMs(a);
+  const timeB = getChatMessageTimeMs(b);
+  if (timeA !== timeB) return timeA - timeB;
+
+  const createdA = toTimestampMs(a?.createdAt);
+  const createdB = toTimestampMs(b?.createdAt);
+  if (createdA !== createdB) return createdA - createdB;
+
+  const seqA = Number(a?.clientSeq) || 0;
+  const seqB = Number(b?.clientSeq) || 0;
+  if (seqA !== seqB) return seqA - seqB;
+
+  return String(a?.id || '').localeCompare(String(b?.id || ''));
+}

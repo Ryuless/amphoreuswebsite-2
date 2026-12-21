@@ -60,7 +60,7 @@ export function computeDeltaPct(current, previous) {
 }
 
 /**
- * Returns an empty realtime telemetry skeleton populated exclusively by live Firebase bot updates.
+ * Returns an empty realtime telemetry skeleton populated exclusively by live MongoDB bot updates.
  */
 export function buildInitialActivityStats(now = new Date()) {
   const todayKey = getDayKey(now);

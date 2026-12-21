@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, ArrowUpRight, BarChart3, Folder, Hash, Link2, MessageCircle, Pin, Plus, Power, Radio, RefreshCw, Save, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Volume2 } from 'lucide-react';
+import { Activity, ArrowUpRight, Award, BarChart3, Calendar, Clock, Crown, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Trophy, Volume2 } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { GOD_HIERARCHY } from '../data/seedData';
 import AmphoreusLogo from '../components/AmphoreusLogo';
@@ -8,6 +8,7 @@ import { GuildReputationAdminPanel, TitleAtelierPanel } from '../components/Guil
 import { AnimatedNumber } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
 import RealtimeStatsPanel from '../components/RealtimeStatsPanel';
+import TemplateEditorField from '../components/TemplateEditorField';
 import TierBadge, { GodBadge } from '../components/TierBadge';
 import ToggleSwitch from '../components/ToggleSwitch';
 import { formatVoiceDuration, getDayKey, getIsoWeekKey } from '../utils/activityStatsHelpers';
@@ -17,56 +18,67 @@ const TABS = [
   {
     id: 'overview',
     label: 'Bridge & Telemetry',
-    subtitle: 'Pantau konektivitas Firestore, identitas bot aktif, serta aliran sinkronisasi Discord secara menyeluruh.',
+    icon: Radio,
+    subtitle: 'Pantau konektivitas MongoDB, identitas bot aktif, serta aliran sinkronisasi Discord secara menyeluruh.',
   },
   {
     id: 'analytics',
     label: 'Statistik Realtime',
+    icon: BarChart3,
     subtitle: 'Analisis aktivitas chat dan durasi voice harian hingga mingguan dari seluruh channel terpantau.',
   },
   {
     id: 'bot-settings',
     label: 'Setting Bot',
+    icon: SlidersHorizontal,
     subtitle: 'Konfigurasi server binding, latency realtime, welcome dan goodbye detector, boost highlight, serta cakupan XP.',
   },
   {
     id: 'titles',
     label: 'Title Atelier',
+    icon: Award,
     subtitle: 'Tempa gelar eksklusif komunitas dan anugerahkan langsung ke profil warga Amphoreus.',
   },
   {
     id: 'reputation',
     label: 'Guild & Reputasi',
+    icon: Scale,
     subtitle: 'Verifikasi antrean promosi Rank Adventurer Guild serta atur reputasi jalur Sanctum maupun Obsidian.',
   },
   {
     id: 'annocement',
     label: 'Annocement',
+    icon: Megaphone,
     subtitle: 'Terbitkan dekrit resmi Dewan GOD menuju broadsheet website dan kanal pengumuman Discord.',
   },
   {
     id: 'event',
     label: 'Event',
+    icon: Calendar,
     subtitle: 'Jadwalkan turnamen atau acara komunitas beserta kuota partisipasi dan sinkronisasi RSVP.',
   },
   {
     id: 'agenda',
     label: 'Agenda',
+    icon: Clock,
     subtitle: 'Susun kalender kegiatan mingguan di berbagai stage suara dan kanal diskusi komunitas.',
   },
   {
     id: 'galery',
     label: 'Galery',
+    icon: Image,
     subtitle: 'Kurasi dan publikasikan karya visual serta dokumentasi pilihan warga Amphoreus.',
   },
   {
     id: 'god',
     label: 'GOD Roster',
+    icon: Crown,
     subtitle: 'Kelola roster empat tatanan Dewan GOD beserta spesialisasi domain masing-masing.',
   },
   {
     id: 'leaderboard',
     label: 'Leaderboard XP',
+    icon: Trophy,
     subtitle: 'Tinjau klasemen XP gabungan dan sesuaikan poin kontribusi warga secara langsung.',
   },
 ];
@@ -113,14 +125,206 @@ function LatencySparkline({ history, currentPing }) {
   );
 }
 
-function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, triggerBotAction }) {
-  const [cfg, setCfg] = useState(() => ({
-    ...botConfig,
-    activityScopeEnabled: Boolean(botConfig.activityScopeEnabled),
-    activityTargets: Array.isArray(botConfig.activityTargets) ? botConfig.activityTargets : [],
-    channels: { ...(botConfig.channels || {}) },
-    roles: { ...(botConfig.roles || {}) },
+function ProgressionNotifyBlock({
+  idPrefix,
+  contextKey,
+  kicker,
+  heading,
+  description,
+  icon: HeaderIcon,
+  enabled,
+  onToggleEnabled,
+  enabledLabel,
+  mentionEnabled,
+  onToggleMention,
+  channelId,
+  onChangeChannel,
+  channelLabel,
+  channelPlaceholder,
+  botConfig = {},
+  botStatus = {},
+  availableChannels = [],
+  availableCategories = [],
+  availableRoles = [],
+  titleValue,
+  onChangeTitle,
+  titlePlaceholder,
+  messageValue,
+  onChangeMessage,
+  testLabel,
+  onTest,
+}) {
+  const channelOptions = availableChannels.map((ch) => ({
+    value: ch.id,
+    label: `#${stripDiscordEmoji(ch.name) || ch.name}`,
+    hint: `ID ${ch.id}`,
   }));
+
+  return (
+    <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <HeaderIcon size={13} aria-hidden="true" /> {kicker}
+          </span>
+          <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>{heading}</h3>
+          <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
+            {description}
+          </p>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+          <ToggleSwitch checked={enabled} onChange={onToggleEnabled} label={enabledLabel} />
+          <button
+            type="button"
+            className="action-outline"
+            style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+            onClick={onTest}
+          >
+            <Send size={13} aria-hidden="true" />
+            <span>{testLabel}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="inline-form-grid">
+        {channelOptions.length > 0 && (
+          <div className="field-stack">
+            <label className="field-label" htmlFor={`${idPrefix}-ch-pick`}>Pilih Channel Discord</label>
+            <CustomSelect
+              id={`${idPrefix}-ch-pick`}
+              value={channelId || ''}
+              placeholder="Pilih channel tujuan..."
+              onChange={onChangeChannel}
+              options={channelOptions}
+            />
+          </div>
+        )}
+
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-ch-id`}>{channelLabel}</label>
+          <input
+            id={`${idPrefix}-ch-id`}
+            list={availableChannels.length > 0 ? 'discord-channel-list' : undefined}
+            className="field-line mono"
+            value={channelId || ''}
+            onChange={(e) => onChangeChannel(e.target.value)}
+            placeholder={channelPlaceholder}
+          />
+        </div>
+      </div>
+
+      <div style={{ marginBottom: '16px' }}>
+        <TemplateEditorField
+          id={`${idPrefix}-title`}
+          label="Judul Embed Notifikasi"
+          multiline={false}
+          value={titleValue}
+          onChange={onChangeTitle}
+          placeholder={titlePlaceholder}
+          contextKey={contextKey}
+          channelId={channelId}
+          botConfig={botConfig}
+          botStatus={botStatus}
+          availableChannels={availableChannels}
+          availableCategories={availableCategories}
+          availableRoles={availableRoles}
+        />
+      </div>
+
+      <div style={{ marginBottom: '14px' }}>
+        <ToggleSwitch
+          compact
+          checked={mentionEnabled}
+          onChange={onToggleMention}
+          label="Tag / Mention user (@user) di pesan notifikasi Discord"
+          hint="Matikan jika hanya ingin menampilkan nama tanpa ping notifikasi"
+        />
+      </div>
+
+      <TemplateEditorField
+        id={`${idPrefix}-msg`}
+        label="Teks Pesan Notifikasi"
+        rows={2}
+        value={messageValue}
+        onChange={onChangeMessage}
+        contextKey={contextKey}
+        channelId={channelId}
+        botConfig={botConfig}
+        botStatus={botStatus}
+        availableChannels={availableChannels}
+        availableCategories={availableCategories}
+        availableRoles={availableRoles}
+      />
+    </div>
+  );
+}
+
+function BotSettingsPanel({
+  botConfig,
+  botStatus,
+  pingHistory,
+  updateBotConfig,
+  triggerBotAction,
+  draftPatch,
+  setDraftPatch,
+}) {
+  const [saving, setSaving] = useState(false);
+  const cfg = {
+    ...botConfig,
+    ...draftPatch,
+    activityScopeEnabled:
+      draftPatch.activityScopeEnabled !== undefined
+        ? Boolean(draftPatch.activityScopeEnabled)
+        : Boolean(botConfig.activityScopeEnabled),
+    activityTargets:
+      draftPatch.activityTargets !== undefined
+        ? draftPatch.activityTargets
+        : Array.isArray(botConfig.activityTargets)
+          ? botConfig.activityTargets
+          : [],
+    channels: { ...(botConfig.channels || {}), ...(draftPatch.channels || {}) },
+    roles: { ...(botConfig.roles || {}), ...(draftPatch.roles || {}) },
+  };
+  const setCfg = (updaterOrObj) => {
+    setDraftPatch((prevDraft) => {
+      const currentCfg = {
+        ...botConfig,
+        ...prevDraft,
+        activityScopeEnabled:
+          prevDraft.activityScopeEnabled !== undefined
+            ? Boolean(prevDraft.activityScopeEnabled)
+            : Boolean(botConfig.activityScopeEnabled),
+        activityTargets:
+          prevDraft.activityTargets !== undefined
+            ? prevDraft.activityTargets
+            : Array.isArray(botConfig.activityTargets)
+              ? botConfig.activityTargets
+              : [],
+        channels: { ...(botConfig.channels || {}), ...(prevDraft.channels || {}) },
+        roles: { ...(botConfig.roles || {}), ...(prevDraft.roles || {}) },
+      };
+      const nextFull = typeof updaterOrObj === 'function' ? updaterOrObj(currentCfg) : updaterOrObj;
+      const nextDraft = { ...prevDraft };
+      for (const [k, v] of Object.entries(nextFull || {})) {
+        if (k === 'channels' || k === 'roles') {
+          const baseNested = botConfig[k] || {};
+          const patchNested = { ...(prevDraft[k] || {}) };
+          for (const [nk, nv] of Object.entries(v || {})) {
+            if (nv !== baseNested[nk] || nk in patchNested) {
+              patchNested[nk] = nv;
+            }
+          }
+          if (Object.keys(patchNested).length > 0) {
+            nextDraft[k] = patchNested;
+          }
+        } else if (v !== currentCfg[k] || k in prevDraft) {
+          nextDraft[k] = v;
+        }
+      }
+      return nextDraft;
+    });
+  };
+  const hasUnsavedChanges = Object.keys(draftPatch).length > 0;
   const [newTarget, setNewTarget] = useState({ id: '', kind: 'category', scope: 'both', name: '' });
   const [targetError, setTargetError] = useState('');
 
@@ -174,15 +378,37 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
     return null;
   };
 
-  const handleToggleActivityScope = async (nextEnabled) => {
-    setCfg((prev) => ({ ...prev, activityScopeEnabled: nextEnabled }));
-    await updateBotConfig({
-      activityScopeEnabled: nextEnabled,
-      activityTargets: activeTargets,
+  const clearActivityDraftKeys = () => {
+    setDraftPatch((prev) => {
+      const next = { ...prev };
+      delete next.activityScopeEnabled;
+      delete next.activityTargets;
+      return next;
     });
   };
 
+  const handleToggleActivityScope = async (nextEnabled) => {
+    if (saving) return;
+    const prevDraft = draftPatch;
+    setSaving(true);
+    setCfg((prev) => ({ ...prev, activityScopeEnabled: nextEnabled }));
+    try {
+      const ok = await updateBotConfig({
+        activityScopeEnabled: nextEnabled,
+        activityTargets: activeTargets,
+      });
+      if (ok !== false) {
+        clearActivityDraftKeys();
+      } else {
+        setDraftPatch(prevDraft);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleAddActivityTarget = async () => {
+    if (saving) return;
     const raw = String(newTarget.id || '').trim();
     const idMatch = raw.match(/\d{17,22}/);
     const cleanId = idMatch ? idMatch[0] : raw;
@@ -202,31 +428,56 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
         (newTarget.kind === 'category' ? `Category ${cleanId.slice(-4)}` : `Channel ${cleanId.slice(-4)}`),
     };
     const nextTargets = [entry, ...activeTargets.filter((t) => t.id !== cleanId)];
+    const prevDraft = draftPatch;
+    setSaving(true);
     setCfg((prev) => ({
       ...prev,
       activityScopeEnabled: true,
       activityTargets: nextTargets,
     }));
-    setNewTarget({ id: '', kind: 'category', scope: 'both', name: '' });
-    await updateBotConfig({
-      activityScopeEnabled: true,
-      activityTargets: nextTargets,
-    });
+    try {
+      const ok = await updateBotConfig({
+        activityScopeEnabled: true,
+        activityTargets: nextTargets,
+      });
+      if (ok !== false) {
+        setNewTarget({ id: '', kind: 'category', scope: 'both', name: '' });
+        clearActivityDraftKeys();
+      } else {
+        setDraftPatch(prevDraft);
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleRemoveActivityTarget = async (targetId) => {
+    if (saving) return;
+    const prevDraft = draftPatch;
     const nextTargets = activeTargets.filter((t) => t.id !== targetId);
+    setSaving(true);
     setCfg((prev) => ({
       ...prev,
       activityTargets: nextTargets,
     }));
-    await updateBotConfig({
-      activityScopeEnabled: Boolean(cfg.activityScopeEnabled),
-      activityTargets: nextTargets,
-    });
+    try {
+      const ok = await updateBotConfig({
+        activityScopeEnabled: Boolean(cfg.activityScopeEnabled),
+        activityTargets: nextTargets,
+      });
+      if (ok !== false) {
+        clearActivityDraftKeys();
+      } else {
+        setDraftPatch(prevDraft);
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCycleTargetScope = async (targetId) => {
+    if (saving) return;
+    const prevDraft = draftPatch;
     const order = ['both', 'chat', 'voice'];
     const nextTargets = activeTargets.map((t) => {
       if (t.id !== targetId) return t;
@@ -234,11 +485,21 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
       const nextScope = order[(idx + 1) % order.length];
       return { ...t, scope: nextScope };
     });
+    setSaving(true);
     setCfg((prev) => ({ ...prev, activityTargets: nextTargets }));
-    await updateBotConfig({
-      activityScopeEnabled: Boolean(cfg.activityScopeEnabled),
-      activityTargets: nextTargets,
-    });
+    try {
+      const ok = await updateBotConfig({
+        activityScopeEnabled: Boolean(cfg.activityScopeEnabled),
+        activityTargets: nextTargets,
+      });
+      if (ok !== false) {
+        clearActivityDraftKeys();
+      } else {
+        setDraftPatch(prevDraft);
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleChannelChange = (key, value) => {
@@ -257,40 +518,57 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
 
   const saveAll = async (e) => {
     e.preventDefault();
-    await updateBotConfig({
-      activeGuildId: cfg.activeGuildId,
-      activeGuildName: cfg.activeGuildName,
-      websiteUrl: cfg.websiteUrl,
-      botPresenceText: cfg.botPresenceText,
-      xpEnabled: cfg.xpEnabled,
-      xpMultiplier: Number(cfg.xpMultiplier) || 1,
-      chatXpMin: Number(cfg.chatXpMin) || 15,
-      chatXpMax: Number(cfg.chatXpMax) || 25,
-      chatCooldownSeconds: Number(cfg.chatCooldownSeconds) || 45,
-      voiceXpPerMinute: Number(cfg.voiceXpPerMinute) || 12,
-      autoSyncAvatars: cfg.autoSyncAvatars,
-      autoPostOutbox: cfg.autoPostOutbox,
-      activityScopeEnabled: Boolean(cfg.activityScopeEnabled),
-      activityTargets: activeTargets,
-      welcomeMessageEnabled: cfg.welcomeMessageEnabled,
-      welcomeBotMode: cfg.welcomeBotMode,
-      welcomeMessageTemplate: cfg.welcomeMessageTemplate,
-      goodbyeMessageEnabled: cfg.goodbyeMessageEnabled,
-      goodbyeBotMode: cfg.goodbyeBotMode,
-      goodbyeMessageTemplate: cfg.goodbyeMessageTemplate,
-      boostHighlightEnabled: cfg.boostHighlightEnabled,
-      boostTagGodStaff: cfg.boostTagGodStaff,
-      boostBonusXp: Number(cfg.boostBonusXp) || 0,
-      boostMessageTemplate: cfg.boostMessageTemplate,
-      chatDmNotifyEnabled: cfg.chatDmNotifyEnabled !== false,
-      chatDmIncludePreview: cfg.chatDmIncludePreview !== false,
-      chatDmRespectUserMute: cfg.chatDmRespectUserMute !== false,
-      chatDmCooldownSeconds: Math.max(0, Number(cfg.chatDmCooldownSeconds ?? 60) || 0),
-      chatDmTemplate: cfg.chatDmTemplate,
-      autoRoleMemberId: cfg.autoRoleMemberId,
-      channels: cfg.channels,
-      roles: cfg.roles,
-    });
+    if (saving) return;
+    setSaving(true);
+    try {
+      const ok = await updateBotConfig({
+        activeGuildId: cfg.activeGuildId,
+        activeGuildName: cfg.activeGuildName,
+        websiteUrl: cfg.websiteUrl,
+        botPresenceText: cfg.botPresenceText,
+        xpEnabled: cfg.xpEnabled,
+        xpMultiplier: Number(cfg.xpMultiplier) || 1,
+        chatXpMin: Number(cfg.chatXpMin) || 15,
+        chatXpMax: Number(cfg.chatXpMax) || 25,
+        chatCooldownSeconds: Number(cfg.chatCooldownSeconds) || 45,
+        voiceXpPerMinute: Number(cfg.voiceXpPerMinute) || 12,
+        autoSyncAvatars: cfg.autoSyncAvatars,
+        autoPostOutbox: cfg.autoPostOutbox,
+        activityScopeEnabled: Boolean(cfg.activityScopeEnabled),
+        activityTargets: activeTargets,
+        welcomeMessageEnabled: cfg.welcomeMessageEnabled,
+        welcomeBotMode: cfg.welcomeBotMode,
+        welcomeMessageTemplate: cfg.welcomeMessageTemplate,
+        goodbyeMessageEnabled: cfg.goodbyeMessageEnabled,
+        goodbyeBotMode: cfg.goodbyeBotMode,
+        goodbyeMessageTemplate: cfg.goodbyeMessageTemplate,
+        boostHighlightEnabled: cfg.boostHighlightEnabled,
+        boostTagGodStaff: cfg.boostTagGodStaff,
+        boostBonusXp: Number(cfg.boostBonusXp) || 0,
+        boostMessageTemplate: cfg.boostMessageTemplate,
+        levelUpNotifyEnabled: cfg.levelUpNotifyEnabled !== false,
+        levelUpMentionUser: cfg.levelUpMentionUser !== false,
+        levelUpTitleTemplate: cfg.levelUpTitleTemplate,
+        levelUpMessageTemplate: cfg.levelUpMessageTemplate,
+        tierUpNotifyEnabled: cfg.tierUpNotifyEnabled !== false,
+        tierUpMentionUser: cfg.tierUpMentionUser !== false,
+        tierUpTitleTemplate: cfg.tierUpTitleTemplate,
+        tierUpMessageTemplate: cfg.tierUpMessageTemplate,
+        chatDmNotifyEnabled: cfg.chatDmNotifyEnabled !== false,
+        chatDmIncludePreview: cfg.chatDmIncludePreview !== false,
+        chatDmRespectUserMute: cfg.chatDmRespectUserMute !== false,
+        chatDmCooldownSeconds: Math.max(0, Number(cfg.chatDmCooldownSeconds ?? 60) || 0),
+        chatDmTemplate: cfg.chatDmTemplate,
+        autoRoleMemberId: cfg.autoRoleMemberId || '',
+        channels: cfg.channels,
+        roles: cfg.roles,
+      });
+      if (ok !== false) {
+        setDraftPatch({});
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -412,7 +690,13 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
               type="button"
               className="action-outline"
               style={{ padding: '6px 12px', fontSize: '0.78rem' }}
-              onClick={() => triggerBotAction('TEST_WELCOME', { channelId: cfg.channels?.welcome })}
+              onClick={() =>
+                triggerBotAction('TEST_WELCOME', {
+                  channelId: cfg.channels?.welcome,
+                  template: cfg.welcomeMessageTemplate,
+                  botMode: cfg.welcomeBotMode,
+                })
+              }
             >
               <Send size={13} />
               <span>Test Welcome</span>
@@ -460,18 +744,20 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
           </div>
         </div>
 
-        <div className="field-stack">
-          <label className="field-label" htmlFor="bs-wel-tpl">
-            Template Pesan Welcome ({'{user}'}, {'{username}'}, {'{server}'}, {'{memberCount}'}, {'{accountType}'})
-          </label>
-          <textarea
-            id="bs-wel-tpl"
-            rows={2}
-            className="field-line"
-            value={cfg.welcomeMessageTemplate || ''}
-            onChange={(e) => setCfg({ ...cfg, welcomeMessageTemplate: e.target.value })}
-          />
-        </div>
+        <TemplateEditorField
+          id="bs-wel-tpl"
+          label="Template Pesan Welcome"
+          rows={2}
+          value={cfg.welcomeMessageTemplate || ''}
+          onChange={(val) => setCfg({ ...cfg, welcomeMessageTemplate: val })}
+          contextKey="welcome"
+          channelId={cfg.channels?.welcome || ''}
+          botConfig={cfg}
+          botStatus={botStatus}
+          availableChannels={availableChannels}
+          availableCategories={availableCategories}
+          availableRoles={availableRoles}
+        />
       </div>
 
       {/* 5. Goodbye Chat (Member Leave + Deteksi Bot) */}
@@ -491,7 +777,13 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
               type="button"
               className="action-outline"
               style={{ padding: '6px 12px', fontSize: '0.78rem' }}
-              onClick={() => triggerBotAction('TEST_GOODBYE', { channelId: cfg.channels?.goodbye })}
+              onClick={() =>
+                triggerBotAction('TEST_GOODBYE', {
+                  channelId: cfg.channels?.goodbye,
+                  template: cfg.goodbyeMessageTemplate,
+                  botMode: cfg.goodbyeBotMode,
+                })
+              }
             >
               <Send size={13} />
               <span>Test Goodbye</span>
@@ -527,18 +819,20 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
           </div>
         </div>
 
-        <div className="field-stack">
-          <label className="field-label" htmlFor="bs-bye-tpl">
-            Template Pesan Goodbye ({'{username}'}, {'{server}'}, {'{memberCount}'}, {'{accountType}'})
-          </label>
-          <textarea
-            id="bs-bye-tpl"
-            rows={2}
-            className="field-line"
-            value={cfg.goodbyeMessageTemplate || ''}
-            onChange={(e) => setCfg({ ...cfg, goodbyeMessageTemplate: e.target.value })}
-          />
-        </div>
+        <TemplateEditorField
+          id="bs-bye-tpl"
+          label="Template Pesan Goodbye"
+          rows={2}
+          value={cfg.goodbyeMessageTemplate || ''}
+          onChange={(val) => setCfg({ ...cfg, goodbyeMessageTemplate: val })}
+          contextKey="goodbye"
+          channelId={cfg.channels?.goodbye || ''}
+          botConfig={cfg}
+          botStatus={botStatus}
+          availableChannels={availableChannels}
+          availableCategories={availableCategories}
+          availableRoles={availableRoles}
+        />
       </div>
 
       {/* 6. Highlight Chat (Server Boosting oleh Member / Staff GOD) */}
@@ -560,7 +854,14 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
               type="button"
               className="action-outline"
               style={{ padding: '6px 12px', fontSize: '0.78rem' }}
-              onClick={() => triggerBotAction('TEST_BOOST', { channelId: cfg.channels?.boostHighlight })}
+              onClick={() =>
+                triggerBotAction('TEST_BOOST', {
+                  channelId: cfg.channels?.boostHighlight,
+                  template: cfg.boostMessageTemplate,
+                  bonusXp: cfg.boostBonusXp,
+                  tagGodStaff: cfg.boostTagGodStaff,
+                })
+              }
             >
               <Send size={13} />
               <span>Test Boost Highlight</span>
@@ -600,21 +901,99 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
           />
         </div>
 
-        <div className="field-stack">
-          <label className="field-label" htmlFor="bs-boost-tpl">
-            Template Highlight Boost ({'{user}'}, {'{server}'}, {'{boostCount}'}, {'{boostTier}'}, {'{roleOrder}'})
-          </label>
-          <textarea
-            id="bs-boost-tpl"
-            rows={2}
-            className="field-line"
-            value={cfg.boostMessageTemplate || ''}
-            onChange={(e) => setCfg({ ...cfg, boostMessageTemplate: e.target.value })}
-          />
-        </div>
+        <TemplateEditorField
+          id="bs-boost-tpl"
+          label="Template Highlight Boost"
+          rows={2}
+          value={cfg.boostMessageTemplate || ''}
+          onChange={(val) => setCfg({ ...cfg, boostMessageTemplate: val })}
+          contextKey="boost"
+          channelId={cfg.channels?.boostHighlight || ''}
+          botConfig={cfg}
+          botStatus={botStatus}
+          availableChannels={availableChannels}
+          availableCategories={availableCategories}
+          availableRoles={availableRoles}
+        />
       </div>
 
-      {/* 6B. Website Live Chat -> Discord DM Notification */}
+      {/* 6B. Notifikasi Naik Level (Channel & Teks Terpisah) */}
+      <ProgressionNotifyBlock
+        idPrefix="bs-lvl"
+        contextKey="levelUp"
+        kicker="Level Progression Channel"
+        heading="Notifikasi Naik Level"
+        description="Channel terpisah khusus pengumuman saat member naik Level EXP dari Chat Discord, Voice Room, maupun Reward."
+        icon={Trophy}
+        enabled={cfg.levelUpNotifyEnabled !== false}
+        onToggleEnabled={(val) => setCfg({ ...cfg, levelUpNotifyEnabled: val })}
+        enabledLabel="Aktifkan Notif Naik Level"
+        mentionEnabled={cfg.levelUpMentionUser !== false}
+        onToggleMention={(val) => setCfg({ ...cfg, levelUpMentionUser: val })}
+        channelId={cfg.channels?.levelUp || ''}
+        onChangeChannel={(val) => handleChannelChange('levelUp', val)}
+        channelLabel="Channel Naik Level ID"
+        channelPlaceholder="Channel ID khusus notifikasi naik level"
+        botConfig={cfg}
+        botStatus={botStatus}
+        availableChannels={availableChannels}
+        availableCategories={availableCategories}
+        availableRoles={availableRoles}
+        titleValue={cfg.levelUpTitleTemplate || ''}
+        onChangeTitle={(val) => setCfg({ ...cfg, levelUpTitleTemplate: val })}
+        titlePlaceholder="Naik Level · LV.{oldLevel} -> LV.{newLevel}"
+        messageValue={cfg.levelUpMessageTemplate || ''}
+        onChangeMessage={(val) => setCfg({ ...cfg, levelUpMessageTemplate: val })}
+        testLabel="Test Naik Level"
+        onTest={() =>
+          triggerBotAction('TEST_LEVEL_UP', {
+            channelId: cfg.channels?.levelUp,
+            titleTemplate: cfg.levelUpTitleTemplate,
+            messageTemplate: cfg.levelUpMessageTemplate,
+            mentionUser: cfg.levelUpMentionUser !== false,
+          })
+        }
+      />
+
+      {/* 6C. Notifikasi Naik Tier (Channel & Teks Terpisah) */}
+      <ProgressionNotifyBlock
+        idPrefix="bs-tier"
+        contextKey="tierUp"
+        kicker="Tier Ascension Channel"
+        heading="Notifikasi Naik Tier (Rank / GOD / Reputasi)"
+        description="Channel terpisah khusus pengumuman saat member naik Guild Rank (F-SSS), GOD Hierarchy Tier, atau Reputation Tier."
+        icon={Crown}
+        enabled={cfg.tierUpNotifyEnabled !== false}
+        onToggleEnabled={(val) => setCfg({ ...cfg, tierUpNotifyEnabled: val })}
+        enabledLabel="Aktifkan Notif Naik Tier"
+        mentionEnabled={cfg.tierUpMentionUser !== false}
+        onToggleMention={(val) => setCfg({ ...cfg, tierUpMentionUser: val })}
+        channelId={cfg.channels?.tierUp || ''}
+        onChangeChannel={(val) => handleChannelChange('tierUp', val)}
+        channelLabel="Channel Naik Tier ID"
+        channelPlaceholder="Channel ID khusus notifikasi naik tier"
+        botConfig={cfg}
+        botStatus={botStatus}
+        availableChannels={availableChannels}
+        availableCategories={availableCategories}
+        availableRoles={availableRoles}
+        titleValue={cfg.tierUpTitleTemplate || ''}
+        onChangeTitle={(val) => setCfg({ ...cfg, tierUpTitleTemplate: val })}
+        titlePlaceholder="Naik Tier · {newTier}"
+        messageValue={cfg.tierUpMessageTemplate || ''}
+        onChangeMessage={(val) => setCfg({ ...cfg, tierUpMessageTemplate: val })}
+        testLabel="Test Naik Tier"
+        onTest={() =>
+          triggerBotAction('TEST_TIER_UP', {
+            channelId: cfg.channels?.tierUp,
+            titleTemplate: cfg.tierUpTitleTemplate,
+            messageTemplate: cfg.tierUpMessageTemplate,
+            mentionUser: cfg.tierUpMentionUser !== false,
+          })
+        }
+      />
+
+      {/* 6D. Website Live Chat -> Discord DM Notification */}
       <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
@@ -636,7 +1015,12 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
               type="button"
               className="action-outline"
               style={{ padding: '6px 12px', fontSize: '0.78rem' }}
-              onClick={() => triggerBotAction('TEST_CHAT_DM_NOTIFY')}
+              onClick={() =>
+                triggerBotAction('TEST_CHAT_DM_NOTIFY', {
+                  template: cfg.chatDmTemplate,
+                  includePreview: cfg.chatDmIncludePreview !== false,
+                })
+              }
             >
               <Send size={13} />
               <span>Test DM ke Saya</span>
@@ -674,18 +1058,19 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
           </div>
         </div>
 
-        <div className="field-stack">
-          <label className="field-label" htmlFor="bs-chat-dm-tpl">
-            Template Pesan Notifikasi DM ({'{receiver}'}, {'{sender}'}, {'{senderTag}'}, {'{server}'})
-          </label>
-          <textarea
-            id="bs-chat-dm-tpl"
-            rows={2}
-            className="field-line"
-            value={cfg.chatDmTemplate || ''}
-            onChange={(e) => setCfg({ ...cfg, chatDmTemplate: e.target.value })}
-          />
-        </div>
+        <TemplateEditorField
+          id="bs-chat-dm-tpl"
+          label="Template Pesan Notifikasi DM"
+          rows={2}
+          value={cfg.chatDmTemplate || ''}
+          onChange={(val) => setCfg({ ...cfg, chatDmTemplate: val })}
+          contextKey="chatDm"
+          botConfig={cfg}
+          botStatus={botStatus}
+          availableChannels={availableChannels}
+          availableCategories={availableCategories}
+          availableRoles={availableRoles}
+        />
       </div>
 
       {/* 7. Channel Dispatch, GOD Role Mapping, Presence & XP Engine */}
@@ -1028,12 +1413,19 @@ function BotSettingsPanel({ botConfig, botStatus, pingHistory, updateBotConfig, 
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', paddingTop: '18px', borderTop: '1px solid var(--rule-strong)' }}>
-        <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-          Updated by {botConfig.updatedBy || 'System'} | {botConfig.updatedAt ? new Date(botConfig.updatedAt).toLocaleTimeString() : 'Ready'}
-        </span>
-        <button type="submit" className="action-primary">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+          <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+            Updated by {botConfig.updatedBy || 'System'} | {botConfig.updatedAt ? new Date(botConfig.updatedAt).toLocaleTimeString() : 'Ready'}
+          </span>
+          {hasUnsavedChanges && (
+            <span className="mono" style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--accent-bronze)' }}>
+              Ada perubahan belum disimpan ke MongoDB — klik Save Setting Bot
+            </span>
+          )}
+        </div>
+        <button type="submit" className="action-primary" disabled={saving}>
           <Save size={15} />
-          <span>Save Setting Bot</span>
+          <span>{saving ? 'Menyimpan...' : 'Save Setting Bot'}</span>
         </button>
       </div>
     </form>
@@ -1054,7 +1446,8 @@ export default function AdminDashboardPage() {
     adminTab,
     setAdminTab,
     liveSyncSource,
-    firebaseError,
+    databaseError,
+    clearDatabaseError,
     networkTelemetry,
     replayNetworkScene,
     staff,
@@ -1086,6 +1479,8 @@ export default function AdminDashboardPage() {
   const setTab = setAdminTab;
   const [dispatchToBot, setDispatchToBot] = useState(true);
   const [syncingGuild, setSyncingGuild] = useState(false);
+  const [submittingForm, setSubmittingForm] = useState('');
+  const [botDraftPatch, setBotDraftPatch] = useState({});
   const [lbPage, setLbPage] = useState(1);
 
   const [annForm, setAnnForm] = useState({ title: '', category: 'Decree', priority: 'normal', tags: '', body: '' });
@@ -1112,6 +1507,7 @@ export default function AdminDashboardPage() {
   });
   const [galForm, setGalForm] = useState({ title: '', category: 'Fanart', imageUrl: '', artistName: '', caption: '' });
   const [godForm, setGodForm] = useState({
+    discordId: '',
     name: '',
     handle: '',
     tier: 'Demigod',
@@ -1134,7 +1530,7 @@ export default function AdminDashboardPage() {
             <p style={{ color: 'var(--ink-secondary)', marginTop: '16px', lineHeight: 1.7 }}>
               {currentUser
                 ? `Signed in as ${currentUser.displayName} (${currentUser.tier}). Only Primodial, Titan, Olimpus, or Demigod accounts may enter the Admin Dashboard.`
-                : 'Authenticate via Discord with a GOD role (Primodial, Titan, Olimpus, or Demigod) to manage community chronicles, events, and Firebase sync.'}
+                : 'Authenticate via Discord with a GOD role (Primodial, Titan, Olimpus, or Demigod) to manage community chronicles, events, and MongoDB sync.'}
             </p>
             <button type="button" className="action-primary" style={{ marginTop: '24px' }} onClick={() => setAuthModalOpen(true)}>
               Switch or Login Discord Account
@@ -1190,15 +1586,15 @@ export default function AdminDashboardPage() {
                 type="button"
                 className="admin-status-pill"
                 onClick={() => setTab('overview')}
-                title="Buka ringkasan Firebase Bridge"
+                title="Buka ringkasan MongoDB Bridge"
               >
                 <Radio
                   size={12}
-                  color={liveSyncSource === 'firebase' ? 'var(--accent-laurel)' : 'var(--accent-bronze)'}
+                  color={liveSyncSource === 'mongodb' ? 'var(--accent-laurel)' : 'var(--accent-bronze)'}
                   aria-hidden="true"
                 />
                 <span className="mono">
-                  {liveSyncSource === 'firebase' ? 'FIREBASE LIVE' : 'LOCAL PREVIEW'}
+                  {liveSyncSource === 'mongodb' ? 'MONGODB LIVE' : 'LOCAL PREVIEW'}
                 </span>
               </button>
 
@@ -1408,39 +1804,60 @@ export default function AdminDashboardPage() {
         <div className="wrap">
           <div className="admin-layout">
             <aside className="admin-nav" aria-label="Admin sections">
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`admin-nav-btn ${tab === t.id ? 'active' : ''}`}
-                  onClick={() => setTab(t.id)}
-                >
-                  <span>{t.label}</span>
-                  <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                    {t.id === 'annocement'
-                      ? announcements.length
-                      : t.id === 'event'
-                        ? events.length
-                        : t.id === 'agenda'
-                          ? agenda.length
-                          : t.id === 'galery'
-                            ? gallery.length
-                            : t.id === 'god'
-                              ? staff.length
-                              : t.id === 'leaderboard'
-                                ? leaderboard.length
-                                : t.id === 'bot-settings'
-                                  ? (botConfig.connected ? 'ON' : 'OFF')
-                                  : t.id === 'analytics'
-                                    ? '24H/7D'
-                                    : t.id === 'titles'
-                                      ? titles.length
-                                      : t.id === 'reputation'
-                                        ? quests.length
-                                        : 'LIVE'}
-                  </span>
-                </button>
-              ))}
+              <div className="admin-nav-head">
+                <span className="kicker">Command Modules</span>
+                <span className="admin-nav-count mono">{TABS.length} MODULES</span>
+              </div>
+
+              <div className="admin-nav-list">
+                {(() => {
+                  const navChipMap = {
+                    overview: { label: 'LIVE', tone: 'is-live' },
+                    analytics: { label: '24H/7D', tone: '' },
+                    'bot-settings': {
+                      label: botConfig.connected ? 'ON' : 'OFF',
+                      tone: botConfig.connected ? 'is-on' : 'is-off',
+                    },
+                    titles: { label: titles.length, tone: '' },
+                    reputation: {
+                      label: pendingRankCount > 0 ? `${pendingRankCount} REQ` : quests.length,
+                      tone: pendingRankCount > 0 ? 'is-alert' : '',
+                    },
+                    annocement: { label: announcements.length, tone: '' },
+                    event: { label: events.length, tone: '' },
+                    agenda: { label: agenda.length, tone: '' },
+                    galery: { label: gallery.length, tone: '' },
+                    god: { label: staff.length, tone: '' },
+                    leaderboard: { label: leaderboard.length, tone: '' },
+                  };
+
+                  return TABS.map((t) => {
+                    const TabIcon = t.icon;
+                    const isActive = tab === t.id;
+                    const chip = navChipMap[t.id] || { label: 'LIVE', tone: '' };
+
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        aria-current={isActive ? 'page' : undefined}
+                        className={`admin-nav-btn${isActive ? ' active' : ''}${t.id === 'overview' ? ' is-lead' : ''}`}
+                        onClick={() => setTab(t.id)}
+                      >
+                        <span className="admin-nav-main">
+                          <span className="admin-nav-icon" aria-hidden="true">
+                            <TabIcon size={14} strokeWidth={1.9} />
+                          </span>
+                          <span className="admin-nav-label">{t.label}</span>
+                        </span>
+                        <span className={`admin-nav-chip mono${chip.tone ? ` ${chip.tone}` : ''}`}>
+                          {chip.label}
+                        </span>
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
 
               <div className="admin-nav-dispatch">
                 <span className="kicker" style={{ marginBottom: '10px' }}>Discord Dispatch</span>
@@ -1454,13 +1871,47 @@ export default function AdminDashboardPage() {
             </aside>
 
             <div key={tab} className="page-transition">
+              {databaseError && (
+                <div
+                  role="alert"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                    padding: '12px 16px',
+                    marginBottom: '20px',
+                    borderRadius: '12px',
+                    background: 'color-mix(in srgb, var(--accent-terracotta) 12%, var(--surface-nav-capsule))',
+                    border: '1px solid color-mix(in srgb, var(--accent-terracotta) 42%, transparent)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                    <ShieldAlert size={16} color="var(--accent-terracotta)" style={{ flexShrink: 0 }} />
+                    <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}>
+                      MongoDB Sync Notice: {databaseError}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="action-subtle"
+                    onClick={clearDatabaseError}
+                    style={{ fontSize: '0.74rem' }}
+                  >
+                    Tutup
+                  </button>
+                </div>
+              )}
+
               {tab === 'overview' && (
                 <div>
-                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Firebase & Discord Bot Bridge</h2>
+                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>MongoDB & Discord Bot Bridge</h2>
                   <p style={{ color: 'var(--ink-secondary)', maxWidth: '62ch', lineHeight: 1.65 }}>
-                    Website collections mirror the exact Firestore schema written by the Discord bot in{' '}
-                    <code>bot/src/</code>. When Firebase keys are configured in <code>.env</code>, every action
-                    here writes directly to Firestore and queues <code>botOutbox</code> dispatches.
+                    Website collections mirror the exact MongoDB schema written by the Discord bot in{' '}
+                    <code>bot/src/</code>. When <code>MONGODB_URI</code> is configured in <code>.env</code> /{' '}
+                    Vercel Environment Variables, every action here persists directly to MongoDB Atlas and queues{' '}
+                    <code>botOutbox</code> dispatches.
                   </p>
 
                   {(() => {
@@ -1504,7 +1955,7 @@ export default function AdminDashboardPage() {
 
                   <div className="stream-list" style={{ marginTop: '24px' }}>
                     {[
-                      ['Sync Mode', liveSyncSource === 'firebase' ? 'Firebase Firestore Live' : 'Local Realtime Preview'],
+                      ['Sync Mode', liveSyncSource === 'mongodb' ? 'MongoDB Atlas Live' : 'Local Realtime Preview'],
                       ['Bot Identity', `${botStatus.botTag} (${botStatus.online ? 'ONLINE' : 'OFFLINE'})`],
                       ['Guild', `${botStatus.guildName} (${botStatus.humanCount} humans · ${botStatus.botCount} bots)`],
                       ['Latency', `${botStatus.pingMs} ms`],
@@ -1523,9 +1974,9 @@ export default function AdminDashboardPage() {
                     ))}
                   </div>
 
-                  {firebaseError && (
+                  {databaseError && (
                     <p className="mono" style={{ color: 'var(--accent-terracotta)', fontSize: '0.82rem', marginTop: '14px' }}>
-                      Firestore Notice: {firebaseError}
+                      MongoDB Notice: {databaseError}
                     </p>
                   )}
 
@@ -1566,12 +2017,13 @@ export default function AdminDashboardPage() {
 
               {tab === 'bot-settings' && (
                 <BotSettingsPanel
-                  key={botConfig.updatedAt || 'bot-cfg'}
                   botConfig={botConfig}
                   botStatus={botStatus}
                   pingHistory={pingHistory}
                   updateBotConfig={updateBotConfig}
                   triggerBotAction={triggerBotAction}
+                  draftPatch={botDraftPatch}
+                  setDraftPatch={setBotDraftPatch}
                 />
               )}
 
@@ -1581,8 +2033,16 @@ export default function AdminDashboardPage() {
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      await createAnnouncement(annForm, dispatchToBot);
-                      setAnnForm({ title: '', category: 'Decree', priority: 'normal', tags: '', body: '' });
+                      if (submittingForm) return;
+                      setSubmittingForm('annocement');
+                      try {
+                        const ok = await createAnnouncement(annForm, dispatchToBot);
+                        if (ok !== false) {
+                          setAnnForm({ title: '', category: 'Decree', priority: 'normal', tags: '', body: '' });
+                        }
+                      } finally {
+                        setSubmittingForm('');
+                      }
                     }}
                   >
                     <div className="inline-form-grid">
@@ -1641,9 +2101,9 @@ export default function AdminDashboardPage() {
                         placeholder="Write the official dispatch"
                       />
                     </div>
-                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }}>
+                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }} disabled={submittingForm === 'annocement'}>
                       <Plus size={15} />
-                      <span>Publish Dispatch</span>
+                      <span>{submittingForm === 'annocement' ? 'Menyimpan...' : 'Publish Dispatch'}</span>
                     </button>
                   </form>
 
@@ -1654,8 +2114,8 @@ export default function AdminDashboardPage() {
                       </p>
                     ) : (
                       announcements.map((item) => (
-                        <div key={item.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
-                          <div>
+                        <div key={item.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+                          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
                             <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-terracotta)' }}>
                               {item.priority === 'pinned' ? 'PINNED ' : ''}
                               {item.category} by {item.authorName}
@@ -1689,18 +2149,26 @@ export default function AdminDashboardPage() {
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      await createEvent(evtForm, dispatchToBot);
-                      setEvtForm({
-                        title: '',
-                        game: 'Honkai: Star Rail',
-                        category: 'Tournament',
-                        startsAt: '2026-12-22T20:00',
-                        channelName: '#colosseum-stage',
-                        maxParticipants: 48,
-                        reward: '',
-                        imageUrl: '',
-                        description: '',
-                      });
+                      if (submittingForm) return;
+                      setSubmittingForm('event');
+                      try {
+                        const ok = await createEvent(evtForm, dispatchToBot);
+                        if (ok !== false) {
+                          setEvtForm({
+                            title: '',
+                            game: 'Honkai: Star Rail',
+                            category: 'Tournament',
+                            startsAt: '2026-12-22T20:00',
+                            channelName: '#colosseum-stage',
+                            maxParticipants: 48,
+                            reward: '',
+                            imageUrl: '',
+                            description: '',
+                          });
+                        }
+                      } finally {
+                        setSubmittingForm('');
+                      }
                     }}
                   >
                     <div className="inline-form-grid">
@@ -1791,9 +2259,9 @@ export default function AdminDashboardPage() {
                         onChange={(e) => setEvtForm({ ...evtForm, description: e.target.value })}
                       />
                     </div>
-                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }}>
+                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }} disabled={submittingForm === 'event'}>
                       <Plus size={15} />
-                      <span>Create Event</span>
+                      <span>{submittingForm === 'event' ? 'Menyimpan...' : 'Create Event'}</span>
                     </button>
                   </form>
 
@@ -1804,8 +2272,8 @@ export default function AdminDashboardPage() {
                       </p>
                     ) : (
                       events.map((evt) => (
-                        <div key={evt.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
-                          <div>
+                        <div key={evt.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+                          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
                             <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
                               {evt.category} | {evt.game} | {(evt.attendees || []).length}/{evt.maxParticipants} RSVPs
                             </div>
@@ -1832,17 +2300,25 @@ export default function AdminDashboardPage() {
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      await createAgenda(agdForm, dispatchToBot);
-                      setAgdForm({
-                        title: '',
-                        dayLabel: 'Saturday',
-                        dateISO: '2026-12-19',
-                        timeRange: '20:00 to 22:00 WIB',
-                        channelName: '#agora-voice',
-                        category: 'Games Co-op',
-                        status: 'upcoming',
-                        description: '',
-                      });
+                      if (submittingForm) return;
+                      setSubmittingForm('agenda');
+                      try {
+                        const ok = await createAgenda(agdForm, dispatchToBot);
+                        if (ok !== false) {
+                          setAgdForm({
+                            title: '',
+                            dayLabel: 'Saturday',
+                            dateISO: '2026-12-19',
+                            timeRange: '20:00 to 22:00 WIB',
+                            channelName: '#agora-voice',
+                            category: 'Games Co-op',
+                            status: 'upcoming',
+                            description: '',
+                          });
+                        }
+                      } finally {
+                        setSubmittingForm('');
+                      }
                     }}
                   >
                     <div className="inline-form-grid">
@@ -1912,9 +2388,9 @@ export default function AdminDashboardPage() {
                         onChange={(e) => setAgdForm({ ...agdForm, description: e.target.value })}
                       />
                     </div>
-                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }}>
+                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }} disabled={submittingForm === 'agenda'}>
                       <Plus size={15} />
-                      <span>Add Agenda Slot</span>
+                      <span>{submittingForm === 'agenda' ? 'Menyimpan...' : 'Add Agenda Slot'}</span>
                     </button>
                   </form>
 
@@ -1925,8 +2401,8 @@ export default function AdminDashboardPage() {
                       </p>
                     ) : (
                       agenda.map((slot) => (
-                        <div key={slot.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
-                          <div>
+                        <div key={slot.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+                          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
                             <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
                               {slot.dateISO} | {slot.timeRange} | {slot.channelName}
                             </div>
@@ -1953,8 +2429,16 @@ export default function AdminDashboardPage() {
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      await createGalleryItem(galForm, dispatchToBot);
-                      setGalForm({ title: '', category: 'Fanart', imageUrl: '', artistName: '', caption: '' });
+                      if (submittingForm) return;
+                      setSubmittingForm('galery');
+                      try {
+                        const ok = await createGalleryItem(galForm, dispatchToBot);
+                        if (ok !== false) {
+                          setGalForm({ title: '', category: 'Fanart', imageUrl: '', artistName: '', caption: '' });
+                        }
+                      } finally {
+                        setSubmittingForm('');
+                      }
                     }}
                   >
                     <div className="inline-form-grid">
@@ -2007,9 +2491,9 @@ export default function AdminDashboardPage() {
                         onChange={(e) => setGalForm({ ...galForm, caption: e.target.value })}
                       />
                     </div>
-                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }}>
+                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }} disabled={submittingForm === 'galery'}>
                       <Plus size={15} />
-                      <span>Add Plate</span>
+                      <span>{submittingForm === 'galery' ? 'Menyimpan...' : 'Add Plate'}</span>
                     </button>
                   </form>
 
@@ -2020,10 +2504,10 @@ export default function AdminDashboardPage() {
                       </p>
                     ) : (
                       gallery.map((g) => (
-                        <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                            <img src={g.imageUrl} alt={g.title} style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px' }} />
-                            <div>
+                        <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 200px', minWidth: 0 }}>
+                            <img src={g.imageUrl} alt={g.title} style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }} />
+                            <div style={{ minWidth: 0 }}>
                               <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
                                 {g.category} | {g.artistName} | {g.likes} likes
                               </div>
@@ -2045,25 +2529,83 @@ export default function AdminDashboardPage() {
                 </div>
               )}
 
-              {tab === 'god' && (
+              {tab === 'god' && (() => {
+                const citizenChoices = leaderboard.map((m) => ({
+                  value: m.discordId || m.id,
+                  label: `${m.displayName} (@${m.username}) — ${m.tier || 'Mortal'}`,
+                  hint: `ID ${m.discordId || m.id}`,
+                }));
+                return (
                 <div>
                   <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Manage GOD Pantheon</h2>
+                  <p style={{ color: 'var(--ink-secondary)', marginBottom: '18px', maxWidth: '62ch' }}>
+                    Pilih member Discord atau masukkan Discord User ID valid (17-22 digit) agar gelar, domain, dan
+                    jabatan GOD tersinkronisasi realtime ke halaman GOD dan Profil.
+                  </p>
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      await upsertStaffMember(godForm);
-                      setGodForm({
-                        name: '',
-                        handle: '',
-                        tier: 'Demigod',
-                        title: '',
-                        domain: '',
-                        loreQuote: '',
-                        responsibilities: '',
-                      });
+                      if (submittingForm) return;
+                      setSubmittingForm('god');
+                      try {
+                        const ok = await upsertStaffMember(godForm);
+                        if (ok !== false) {
+                          setGodForm({
+                            discordId: '',
+                            name: '',
+                            handle: '',
+                            tier: 'Demigod',
+                            title: '',
+                            domain: '',
+                            loreQuote: '',
+                            responsibilities: '',
+                          });
+                        }
+                      } finally {
+                        setSubmittingForm('');
+                      }
                     }}
                   >
                     <div className="inline-form-grid">
+                      {citizenChoices.length > 0 && (
+                        <div className="field-stack">
+                          <label className="field-label" htmlFor="adm-god-pick">Pilih Citizen Server</label>
+                          <CustomSelect
+                            id="adm-god-pick"
+                            value={godForm.discordId}
+                            placeholder="Pilih akun Discord..."
+                            onChange={(val) => {
+                              const lbRec = leaderboard.find((m) => (m.discordId || m.id) === val);
+                              const stRec = staff.find((s) => (s.discordId || s.id) === val);
+                              setGodForm((prev) => ({
+                                ...prev,
+                                discordId: val,
+                                name: stRec?.name || lbRec?.displayName || prev.name,
+                                handle: stRec?.handle || (lbRec?.username ? `@${lbRec.username}` : prev.handle),
+                                tier: stRec?.tier || (lbRec?.hasGodRole ? lbRec.tier : prev.tier),
+                                title: stRec?.title || prev.title,
+                                domain: stRec?.domain || prev.domain,
+                                loreQuote: stRec?.loreQuote || prev.loreQuote,
+                                responsibilities: Array.isArray(stRec?.responsibilities)
+                                  ? stRec.responsibilities.join(', ')
+                                  : prev.responsibilities,
+                              }));
+                            }}
+                            options={citizenChoices}
+                          />
+                        </div>
+                      )}
+                      <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-god-did">Discord User ID</label>
+                        <input
+                          id="adm-god-did"
+                          required
+                          className="field-line mono"
+                          placeholder="17-22 digit Discord ID"
+                          value={godForm.discordId}
+                          onChange={(e) => setGodForm({ ...godForm, discordId: e.target.value.trim() })}
+                        />
+                      </div>
                       <div className="field-stack">
                         <label className="field-label" htmlFor="adm-god-name">GOD Name</label>
                         <input
@@ -2134,15 +2676,15 @@ export default function AdminDashboardPage() {
                         onChange={(e) => setGodForm({ ...godForm, loreQuote: e.target.value })}
                       />
                     </div>
-                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }}>
+                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }} disabled={submittingForm === 'god'}>
                       <Plus size={15} />
-                      <span>Appoint GOD</span>
+                      <span>{submittingForm === 'god' ? 'Menyimpan...' : 'Appoint / Update GOD'}</span>
                     </button>
                   </form>
 
                   <div className="stream-list" style={{ marginTop: '32px' }}>
                     {staff.map((s) => (
-                      <div key={s.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                      <div key={s.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                           <img src={s.avatar} alt={s.name} className="avatar-circle" />
                           <div>
@@ -2152,8 +2694,29 @@ export default function AdminDashboardPage() {
                             </div>
                           </div>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                           <TierBadge tier={s.tier} showRank />
+                          <button
+                            type="button"
+                            className="action-outline"
+                            style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                            onClick={() =>
+                              setGodForm({
+                                discordId: s.discordId || s.id,
+                                name: s.name || '',
+                                handle: s.handle || '',
+                                tier: s.tier || 'Demigod',
+                                title: s.title || '',
+                                domain: s.domain || '',
+                                loreQuote: s.loreQuote || '',
+                                responsibilities: Array.isArray(s.responsibilities)
+                                  ? s.responsibilities.join(', ')
+                                  : String(s.responsibilities || ''),
+                              })
+                            }
+                          >
+                            Edit
+                          </button>
                           <button
                             type="button"
                             className="icon-action"
@@ -2167,7 +2730,8 @@ export default function AdminDashboardPage() {
                     ))}
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {tab === 'leaderboard' && (() => {
                 const lbPageSize = 10;
@@ -2179,10 +2743,10 @@ export default function AdminDashboardPage() {
                 <div>
                   <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Leaderboard XP Adjustments</h2>
                   <p style={{ color: 'var(--ink-secondary)', marginBottom: '20px' }}>
-                    Grant bonus event XP or apply adjustments directly to Firebase <code>leaderboard</code> records.
+                    Grant bonus event XP or apply adjustments directly to MongoDB <code>leaderboard</code> records.
                   </p>
 
-                  <div className="ledger-table-wrap">
+                  <div className="ledger-table-wrap desktop-ledger-only">
                     <table className="ledger-table">
                       <thead>
                         <tr>
@@ -2245,6 +2809,66 @@ export default function AdminDashboardPage() {
                         )}
                       </tbody>
                     </table>
+                  </div>
+
+                  <div className="mobile-ledger-list">
+                    {pagedLeaderboard.length === 0 ? (
+                      <p style={{ color: 'var(--ink-muted)', padding: '20px 0' }}>
+                        Belum ada user tersinkron di leaderboard.
+                      </p>
+                    ) : (
+                      pagedLeaderboard.map((m, idx) => (
+                        <div key={m.id} className="mobile-ledger-row" style={{ cursor: 'default' }}>
+                          <div className="mobile-ledger-head" style={{ justifyContent: 'space-between' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                              <span className="mobile-ledger-rank mono">
+                                {String(lbStart + idx + 1).padStart(2, '0')}
+                              </span>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontWeight: 600, wordBreak: 'break-word' }}>{m.displayName}</div>
+                                <div style={{ marginTop: '3px' }}>
+                                  <TierBadge tier={m.tier} />
+                                </div>
+                              </div>
+                            </div>
+                            <div className="mobile-ledger-xp-col">
+                              <span className="mono" style={{ fontWeight: 700, fontSize: '0.84rem' }}>
+                                {m.xp.toLocaleString()} XP
+                              </span>
+                              <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                                LV {m.level}
+                              </span>
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="action-outline"
+                              style={{ padding: '5px 10px', fontSize: '0.76rem' }}
+                              onClick={() => grantLeaderboardXp(m.discordId, 100)}
+                            >
+                              +100 XP
+                            </button>
+                            <button
+                              type="button"
+                              className="action-outline"
+                              style={{ padding: '5px 10px', fontSize: '0.76rem' }}
+                              onClick={() => grantLeaderboardXp(m.discordId, 500)}
+                            >
+                              +500 XP
+                            </button>
+                            <button
+                              type="button"
+                              className="action-subtle"
+                              style={{ padding: '5px 10px', fontSize: '0.76rem', color: 'var(--accent-terracotta)' }}
+                              onClick={() => grantLeaderboardXp(m.discordId, -100)}
+                            >
+                              -100
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
 
                   <PaginationBar

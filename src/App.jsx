@@ -20,6 +20,7 @@ import AnnocementPage from './pages/AnnocementPage';
 import ProfilePage from './pages/ProfilePage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 import AdventurerGuildPage from './pages/AdventurerGuildPage';
+import WikiPage from './pages/WikiPage';
 
 function AmphoreusShell() {
   const { activePage, profileTargetId, isGuildRegistered, toast, networkSceneCycle } = useAmphoreus();
@@ -43,6 +44,8 @@ function AmphoreusShell() {
         return <AgendaPage />;
       case 'annocement':
         return <AnnocementPage />;
+      case 'wiki':
+        return <WikiPage />;
       case 'profile':
         return <ProfilePage key={profileTargetId || 'self'} />;
       case 'admin':

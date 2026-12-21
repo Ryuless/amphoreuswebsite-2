@@ -8,7 +8,7 @@ import {
   isHighGodMember,
   resolveGodTierFromMember,
   resolveMemberGodIdentity,
-} from '../firebase.js';
+} from '../db.js';
 import {
   getBotConfig,
   getChannelId,
@@ -52,6 +52,13 @@ import {
   ensureUserGuildRegistered,
   markUserGuildRegistered,
 } from '../guildRegistry.js';
+import {
+  evaluateReputationTierUpgrade,
+  getGuildRankInfo,
+  isHigherGuildRank,
+  notifyLevelUp,
+  notifyTierUp,
+} from '../progressionNotifier.js';
 
 const REPUTATION_TIERS_BOT = [
   { label: 'Sanctified', min: 500, max: 1000 },
@@ -253,7 +260,7 @@ export const commandDefinitions = [
     .addSubcommand((sub) =>
       sub
         .setName('create')
-        .setDescription('[GOD] Buat Title kustom baru ke katalog resmi Firebase.')
+        .setDescription('[GOD] Buat Title kustom baru ke katalog resmi MongoDB.')
         .addStringOption((o) => o.setName('name').setDescription('Nama Title').setRequired(true))
         .addStringOption((o) => o.setName('description').setDescription('Deskripsi makna atau syarat Title').setRequired(true))
         .addStringOption((o) =>
@@ -546,9 +553,15 @@ export const commandDefinitions = [
         .addChannelOption((o) => o.setName('welcome_channel').setDescription('Channel pesan welcome member join').setRequired(false))
         .addChannelOption((o) => o.setName('goodbye_channel').setDescription('Channel pesan goodbye member leave').setRequired(false))
         .addChannelOption((o) => o.setName('boost_channel').setDescription('Channel highlight server booster').setRequired(false))
+        .addChannelOption((o) => o.setName('level_channel').setDescription('Channel khusus notifikasi naik level').setRequired(false))
+        .addChannelOption((o) => o.setName('tier_channel').setDescription('Channel khusus notifikasi naik tier').setRequired(false))
+        .addStringOption((o) => o.setName('level_text').setDescription('Teks naik level ({user}, {channel}, {category}, {newLevel}, {totalXp}, dll.)').setRequired(false))
+        .addStringOption((o) => o.setName('tier_text').setDescription('Teks naik tier ({user}, {channel}, {category}, {tierKind}, {newTier}, dll.)').setRequired(false))
         .addBooleanOption((o) => o.setName('welcome_enabled').setDescription('Aktifkan welcome chat otomatis').setRequired(false))
         .addBooleanOption((o) => o.setName('goodbye_enabled').setDescription('Aktifkan goodbye chat otomatis').setRequired(false))
         .addBooleanOption((o) => o.setName('boost_enabled').setDescription('Aktifkan boost highlight otomatis').setRequired(false))
+        .addBooleanOption((o) => o.setName('level_notify_enabled').setDescription('Aktifkan notifikasi naik level otomatis').setRequired(false))
+        .addBooleanOption((o) => o.setName('tier_notify_enabled').setDescription('Aktifkan notifikasi naik tier otomatis').setRequired(false))
     ),
 ];
 
@@ -621,7 +634,7 @@ export async function handleSlashCommand(interaction) {
       section: 'Diagnostics',
       color: wsPingMs < 150 ? EMBED_COLORS.LAUREL : EMBED_COLORS.GOLD,
       title: `Oracle Telemetry · [ ${pingHealth} ]`,
-      description: 'Status latensi gateway Discord, Firebase listener, dan website bridge secara realtime.',
+      description: 'Status latensi gateway Discord, MongoDB listener, dan website bridge secara realtime.',
       fields: [
         { name: '▸ WebSocket Ping', value: `\`${wsPingMs} ms\``, inline: true },
         { name: '▸ API Response', value: `\`${apiLatencyMs} ms\``, inline: true },
@@ -649,9 +662,9 @@ export async function handleSlashCommand(interaction) {
       color: EMBED_COLORS.GOLD,
       title: interaction.client.user?.tag || 'Amphoreus Oracle',
       description:
-        'Sistem bot resmi komunitas **Amphoreus Universe**. Menyinkronkan profil server, role **GOD**, aktivitas **Chat & Voice**, **Adventurer Guild**, **Quest**, **Event**, **Agenda**, **Annocement**, dan **Galery** ke Firebase & Website.',
+        'Sistem bot resmi komunitas **Amphoreus Universe**. Menyinkronkan profil server, role **GOD**, aktivitas **Chat & Voice**, **Adventurer Guild**, **Quest**, **Event**, **Agenda**, **Annocement**, dan **Galery** ke MongoDB & Website.',
       fields: [
-        { name: '▸ Engine Build', value: '`v2.5.0 · Firebase`', inline: true },
+        { name: '▸ Engine Build', value: '`v2.6.0 · MongoDB`', inline: true },
         { name: '▸ Uptime Proses', value: `\`${formatUptimeDuration(process.uptime())}\``, inline: true },
         { name: '▸ Gateway Ping', value: `\`${Math.max(1, Math.round(interaction.client.ws.ping))} ms\``, inline: true },
         { name: '▸ Gateway Intents', value: hasMembersIntent && hasPresencesIntent ? 'Full Privileged Intents' : 'Standard Intents', inline: true },
@@ -709,7 +722,7 @@ export async function handleSlashCommand(interaction) {
       ],
       thumbnailUrl: iconUrl,
       withLogoThumbnail: !iconUrl,
-      footerText: 'Live Discord & Firebase Telemetry',
+      footerText: 'Live Discord & MongoDB Telemetry',
       pagePath: '',
     });
 
@@ -801,6 +814,7 @@ export async function handleSlashCommand(interaction) {
     if (adv.guildClass === 'Blacksmith') coinsGain = Math.round(coinsGain * 1.1);
 
     let nextCoins = coinsGain;
+    let prevRep = 0;
     let nextRep = repGain;
 
     await Promise.all([
@@ -814,8 +828,9 @@ export async function handleSlashCommand(interaction) {
       db.runTransaction(async (tx) => {
         const snap = await tx.get(lbRef);
         const cur = snap.exists ? snap.data() : {};
+        prevRep = Math.min(1000, Math.max(-1000, cur.reputation ?? 0));
         nextCoins = (cur.coins ?? 250) + coinsGain;
-        nextRep = Math.min(1000, Math.max(-1000, (cur.reputation ?? 0) + repGain));
+        nextRep = Math.min(1000, Math.max(-1000, prevRep + repGain));
         tx.set(
           lbRef,
           {
@@ -829,6 +844,22 @@ export async function handleSlashCommand(interaction) {
         );
       }),
     ]);
+
+    const repUpgrade = evaluateReputationTierUpgrade(prevRep, nextRep);
+    if (repUpgrade.upgraded) {
+      notifyTierUp(interaction.client, {
+        member: interaction.member,
+        discordId: interaction.user.id,
+        username: interaction.user.username,
+        displayName: adv.displayName || interaction.member?.displayName || interaction.user.username,
+        avatar: getMemberAvatarUrl(interaction.member, interaction.user),
+        tierKind: 'Reputation Tier',
+        oldTier: repUpgrade.oldTier,
+        newTier: repUpgrade.newTier,
+        note: 'Klaim Daily Blessing Adventurer Guild',
+        sourceChannel: interaction.channel,
+      }).catch(() => {});
+    }
 
     const embed = createAmphoreusEmbed({
       section: 'Guild Stipend',
@@ -963,7 +994,7 @@ export async function handleSlashCommand(interaction) {
       section: 'Bridge Activated',
       color: EMBED_COLORS.LAUREL,
       title: `Connected · ${interaction.guild.name}`,
-      description: `Bridge server aktif penuh. Foto profil member, klasemen leaderboard, daftar kategori/channel, role, serta Dewan GOD sudah tersinkron ke Firebase Firestore.${!publicSiteUrl ? `\n\n**Local Portal:** ${siteUrl}` : ''}`,
+      description: `Bridge server aktif penuh. Foto profil member, klasemen leaderboard, daftar kategori/channel, role, serta Dewan GOD sudah tersinkron ke MongoDB.${!publicSiteUrl ? `\n\n**Local Portal:** ${siteUrl}` : ''}`,
       fields: [
         { name: '▸ Users Synced', value: `\`${res.syncedMembers}\``, inline: true },
         { name: '▸ GOD Stewards', value: `\`${res.syncedGods}\``, inline: true },
@@ -1044,7 +1075,7 @@ export async function handleSlashCommand(interaction) {
       description: `Akses portal komunitas realtime untuk **${cfg.activeGuildName || 'Amphoreus Universe'}**.\n\n▸ **Tujuan:** ${pageMeta.name}\n▸ **Tautan:** ${targetUrl}`,
       fields: [
         { name: '▸ Status Bridge', value: cfg.connected ? '**TERHUBUNG LIVE**' : '**DIJEDA**', inline: true },
-        { name: '▸ Realtime Database', value: 'Firebase Firestore', inline: true },
+        { name: '▸ Realtime Database', value: 'MongoDB Atlas', inline: true },
       ],
       withLogoThumbnail: true,
       footerText: 'Amphoreus Community Portal',
@@ -1067,7 +1098,7 @@ export async function handleSlashCommand(interaction) {
       section: 'Command Codex',
       color: EMBED_COLORS.GOLD,
       title: 'Direktori Perintah Amphoreus Oracle',
-      description: 'Daftar seluruh slash command resmi Discord Bot yang terintegrasi secara langsung dengan Firebase & Website.',
+      description: 'Daftar seluruh slash command resmi Discord Bot yang terintegrasi secara langsung dengan MongoDB & Website.',
       fields: [
         {
           name: '◆ Utilitas & Informasi Server',
@@ -1165,6 +1196,8 @@ export async function handleSlashCommand(interaction) {
               `▸ Welcome: ${getChannelId('welcome') ? `<#${getChannelId('welcome')}>` : '_Belum diatur_'} (\`${cfg.welcomeBotMode || 'detect_and_tag'}\`)`,
               `▸ Goodbye: ${getChannelId('goodbye') ? `<#${getChannelId('goodbye')}>` : '_Belum diatur_'} (\`${cfg.goodbyeBotMode || 'ignore_bots'}\`)`,
               `▸ Boost Highlight: ${getChannelId('boostHighlight') ? `<#${getChannelId('boostHighlight')}>` : '_Belum diatur_'}`,
+              `▸ Notif Naik Level: ${getChannelId('levelUp') ? `<#${getChannelId('levelUp')}>` : '_Belum diatur_'} (${cfg.levelUpNotifyEnabled !== false ? 'On' : 'Off'})`,
+              `▸ Notif Naik Tier: ${getChannelId('tierUp') ? `<#${getChannelId('tierUp')}>` : '_Belum diatur_'} (${cfg.tierUpNotifyEnabled !== false ? 'On' : 'Off'})`,
             ].join('\n'),
           },
         ],
@@ -1189,6 +1222,8 @@ export async function handleSlashCommand(interaction) {
       const welcomeEnabled = interaction.options.getBoolean('welcome_enabled');
       const goodbyeEnabled = interaction.options.getBoolean('goodbye_enabled');
       const boostEnabled = interaction.options.getBoolean('boost_enabled');
+      const levelNotifyEnabled = interaction.options.getBoolean('level_notify_enabled');
+      const tierNotifyEnabled = interaction.options.getBoolean('tier_notify_enabled');
 
       const chAnn = interaction.options.getChannel('announcements_channel');
       const chEvt = interaction.options.getChannel('events_channel');
@@ -1197,6 +1232,10 @@ export async function handleSlashCommand(interaction) {
       const chWel = interaction.options.getChannel('welcome_channel');
       const chBye = interaction.options.getChannel('goodbye_channel');
       const chBoost = interaction.options.getChannel('boost_channel');
+      const chLevel = interaction.options.getChannel('level_channel');
+      const chTier = interaction.options.getChannel('tier_channel');
+      const levelText = interaction.options.getString('level_text');
+      const tierText = interaction.options.getString('tier_text');
 
       if (mult !== null) patch.xpMultiplier = mult;
       if (xpEnabled !== null) patch.xpEnabled = xpEnabled;
@@ -1205,6 +1244,10 @@ export async function handleSlashCommand(interaction) {
       if (welcomeEnabled !== null) patch.welcomeMessageEnabled = welcomeEnabled;
       if (goodbyeEnabled !== null) patch.goodbyeMessageEnabled = goodbyeEnabled;
       if (boostEnabled !== null) patch.boostHighlightEnabled = boostEnabled;
+      if (levelNotifyEnabled !== null) patch.levelUpNotifyEnabled = levelNotifyEnabled;
+      if (tierNotifyEnabled !== null) patch.tierUpNotifyEnabled = tierNotifyEnabled;
+      if (levelText !== null) patch.levelUpMessageTemplate = levelText;
+      if (tierText !== null) patch.tierUpMessageTemplate = tierText;
 
       if (chAnn) channelPatch.announcements = chAnn.id;
       if (chEvt) channelPatch.events = chEvt.id;
@@ -1213,6 +1256,8 @@ export async function handleSlashCommand(interaction) {
       if (chWel) channelPatch.welcome = chWel.id;
       if (chBye) channelPatch.goodbye = chBye.id;
       if (chBoost) channelPatch.boostHighlight = chBoost.id;
+      if (chLevel) channelPatch.levelUp = chLevel.id;
+      if (chTier) channelPatch.tierUp = chTier.id;
       if (Object.keys(channelPatch).length > 0) patch.channels = channelPatch;
 
       patch.updatedBy = interaction.member.displayName || interaction.user.username;
@@ -1223,7 +1268,7 @@ export async function handleSlashCommand(interaction) {
           buildSuccessEmbed({
             section: 'Bot Configuration',
             title: 'Pengaturan Bot Diperbarui',
-            description: 'Perubahan konfigurasi langsung tersinkronisasi ke Firebase Firestore & runtime bot.',
+            description: 'Perubahan konfigurasi langsung tersinkronisasi ke MongoDB & runtime bot.',
             fields: [
               { name: '▸ XP Multiplier', value: `\`${updated.xpMultiplier}x\``, inline: true },
               { name: '▸ XP Engine', value: updated.xpEnabled ? '**Active**' : '**Paused**', inline: true },
@@ -1260,7 +1305,7 @@ export async function handleSlashCommand(interaction) {
             section: 'Hall of Fame',
             color: EMBED_COLORS.GOLD,
             title: 'Leaderboard Masih Kosong',
-            description: 'Belum ada aktivitas warga Amphoreus yang tercatat di Firebase Firestore.',
+            description: 'Belum ada aktivitas warga Amphoreus yang tercatat di MongoDB.',
             pagePath: 'leaderboard',
             footerText: 'Amphoreus Universe · Leaderboard',
           }),
@@ -1296,7 +1341,7 @@ export async function handleSlashCommand(interaction) {
       thumbnailUrl: leaderAvatar,
       withLogoThumbnail: true,
       pagePath: 'leaderboard',
-      footerText: 'Disinkronkan realtime dengan Firebase Firestore',
+      footerText: 'Disinkronkan realtime dengan MongoDB Atlas',
     });
 
     await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
@@ -1474,7 +1519,7 @@ export async function handleSlashCommand(interaction) {
               section: 'Sanctuary Events',
               color: EMBED_COLORS.GOLD,
               title: 'Belum Ada Event Aktif',
-              description: 'Saat ini belum ada event terjadwal di Firebase.\nPantau pengumuman Dewan GOD atau buat via `/event create`.',
+              description: 'Saat ini belum ada event terjadwal di MongoDB.\nPantau pengumuman Dewan GOD atau buat via `/event create`.',
               pagePath: 'event',
             }),
           ],
@@ -1609,12 +1654,12 @@ export async function handleSlashCommand(interaction) {
       components: [buildEventRsvpRow(id)],
     };
 
-    let broadcastNote = 'Diterbitkan ke Firebase & halaman Event website.';
+    let broadcastNote = 'Diterbitkan ke MongoDB & halaman Event website.';
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
       if (ch && ch.isTextBased()) {
         await ch.send(payload);
-        broadcastNote = `Diterbitkan ke <#${targetChannelId}>, Firebase & halaman Event website.`;
+        broadcastNote = `Diterbitkan ke <#${targetChannelId}>, MongoDB & halaman Event website.`;
       }
     }
 
@@ -1645,7 +1690,7 @@ export async function handleSlashCommand(interaction) {
               section: 'Sanctuary Schedule',
               color: EMBED_COLORS.LAUREL,
               title: 'Jadwal Agenda Kosong',
-              description: 'Belum ada jadwal Agenda yang tercatat di Firebase saat ini.',
+              description: 'Belum ada jadwal Agenda yang tercatat di MongoDB saat ini.',
               pagePath: 'agenda',
             }),
           ],
@@ -1711,7 +1756,7 @@ export async function handleSlashCommand(interaction) {
     const row = buildWebLinkRow([{ label: 'Buka Halaman Agenda', pagePath: 'agenda' }]);
 
     const targetChannelId = getChannelId('agenda');
-    let broadcastNote = 'Agenda baru tersimpan ke Firebase & website.';
+    let broadcastNote = 'Agenda baru tersimpan ke MongoDB & website.';
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
       if (ch && ch.isTextBased()) {
@@ -1770,7 +1815,7 @@ export async function handleSlashCommand(interaction) {
     const row = buildWebLinkRow([{ label: 'Buka Pengumuman Website', pagePath: 'annocement' }]);
 
     const targetChannelId = getChannelId('announcements');
-    let broadcastNote = 'Pengumuman tersinkronisasi ke Firebase & halaman Announcement website.';
+    let broadcastNote = 'Pengumuman tersinkronisasi ke MongoDB & halaman Announcement website.';
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
       if (ch && ch.isTextBased()) {
@@ -2125,6 +2170,7 @@ export async function handleSlashCommand(interaction) {
     const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
     const ref = db.collection('leaderboard').doc(targetUser.id);
 
+    let prevLevel = 1;
     let nextXp = 0;
     let nextLevel = 1;
 
@@ -2133,6 +2179,8 @@ export async function handleSlashCommand(interaction) {
       const cur = snap.exists ? snap.data() : {};
       const curChat = cur.chatXp ?? Math.round((cur.xp || 0) * 0.56);
       const curVoice = cur.voiceXp ?? Math.max(0, (cur.xp || 0) - curChat);
+      const curTotal = cur.xp ?? curChat + curVoice;
+      prevLevel = cur.level || computeLevelFromXp(curTotal);
 
       const nextChat =
         division === 'chat'
@@ -2170,6 +2218,21 @@ export async function handleSlashCommand(interaction) {
         { merge: true }
       );
     });
+
+    if (nextLevel > prevLevel) {
+      notifyLevelUp(interaction.client, {
+        member,
+        discordId: targetUser.id,
+        username: targetUser.username,
+        displayName: member?.displayName || targetUser.globalName || targetUser.username,
+        avatar: getMemberAvatarUrl(member, targetUser),
+        oldLevel: prevLevel,
+        newLevel: nextLevel,
+        totalXp: nextXp,
+        source: `GOD XP Grant (/xp-manage grant · ${division})`,
+        sourceChannel: interaction.channel,
+      }).catch(() => {});
+    }
 
     await publishBotLog(
       interaction.client,
@@ -2225,7 +2288,7 @@ export async function handleSlashCommand(interaction) {
         buildSuccessEmbed({
           section: 'Full Synchronization',
           title: 'Sinkronisasi Penuh Server Selesai',
-          description: `Data anggota server **${interaction.guild.name}** berhasil diperbarui ke Firebase Firestore.`,
+          description: `Data anggota server **${interaction.guild.name}** berhasil diperbarui ke MongoDB.`,
           fields: [
             { name: '▸ Profil User', value: `**${syncedMembers}** akun`, inline: true },
             { name: '▸ Dewan GOD', value: `**${syncedGods}** anggota`, inline: true },
@@ -2762,6 +2825,7 @@ export async function handleSlashCommand(interaction) {
         return;
       }
 
+      const prevRank = advSnap.data().guildRank || 'F';
       const verifierName = interaction.member.displayName || interaction.user.username;
       const nowIso = new Date().toISOString();
       await advRef.set(
@@ -2790,6 +2854,25 @@ export async function handleSlashCommand(interaction) {
         },
         { merge: true }
       );
+      if (isHigherGuildRank(prevRank, targetRank)) {
+        const targetMember = interaction.guild
+          ? await interaction.guild.members.fetch(targetUser.id).catch(() => null)
+          : null;
+        const oldRankMeta = getGuildRankInfo(prevRank);
+        const newRankMeta = getGuildRankInfo(targetRank);
+        notifyTierUp(interaction.client, {
+          member: targetMember,
+          discordId: targetUser.id,
+          username: targetUser.username,
+          displayName: targetMember?.displayName || advSnap.data().displayName || targetUser.username,
+          avatar: advSnap.data().avatar || getMemberAvatarUrl(targetMember, targetUser),
+          tierKind: 'Adventurer Guild Rank',
+          oldTier: oldRankMeta.fullLabel,
+          newTier: newRankMeta.fullLabel,
+          note: `Diverifikasi oleh ${verifierName}: ${note}`,
+          sourceChannel: interaction.channel,
+        }).catch(() => {});
+      }
       await publishBotLog(
         interaction.client,
         'Guild Rank Verified (/guild promote)',
@@ -2916,12 +2999,14 @@ export async function handleSlashCommand(interaction) {
 
     const targetMember = interaction.guild ? await interaction.guild.members.fetch(targetUser.id).catch(() => null) : null;
     const lbRef = db.collection('leaderboard').doc(targetUser.id);
+    let prevRep = 0;
     let nextRep = 0;
 
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(lbRef);
       const cur = snap.exists ? snap.data() : {};
-      nextRep = Math.max(-1000, Math.min(1000, (cur.reputation ?? 0) + delta));
+      prevRep = Math.max(-1000, Math.min(1000, cur.reputation ?? 0));
+      nextRep = Math.max(-1000, Math.min(1000, prevRep + delta));
       tx.set(
         lbRef,
         {
@@ -2937,6 +3022,24 @@ export async function handleSlashCommand(interaction) {
         { merge: true }
       );
     });
+
+    if (!isJudge) {
+      const repUpgrade = evaluateReputationTierUpgrade(prevRep, nextRep);
+      if (repUpgrade.upgraded) {
+        notifyTierUp(interaction.client, {
+          member: targetMember,
+          discordId: targetUser.id,
+          username: targetUser.username,
+          displayName: targetMember?.displayName || targetUser.globalName || targetUser.username,
+          avatar: getMemberAvatarUrl(targetMember, targetUser),
+          tierKind: 'Reputation Tier',
+          oldTier: repUpgrade.oldTier,
+          newTier: repUpgrade.newTier,
+          note: `Penghargaan Dewan GOD: ${reason}`,
+          sourceChannel: interaction.channel,
+        }).catch(() => {});
+      }
+    }
 
     const logId = `replog-${Date.now()}`;
     await db.collection('reputationLogs').doc(logId).set({

@@ -1,8 +1,8 @@
-import { db, FieldValue } from './firebase.js';
+import { db, FieldValue } from './db.js';
 import { isChannelAllowedForActivity, resolveChannelWithParent } from './botConfigStore.js';
 
 const MAX_FEED_ITEMS = 8;
-const FLUSH_DELAY_MS = 1200;
+const FLUSH_DELAY_MS = 8000;
 
 export function getDayKey(date = new Date()) {
   const y = date.getFullYear();
@@ -87,7 +87,7 @@ export function pushActivityPulse(entry) {
 
 /**
  * Flushes batched realtime chat, voice, join/leave, boost, and command increments
- * into Firestore `system/activityStats` using atomic FieldValue increments.
+ * into MongoDB `system/activityStats` using atomic FieldValue increments.
  */
 export async function flushActivityStats() {
   if (flushTimer) {
@@ -284,6 +284,11 @@ export function trackLifecycleMetric({ field, actor, tier, detail, metric, type 
   scheduleFlush();
 }
 
+let voiceCacheInitialized = false;
+let lastVoiceSnapshotSig = '';
+let cachedPeakVoice = { dayKey: '', peakToday: 0 };
+let knownLiveVoiceChannelIds = new Set();
+
 /**
  * Updates live concurrent voice occupancy per channel & prunes stale daily/hourly keys occasionally.
  */
@@ -312,18 +317,44 @@ export async function syncLiveVoiceSnapshot(guild) {
       roomCounts.set(vs.channelId, cur);
     }
 
+    const roomEntries = [...roomCounts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    const nextSig = `${dayKey}|${totalVoice}|${roomEntries.map(([id, r]) => `${id}:${r.name}:${r.count}`).join(',')}`;
+    if (voiceCacheInitialized && nextSig === lastVoiceSnapshotSig) {
+      return;
+    }
+
     const docRef = db.collection('system').doc('activityStats');
-    const snap = await docRef.get();
-    const existing = snap.exists ? snap.data() : {};
+    let existingHourly = null;
+
+    if (!voiceCacheInitialized) {
+      const snap = await docRef.get();
+      const existing = snap.exists ? snap.data() : {};
+      cachedPeakVoice = {
+        dayKey,
+        peakToday: existing.liveVoiceRooms?.peakDayKey === dayKey ? existing.liveVoiceRooms?.peakToday || 0 : 0,
+      };
+      knownLiveVoiceChannelIds = new Set(
+        Object.entries(existing.channels || {})
+          .filter(([, chData]) => chData?.type === 'voice' && (chData?.liveActive || 0) > 0)
+          .map(([chId]) => chId)
+      );
+      existingHourly = existing.hourlyByDate || null;
+      voiceCacheInitialized = true;
+    }
+
+    const prevPeak = cachedPeakVoice.dayKey === dayKey ? cachedPeakVoice.peakToday : 0;
+    const peakToday = Math.max(prevPeak, totalVoice);
+    cachedPeakVoice = { dayKey, peakToday };
 
     const nextChannels = {};
-    const existingChannels = existing.channels || {};
-    for (const [chId, chData] of Object.entries(existingChannels)) {
-      if (chData?.type === 'voice') {
-        nextChannels[chId] = { liveActive: roomCounts.get(chId)?.count || 0 };
+    for (const chId of knownLiveVoiceChannelIds) {
+      if (!roomCounts.has(chId)) {
+        nextChannels[chId] = { liveActive: 0 };
       }
     }
-    for (const [chId, room] of roomCounts.entries()) {
+    const nextActiveSet = new Set();
+    for (const [chId, room] of roomEntries) {
+      nextActiveSet.add(chId);
       nextChannels[chId] = {
         id: chId,
         name: room.name,
@@ -331,9 +362,7 @@ export async function syncLiveVoiceSnapshot(guild) {
         liveActive: room.count,
       };
     }
-
-    const prevPeak = existing.liveVoiceRooms?.peakDayKey === dayKey ? existing.liveVoiceRooms?.peakToday || 0 : 0;
-    const peakToday = Math.max(prevPeak, totalVoice);
+    knownLiveVoiceChannelIds = nextActiveSet;
 
     const updateDoc = {
       liveVoiceRooms: {
@@ -341,24 +370,32 @@ export async function syncLiveVoiceSnapshot(guild) {
         peakToday,
         peakDayKey: dayKey,
       },
-      channels: nextChannels,
+      ...(Object.keys(nextChannels).length > 0 ? { channels: nextChannels } : {}),
       updatedAt: new Date().toISOString(),
       _serverSyncedAt: FieldValue.serverTimestamp(),
     };
 
     // Prune older hourlyByDate keys (> 3 days) once every 10 minutes to keep document compact
-    if (Date.now() - lastPruneAt > 600_000 && existing.hourlyByDate) {
+    if (Date.now() - lastPruneAt > 600_000) {
       lastPruneAt = Date.now();
-      const sortedDates = Object.keys(existing.hourlyByDate).sort();
-      if (sortedDates.length > 3) {
-        updateDoc.hourlyByDate = {};
-        for (const oldDate of sortedDates.slice(0, sortedDates.length - 3)) {
-          updateDoc.hourlyByDate[oldDate] = FieldValue.delete();
+      let hourlyMap = existingHourly;
+      if (!hourlyMap) {
+        const snap = await docRef.get();
+        hourlyMap = snap.exists ? snap.data()?.hourlyByDate || null : null;
+      }
+      if (hourlyMap) {
+        const sortedDates = Object.keys(hourlyMap).sort();
+        if (sortedDates.length > 3) {
+          updateDoc.hourlyByDate = {};
+          for (const oldDate of sortedDates.slice(0, sortedDates.length - 3)) {
+            updateDoc.hourlyByDate[oldDate] = FieldValue.delete();
+          }
         }
       }
     }
 
     await docRef.set(updateDoc, { merge: true });
+    lastVoiceSnapshotSig = nextSig;
   } catch (err) {
     console.error('[ActivityTracker] Voice snapshot error:', err.message);
   }

@@ -1,7 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Gauge, Radio, Wifi, WifiOff } from 'lucide-react';
+import { Activity, ArrowRight, CheckCircle2, Gauge, Layers, Radio, RefreshCw, WifiOff } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import AmphoreusLogo from './AmphoreusLogo';
+
+function SignalStrengthBars({ level = 3, online = true, accent = 'var(--accent-cobalt)' }) {
+  if (!online) {
+    return (
+      <span className="loading-signal-offline" aria-hidden="true">
+        <WifiOff size={16} />
+      </span>
+    );
+  }
+  const activeCount = Math.max(0, Math.min(4, Number(level) || 0));
+  return (
+    <span className="loading-signal-bars" aria-hidden="true">
+      {[1, 2, 3, 4].map((bar) => {
+        const isLit = bar <= activeCount;
+        return (
+          <span
+            key={bar}
+            className={`loading-signal-bar ${isLit ? 'is-lit' : ''}`}
+            style={{
+              height: `${4 + bar * 3}px`,
+              backgroundColor: isLit ? accent : 'var(--rule-strong)',
+              animationDelay: `${bar * 0.14}s`,
+            }}
+          />
+        );
+      })}
+    </span>
+  );
+}
 
 function buildHarmonicPath(phase, amplitude, cycles, yMid = 56, width = 760, steps = 48) {
   const parts = [];
@@ -24,7 +53,9 @@ export default function NetworkLoadingScene() {
     hydrationState,
     networkSceneOpen,
     dismissNetworkScene,
-    firebaseEnabled,
+    refreshNetworkTelemetry,
+    databaseEnabled,
+    theme,
   } = useAmphoreus();
 
   const [assetsReady, setAssetsReady] = useState(
@@ -33,6 +64,7 @@ export default function NetworkLoadingScene() {
   const [visualPct, setVisualPct] = useState(8);
   const [allowSkip, setAllowSkip] = useState(false);
   const [exiting, setExiting] = useState(false);
+  const [probing, setProbing] = useState(false);
 
   const primaryWaveRef = useRef(null);
   const secondaryWaveRef = useRef(null);
@@ -43,7 +75,7 @@ export default function NetworkLoadingScene() {
     hydrationState,
     assetsReady,
     exiting,
-    firebaseEnabled,
+    databaseEnabled,
   });
 
   useEffect(() => {
@@ -52,9 +84,9 @@ export default function NetworkLoadingScene() {
       hydrationState,
       assetsReady,
       exiting,
-      firebaseEnabled,
+      databaseEnabled,
     };
-  }, [networkTelemetry, hydrationState, assetsReady, exiting, firebaseEnabled]);
+  }, [networkTelemetry, hydrationState, assetsReady, exiting, databaseEnabled]);
 
   // Real font & DOM asset readiness check
   useEffect(() => {
@@ -145,14 +177,14 @@ export default function NetworkLoadingScene() {
         );
       }
 
-      // Compute true readiness target from network link + assets + Firestore hydration
+      // Compute true readiness target from network link + assets + MongoDB hydration
       const netShare = tel?.probeSource === 'live-probe' ? 22 : 15;
       const assetShare = snap.assetsReady ? 20 : Math.min(18, (elapsedMs / 900) * 18);
       const streamRatio = hyd.totalStreams > 0 ? hyd.hydratedCount / hyd.totalStreams : 1;
-      const firestoreShare = snap.firebaseEnabled ? streamRatio * 58 : 58;
+      const dbShare = snap.databaseEnabled ? streamRatio * 58 : 58;
       const timedGraceReady = elapsedMs >= (tel?.maxWaitMs ?? 5600);
 
-      let targetPct = Math.min(100, netShare + assetShare + firestoreShare);
+      let targetPct = Math.min(100, netShare + assetShare + dbShare);
       const allReady = (hyd.bridgeReady && snap.assetsReady) || timedGraceReady;
 
       if (allReady && elapsedMs >= (tel?.minSceneMs ?? 700)) {
@@ -188,9 +220,40 @@ export default function NetworkLoadingScene() {
   const isOnline = networkTelemetry?.online !== false;
   const accent = networkTelemetry?.accentVar || 'var(--accent-cobalt)';
   const orbitSec = `${networkTelemetry?.orbitSeconds || 18}s`;
-  const streamPct = hydrationState.totalStreams
-    ? Math.round((hydrationState.hydratedCount / hydrationState.totalStreams) * 100)
-    : 100;
+  const signalBars = networkTelemetry?.signalBars ?? (isOnline ? 3 : 0);
+  const downlinkMbps = Number(networkTelemetry?.downlinkMbps ?? 0);
+  const bandwidthFillPct = isOnline ? Math.min(100, Math.max(8, Math.round((downlinkMbps / 25) * 100))) : 0;
+  const latencyGrade = networkTelemetry?.latencyGrade || (isOnline ? 'STABLE' : 'OFFLINE');
+  const latencyColor =
+    latencyGrade === 'OPTIMAL'
+      ? 'var(--accent-laurel)'
+      : latencyGrade === 'STABLE'
+        ? 'var(--accent-bronze)'
+        : 'var(--accent-terracotta)';
+  const probeLabel = !isOnline
+    ? 'LOCAL ARCHIVE'
+    : networkTelemetry?.probeSource === 'live-probe'
+      ? 'HTTP LIVE PROBE'
+      : networkTelemetry?.probeSource === 'navigator'
+        ? 'DEVICE LINK API'
+        : 'TIMING ESTIMATE';
+
+  const handleManualReprobe = async () => {
+    if (probing || typeof refreshNetworkTelemetry !== 'function') return;
+    setProbing(true);
+    try {
+      await refreshNetworkTelemetry();
+    } finally {
+      window.setTimeout(() => setProbing(false), 320);
+    }
+  };
+
+  const totalStreams = Math.max(1, Number(hydrationState.totalStreams) || 7);
+  const hydratedCount = Math.min(totalStreams, Math.max(0, Number(hydrationState.hydratedCount) || 0));
+  const streamPct = Math.round((hydratedCount / totalStreams) * 100);
+  const probeDone = !isOnline || networkTelemetry?.probeSource === 'live-probe' || visualPct >= 28;
+  const streamDone = !databaseEnabled || hydratedCount >= totalStreams;
+  const themeLabel = theme === 'dark' ? 'Eclipse Night' : 'Sunlit Travertine';
 
   return (
     <div
@@ -201,31 +264,84 @@ export default function NetworkLoadingScene() {
       style={{ '--scene-accent': accent, '--scene-orbit-dur': orbitSec }}
     >
       <div className="loading-scene-inner wrap">
-        <div className="loading-scene-top">
-          <div className="loading-speed-pill">
-            <span className={`pulse-beacon ${isOnline ? '' : 'offline'}`} aria-hidden="true" />
-            {isOnline ? <Wifi size={13} aria-hidden="true" /> : <WifiOff size={13} aria-hidden="true" />}
-            <span className="mono">{networkTelemetry?.effectiveLabel || 'CALIBRATING'}</span>
-            <span className="loading-sep" aria-hidden="true" />
-            <span className="mono">{networkTelemetry?.downlinkLabel || '0.0 Mbps'}</span>
-            <span className="loading-sep" aria-hidden="true" />
-            <span className="mono">{networkTelemetry?.rttMs ?? 0} ms</span>
+        <header className="loading-masthead" aria-label="Telemetri Koneksi Realtime">
+          <div className="loading-masthead-brand">
+            <SignalStrengthBars level={signalBars} online={isOnline} accent={accent} />
+            <div className="loading-masthead-identity">
+              <span className="loading-masthead-kicker mono">
+                <span className={`pulse-beacon ${isOnline ? '' : 'offline'}`} aria-hidden="true" />
+                <span>{isOnline ? 'REALTIME LINK TELEMETRY' : 'OFFLINE LINK DETECTED'}</span>
+              </span>
+              <strong className="loading-masthead-tier mono" style={{ color: accent }}>
+                {networkTelemetry?.effectiveLabel || 'CALIBRATING'}
+              </strong>
+            </div>
           </div>
 
-          {allowSkip && (
+          <div className="loading-masthead-metrics">
+            <div className="loading-metric-cell">
+              <span className="loading-metric-label mono">BANDWIDTH</span>
+              <div className="loading-metric-val-row">
+                <strong className="loading-metric-val mono">
+                  {networkTelemetry?.downlinkLabel || '0.0 Mbps'}
+                </strong>
+                <span className="loading-metric-meter" aria-hidden="true">
+                  <span
+                    className="loading-metric-meter-fill"
+                    style={{ width: `${bandwidthFillPct}%`, backgroundColor: accent }}
+                  />
+                </span>
+              </div>
+            </div>
+
+            <div className="loading-metric-cell">
+              <span className="loading-metric-label mono">LATENCY RTT</span>
+              <div className="loading-metric-val-row">
+                <strong className="loading-metric-val mono">
+                  {networkTelemetry?.rttMs ?? 0} ms
+                </strong>
+                <span className="loading-metric-tag mono" style={{ color: latencyColor }}>
+                  {latencyGrade}
+                </span>
+              </div>
+            </div>
+
+            <div className="loading-metric-cell">
+              <span className="loading-metric-label mono">SIGNAL ENGINE</span>
+              <div className="loading-metric-val-row">
+                <strong className="loading-metric-val mono">{probeLabel}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="loading-masthead-actions">
             <button
               type="button"
-              className="loading-skip-btn"
-              onClick={() => {
-                setExiting(true);
-                window.setTimeout(dismissNetworkScene, 280);
-              }}
+              className={`loading-probe-btn ${probing ? 'is-probing' : ''}`}
+              onClick={handleManualReprobe}
+              disabled={probing}
+              aria-label="Uji ulang kecepatan jaringan"
+              title="Ukur ulang kecepatan jaringan"
             >
-              <span>Masuk Sekarang</span>
-              <ArrowRight size={13} aria-hidden="true" />
+              <RefreshCw size={12} aria-hidden="true" className="loading-probe-icon" />
+              <span>{probing ? 'Mengukur...' : 'Uji Ulang'}</span>
             </button>
-          )}
-        </div>
+
+            {allowSkip && (
+              <button
+                type="button"
+                className="loading-skip-btn"
+                onClick={() => {
+                  setExiting(true);
+                  window.setTimeout(dismissNetworkScene, 280);
+                }}
+              >
+                <span>Masuk</span>
+                <ArrowRight size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </header>
 
         <div className="loading-scene-center">
           <div className="loading-astrolabe" aria-hidden="true">
@@ -279,33 +395,100 @@ export default function NetworkLoadingScene() {
           </div>
         </div>
 
-        <div className="loading-stage-rail">
-          <div className="loading-stage-cell">
-            <span className="loading-stage-label mono">01 · NETWORK PROBE</span>
-            <strong className="loading-stage-val mono">
-              {networkTelemetry?.downlinkLabel || 'Calibrating'} · {networkTelemetry?.rttMs ?? 0} ms
-            </strong>
-          </div>
-
-          <div className="loading-stage-cell">
-            <span className="loading-stage-label mono">02 · SANCTUM ASSETS</span>
-            <strong className="loading-stage-val mono">
-              {assetsReady ? 'Typography & Emblem Ready' : 'Loading Font & Crest...'}
-            </strong>
-          </div>
-
-          <div className="loading-stage-cell">
-            <span className="loading-stage-label mono">03 · FIRESTORE STREAM</span>
-            <strong className="loading-stage-val mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Radio size={12} color={accent} aria-hidden="true" />
-              <span>
-                {firebaseEnabled
-                  ? `${hydrationState.hydratedCount}/${hydrationState.totalStreams} Streams (${streamPct}%)`
-                  : 'Preview Ready (100%)'}
+        <footer className="loading-pipeline" aria-label="Tahapan Kalibrasi Sistem">
+          <div className={`loading-pipe-step ${probeDone ? 'is-done' : 'is-active'}`}>
+            <div className="loading-pipe-track" aria-hidden="true">
+              <div
+                className="loading-pipe-track-fill"
+                style={{
+                  width: probeDone ? '100%' : '52%',
+                  backgroundColor: probeDone ? accent : 'var(--rule-strong)',
+                }}
+              />
+            </div>
+            <div className="loading-pipe-head">
+              <span className="loading-pipe-index mono">01 · LINK CALIBRATION</span>
+              <span
+                className={`loading-pipe-status mono ${probeDone ? 'is-complete' : ''}`}
+                style={probeDone ? { color: accent } : undefined}
+              >
+                {probeDone ? <CheckCircle2 size={11} aria-hidden="true" /> : <Activity size={11} aria-hidden="true" />}
+                <span>{!isOnline ? 'OFFLINE' : probeDone ? 'TERKALIBRASI' : 'MENGUKUR'}</span>
               </span>
+            </div>
+            <strong className="loading-pipe-title">
+              Tempo {Number(networkTelemetry?.speedFactor ?? 1).toFixed(2)}x · Orbit {networkTelemetry?.orbitSeconds || 18}s
             </strong>
+            <span className="loading-pipe-sub mono">
+              {isOnline ? `Animasi & prefetch disesuaikan ke ${networkTelemetry?.effectiveLabel || 'jaringan'}` : 'Menggunakan arsip lokal sementara'}
+            </span>
           </div>
-        </div>
+
+          <div className={`loading-pipe-step ${assetsReady ? 'is-done' : 'is-active'}`}>
+            <div className="loading-pipe-track" aria-hidden="true">
+              <div
+                className="loading-pipe-track-fill"
+                style={{
+                  width: assetsReady ? '100%' : `${Math.max(25, Math.min(82, visualPct))}%`,
+                  backgroundColor: assetsReady ? accent : 'var(--rule-strong)',
+                }}
+              />
+            </div>
+            <div className="loading-pipe-head">
+              <span className="loading-pipe-index mono">02 · SANCTUM ASSETS</span>
+              <span
+                className={`loading-pipe-status mono ${assetsReady ? 'is-complete' : ''}`}
+                style={assetsReady ? { color: accent } : undefined}
+              >
+                {assetsReady ? <CheckCircle2 size={11} aria-hidden="true" /> : <Layers size={11} aria-hidden="true" />}
+                <span>{assetsReady ? 'SIAP' : 'MEMUAT'}</span>
+              </span>
+            </div>
+            <strong className="loading-pipe-title">
+              {assetsReady ? 'Tipografi & Lambang Terpasang' : 'Menyiapkan Font & Emblem...'}
+            </strong>
+            <span className="loading-pipe-sub mono">
+              Tema aktif: {themeLabel} · Dual Palette Ready
+            </span>
+          </div>
+
+          <div className={`loading-pipe-step ${streamDone ? 'is-done' : 'is-active'}`}>
+            <div className="loading-pipe-track" aria-hidden="true">
+              <div
+                className="loading-pipe-track-fill"
+                style={{
+                  width: `${databaseEnabled ? streamPct : 100}%`,
+                  backgroundColor: accent,
+                }}
+              />
+            </div>
+            <div className="loading-pipe-head">
+              <span className="loading-pipe-index mono">03 · MONGODB STREAM</span>
+              <span
+                className={`loading-pipe-status mono ${streamDone ? 'is-complete' : ''}`}
+                style={{ color: accent }}
+              >
+                {streamDone ? <CheckCircle2 size={11} aria-hidden="true" /> : <Radio size={11} aria-hidden="true" />}
+                <span>{databaseEnabled ? `${streamPct}%` : 'LOCAL 100%'}</span>
+              </span>
+            </div>
+            <strong className="loading-pipe-title">
+              {databaseEnabled ? `${hydratedCount} / ${totalStreams} Koleksi Tersinkron` : 'Mode Preview Lokal Aktif'}
+            </strong>
+            <div className="loading-stream-pips" aria-hidden="true">
+              {Array.from({ length: totalStreams }).map((_, idx) => {
+                const lit = !databaseEnabled || idx < hydratedCount;
+                return (
+                  <span
+                    key={idx}
+                    className={`loading-stream-pip ${lit ? 'is-lit' : ''}`}
+                    style={lit ? { backgroundColor: accent } : undefined}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        </footer>
       </div>
     </div>
   );

@@ -420,7 +420,7 @@ export default function RealtimeStatsPanel() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <span className="stats-sync-pill mono">
             <span className={`pulse-beacon ${botStatus.online && botConfig.connected ? '' : 'offline'}`} />
-            <span>{liveSyncSource === 'firebase' ? 'FIREBASE LIVE' : 'LOCAL REALTIME'}</span>
+            <span>{liveSyncSource === 'mongodb' ? 'MONGODB LIVE' : 'LOCAL REALTIME'}</span>
           </span>
 
           {/* Timeframe Switcher (Harian / Mingguan) */}

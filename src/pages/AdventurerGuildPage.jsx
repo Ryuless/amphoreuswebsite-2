@@ -146,7 +146,7 @@ export default function AdventurerGuildPage() {
           </div>
           <div>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-              Gerbang registrasi resmi member baru manusia untuk menyimpan progres ke Firebase, mengambil
+              Gerbang registrasi resmi member baru manusia untuk menyimpan progres ke MongoDB, mengambil
               <strong> Daily &amp; Weekly Quest</strong>, mengumpulkan <strong>EXP &amp; Coins</strong>, serta
               membuka keistimewaan reputasi.
             </p>
@@ -174,7 +174,7 @@ export default function AdventurerGuildPage() {
                 <h2 className="section-title" style={{ marginTop: '6px' }}>Daftar ke Adventurer Guild</h2>
                 <p style={{ color: 'var(--ink-secondary)', marginTop: '8px', maxWidth: '58ch' }}>
                   Hubungkan akun Discord Anda untuk memverifikasi status manusia, mendaftarkan data Adventurer ke
-                  Firebase, dan mengklaim bonus awal <strong>+250 Coins &amp; +25 Reputasi</strong>.
+                  MongoDB, dan mengklaim bonus awal <strong>+250 Coins &amp; +25 Reputasi</strong>.
                 </p>
               </div>
               <button type="button" className="action-primary" onClick={() => setAuthModalOpen(true)}>
@@ -377,51 +377,37 @@ export default function AdventurerGuildPage() {
             </div>
           </div>
 
-          {/* Exclusive Track Spectrum Gauge */}
+          {/* Unified Reputation Spectrum Gauge (Bad Left | 0 Center | Good Right) */}
           <div className="rep-spectrum-panel">
-            {isBadRep ? (
-              <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '10px' }}>
-                  <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}>
-                    SUSPECT (-50) / JUDGED (-200)
-                  </span>
-                  <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
-                    Posisi Anda: {repAccess.meta.label} ({repAccess.reputation})
-                  </span>
-                  <span className="mono" style={{ fontSize: '0.74rem', color: '#a78bfa', fontWeight: 600 }}>
-                    ABYSSAL (-500 .. -1000)
-                  </span>
-                </div>
-                <div className="rep-spectrum-bar is-dark">
-                  <div
-                    className="rep-spectrum-marker"
-                    style={{ left: `calc(${Math.min(100, Math.max(0, Math.round((Math.abs(repAccess.reputation) / 1000) * 100)))}% - 7px)` }}
-                    title={`Reputation: ${repAccess.reputation}`}
-                  />
-                </div>
-              </>
-            ) : (
-              <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '10px' }}>
-                  <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
-                    UNALIGNED (0) / TRUSTED (+50)
-                  </span>
-                  <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
-                    Posisi Anda: {repAccess.meta.label} ({repAccess.reputation >= 0 ? `+${repAccess.reputation}` : repAccess.reputation})
-                  </span>
-                  <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--accent-bronze)', fontWeight: 600 }}>
-                    HONORED (+200) / SANCTIFIED (+500 .. +1000)
-                  </span>
-                </div>
-                <div className="rep-spectrum-bar is-light">
-                  <div
-                    className="rep-spectrum-marker"
-                    style={{ left: `calc(${Math.min(100, Math.max(0, Math.round((Math.max(0, repAccess.reputation) / 1000) * 100)))}% - 7px)` }}
-                    title={`Reputation: ${repAccess.reputation}`}
-                  />
-                </div>
-              </>
-            )}
+            <div className="rep-spectrum-head">
+              <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}>
+                REPUTASI BURUK (-1000)
+              </span>
+              <span className="mono" style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
+                Posisi Anda: {repAccess.meta.label} ({repAccess.reputation > 0 ? `+${repAccess.reputation}` : repAccess.reputation})
+              </span>
+              <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)', fontWeight: 600 }}>
+                REPUTASI BAIK (+1000)
+              </span>
+            </div>
+
+            <div className="rep-spectrum-bar is-unified" aria-label="Spektrum Reputasi dari -1000 sampai +1000">
+              <span className="rep-spectrum-zero-tick" aria-hidden="true" />
+              <div
+                className="rep-spectrum-marker"
+                style={{
+                  left: `clamp(8px, ${repAccess.meta.spectrumPct}%, calc(100% - 8px))`,
+                }}
+                title={`Reputasi Anda: ${repAccess.reputation > 0 ? `+${repAccess.reputation}` : repAccess.reputation}`}
+              />
+            </div>
+
+            <div className="rep-spectrum-scale mono">
+              <span>-1000 · Buruk</span>
+              <span className="rep-spectrum-zero-label">0 · Netral</span>
+              <span>+1000 · Baik</span>
+            </div>
+
             <p style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', marginTop: '12px' }}>
               {repAccess.meta.summary}
             </p>
@@ -466,8 +452,8 @@ export default function AdventurerGuildPage() {
                   </div>
 
                   <div className="stream-row" style={{ padding: '16px 0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-                      <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           {repAccess.canAccessDarkContracts ? <Unlock size={14} color="#a78bfa" /> : <Lock size={14} color="var(--ink-muted)" />}
                           <strong>Shadow &amp; Abyssal Contracts (&lt;= -200 Judged)</strong>
@@ -557,8 +543,8 @@ export default function AdventurerGuildPage() {
                   </div>
 
                   <div className="stream-row" style={{ padding: '16px 0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-                      <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           {repAccess.canAccessSanctumQuests ? <Unlock size={14} color="var(--accent-laurel)" /> : <Lock size={14} color="var(--ink-muted)" />}
                           <strong>Celestial Exclusive Quests (+200 Rep)</strong>
@@ -574,8 +560,8 @@ export default function AdventurerGuildPage() {
                   </div>
 
                   <div className="stream-row" style={{ padding: '16px 0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-                      <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           {repAccess.canAccessCelestialHalo ? <Sparkles size={14} color="var(--accent-bronze)" /> : <Lock size={14} color="var(--ink-muted)" />}
                           <strong>Sanctified Halo Frame (+500 Rep)</strong>
@@ -633,7 +619,7 @@ export default function AdventurerGuildPage() {
               return (
                 <div key={q.id} className="stream-row" style={{ padding: '20px 0' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '20px', flexWrap: 'wrap' }}>
-                    <div style={{ flex: 1, minWidth: '240px' }}>
+                    <div style={{ flex: '1 1 240px', minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                         <span
                           className="tier-mark mono"

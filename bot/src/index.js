@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { Client, GatewayIntentBits, Partials, Routes } from 'discord.js';
-import { db, FieldValue } from './firebase.js';
+import { closeMongoDb, connectMongoDb, db, FieldValue } from './db.js';
 import { commandDefinitions, handleSlashCommand } from './commands/index.js';
 import { preloadBotConfig, setOnBotConfigUpdate, startBotConfigListener } from './botConfigStore.js';
 import { reconcileActiveVoiceSessions, registerXpEngine } from './xpEngine.js';
@@ -179,7 +179,7 @@ function createConfiguredClient(intents) {
               buildNoticeEmbed({
                 section: 'Event Archive',
                 title: 'Event Tidak Ditemukan',
-                description: 'Event ini sudah tidak tersedia atau telah dihapus dari Firebase.',
+                description: 'Event ini sudah tidak tersedia atau telah dihapus dari database.',
                 color: EMBED_COLORS.TERRACOTTA,
               }),
             ],
@@ -210,7 +210,7 @@ function createConfiguredClient(intents) {
       const errEmbed = buildDeniedEmbed({
         section: 'System Fault',
         title: 'Terjadi Kesalahan Sinkronisasi',
-        description: 'Gagal memproses permintaan ke Firebase Firestore. Silakan coba beberapa saat lagi.',
+        description: 'Gagal memproses permintaan ke database MongoDB. Silakan coba beberapa saat lagi.',
       });
       if (interaction.deferred || interaction.replied) {
         await interaction.followUp({ embeds: [errEmbed], ephemeral: true }).catch(() => {});
@@ -224,6 +224,8 @@ function createConfiguredClient(intents) {
 }
 
 async function startBot() {
+  await connectMongoDb();
+  console.log('[Amphoreus Oracle] Connected to MongoDB.');
   const fullClient = createConfiguredClient(FULL_INTENTS);
   activeClient = fullClient;
 
@@ -251,12 +253,13 @@ async function startBot() {
   }
 }
 
-process.on('SIGINT', () => {
+process.on('SIGINT', async () => {
   if (stopConfig) stopConfig();
   if (stopBridge) stopBridge();
   if (stopProfileSync) stopProfileSync();
   if (stopGuildRegistry) stopGuildRegistry();
   if (activeClient) activeClient.destroy();
+  await closeMongoDb();
   process.exit(0);
 });
 

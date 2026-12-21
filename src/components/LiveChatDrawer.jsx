@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
+  Check,
   CheckCheck,
   Lock,
   MessageCircle,
   Reply,
+  RotateCcw,
   Search,
   Send,
   Settings,
@@ -16,21 +18,27 @@ import {
   X,
 } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
-import { searchCitizens } from '../utils/friendHelpers';
+import {
+  getChatMessageTimeMs,
+  isMessagePendingOrUnsent,
+  searchCitizens,
+  toTimestampMs,
+} from '../utils/friendHelpers';
 import { UserStatusDot, UserStatusPill } from './UserStatusDot';
 import TierBadge from './TierBadge';
 
-function formatClock(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+function formatClock(tsOrIso) {
+  if (!tsOrIso) return '';
+  const ms = typeof tsOrIso === 'number' ? tsOrIso : new Date(tsOrIso).getTime();
+  if (!ms || Number.isNaN(ms)) return '';
+  return new Date(ms).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
 
-function formatDayDivider(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
+function formatDayDivider(tsOrIso) {
+  if (!tsOrIso) return '';
+  const ms = typeof tsOrIso === 'number' ? tsOrIso : new Date(tsOrIso).getTime();
+  if (!ms || Number.isNaN(ms)) return '';
+  const d = new Date(ms);
   const now = new Date();
   const sameDay =
     d.getFullYear() === now.getFullYear() &&
@@ -56,6 +64,7 @@ function formatDayDivider(iso) {
 export default function LiveChatDrawer() {
   const {
     currentUser,
+    databaseEnabled,
     chatDrawerOpen,
     setChatDrawerOpen,
     activeChatTargetId,
@@ -71,6 +80,7 @@ export default function LiveChatDrawer() {
     getChatAccessForTarget,
     markChatThreadRead,
     sendDirectMessage,
+    retryDirectMessage,
     setChatTypingState,
     deleteDirectMessage,
     sendFriendRequest,
@@ -161,19 +171,18 @@ export default function LiveChatDrawer() {
     return matched.slice(0, searchQuery.trim() ? 10 : 6);
   }, [chatThreads, citizenDirectory, filterTab, getFriendRelation, meId, searchQuery]);
 
-  // Keep read state synced cleanly when opening a thread
-  useEffect(() => {
-    if (chatDrawerOpen && activeChatTargetId) {
-      markChatThreadRead(activeChatTargetId);
-    }
-  }, [activeChatTargetId, chatDrawerOpen, markChatThreadRead]);
-
   // Auto-scroll conversation to latest message
   useEffect(() => {
     if (chatDrawerOpen && activeChatTargetId) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }, [activeChatTargetId, activeThreadMessages.length, chatDrawerOpen]);
+
+  const closeChatDrawer = () => {
+    setChatDrawerOpen(false);
+    setActiveChatTargetId(null);
+    setReplyingTo(null);
+  };
 
   // Keyboard Escape handling
   useEffect(() => {
@@ -184,12 +193,13 @@ export default function LiveChatDrawer() {
           setReplyingTo(null);
         } else {
           setChatDrawerOpen(false);
+          setActiveChatTargetId(null);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [chatDrawerOpen, replyingTo, setChatDrawerOpen]);
+  }, [chatDrawerOpen, replyingTo, setActiveChatTargetId, setChatDrawerOpen]);
 
   if (!chatDrawerOpen) return null;
 
@@ -218,20 +228,12 @@ export default function LiveChatDrawer() {
       replyTo: replyingTo,
     });
     setSending(false);
-    if (result?.ok) {
+    if (result?.ok || result?.failedId) {
       setDraft('');
       setReplyingTo(null);
       setChatTypingState(activeTarget.discordId, false);
     }
   };
-
-  const latestOutgoingId = (() => {
-    for (let i = activeThreadMessages.length - 1; i >= 0; i -= 1) {
-      const m = activeThreadMessages[i];
-      if (m.senderId === meId && !m.deleted) return m.id;
-    }
-    return null;
-  })();
 
   const canShowReadReceipt = Boolean(
     activeTarget &&
@@ -240,7 +242,16 @@ export default function LiveChatDrawer() {
       activeThread?.lastReadAt?.[activeTarget.discordId]
   );
   const targetLastReadMs = canShowReadReceipt
-    ? new Date(activeThread.lastReadAt[activeTarget.discordId]).getTime()
+    ? toTimestampMs(activeThread.lastReadAt[activeTarget.discordId])
+    : 0;
+  const targetThreadUnread = activeTarget
+    ? Number(activeThread?.unreadBy?.[activeTarget.discordId] ?? 0)
+    : 0;
+  const targetReadWatermarkMs = canShowReadReceipt
+    ? Math.max(
+        targetLastReadMs,
+        targetThreadUnread === 0 ? toTimestampMs(activeThread?.lastMessageAt) : 0
+      )
     : 0;
 
   return (
@@ -249,7 +260,7 @@ export default function LiveChatDrawer() {
       role="dialog"
       aria-modal="true"
       aria-label="Amphoreus Live Chat"
-      onClick={() => setChatDrawerOpen(false)}
+      onClick={closeChatDrawer}
     >
       <aside className="side-drawer live-chat-drawer" onClick={(e) => e.stopPropagation()}>
         {/* Top Header */}
@@ -262,7 +273,7 @@ export default function LiveChatDrawer() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span className="kicker">Realtime Encrypted DM</span>
                 {totalUnreadChatMessages > 0 && (
-                  <span className="live-chat-badge mono">{totalUnreadChatMessages} BARU</span>
+                  <span className="live-chat-badge mono">{totalUnreadChatMessages} BELUM DIBACA</span>
                 )}
               </div>
               <h2 style={{ fontSize: '1.75rem', lineHeight: 1.05 }}>Live Chat</h2>
@@ -276,7 +287,7 @@ export default function LiveChatDrawer() {
               title="Pengaturan Privasi Live Chat"
               aria-label="Pengaturan Privasi Live Chat"
               onClick={() => {
-                setChatDrawerOpen(false);
+                closeChatDrawer();
                 setSettingsOpen(true);
               }}
             >
@@ -284,7 +295,7 @@ export default function LiveChatDrawer() {
             </button>
             <button
               type="button"
-              onClick={() => setChatDrawerOpen(false)}
+              onClick={closeChatDrawer}
               aria-label="Tutup Live Chat"
             >
               <X size={20} color="var(--ink-secondary)" />
@@ -304,7 +315,7 @@ export default function LiveChatDrawer() {
               className="action-primary"
               style={{ marginTop: '18px' }}
               onClick={() => {
-                setChatDrawerOpen(false);
+                closeChatDrawer();
                 setAuthModalOpen(true);
               }}
             >
@@ -340,18 +351,22 @@ export default function LiveChatDrawer() {
                   { id: 'all', label: 'Semua' },
                   { id: 'friends', label: 'Teman' },
                   { id: 'unread', label: `Unread (${totalUnreadChatMessages})` },
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={filterTab === f.id}
-                    className={`stats-pill-btn ${filterTab === f.id ? 'active' : ''}`}
-                    onClick={() => setFilterTab(f.id)}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+                ].map((f) => {
+                  const highlightUnread = f.id === 'unread' && totalUnreadChatMessages > 0;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={filterTab === f.id}
+                      className={`stats-pill-btn ${filterTab === f.id ? 'active' : ''} ${highlightUnread ? 'has-unread' : ''}`}
+                      onClick={() => setFilterTab(f.id)}
+                    >
+                      {highlightUnread && <span className="live-chat-unread-dot" aria-hidden="true" />}
+                      <span>{f.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="live-chat-thread-list">
@@ -362,13 +377,14 @@ export default function LiveChatDrawer() {
                     </span>
                     {filteredThreads.map((t) => {
                       const isSel = activeChatTargetId === t.otherId;
+                      const isUnread = t.unreadCount > 0;
                       const st = getMaskedChatStatus(t.otherId);
                       return (
                         <button
                           key={t.id}
                           type="button"
                           onClick={() => selectConversation(t.otherId)}
-                          className={`live-chat-thread-row ${isSel ? 'active' : ''}`}
+                          className={`live-chat-thread-row ${isSel ? 'active' : ''} ${isUnread ? 'is-unread' : ''}`}
                         >
                           <span className="avatar-status-anchor">
                             {t.counterpart.avatar ? (
@@ -393,10 +409,27 @@ export default function LiveChatDrawer() {
 
                           <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
                             <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                              <strong style={{ fontSize: '0.88rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              <strong
+                                style={{
+                                  fontSize: '0.88rem',
+                                  fontWeight: isUnread ? 700 : 600,
+                                  color: 'var(--ink-primary)',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
                                 {t.counterpart.displayName}
                               </strong>
-                              <span className="mono" style={{ fontSize: '0.66rem', color: 'var(--ink-muted)', flexShrink: 0 }}>
+                              <span
+                                className="mono"
+                                style={{
+                                  fontSize: '0.66rem',
+                                  color: isUnread ? 'var(--accent-terracotta)' : 'var(--ink-muted)',
+                                  fontWeight: isUnread ? 700 : 500,
+                                  flexShrink: 0,
+                                }}
+                              >
                                 {formatClock(t.lastMessageAt)}
                               </span>
                             </span>
@@ -404,7 +437,12 @@ export default function LiveChatDrawer() {
                               <span
                                 style={{
                                   fontSize: '0.76rem',
-                                  color: t.isOtherTyping ? 'var(--accent-laurel)' : 'var(--ink-muted)',
+                                  color: t.isOtherTyping
+                                    ? 'var(--accent-laurel)'
+                                    : isUnread
+                                      ? 'var(--ink-primary)'
+                                      : 'var(--ink-muted)',
+                                  fontWeight: !t.isOtherTyping && isUnread ? 600 : 400,
                                   fontStyle: t.isOtherTyping ? 'italic' : 'normal',
                                   whiteSpace: 'nowrap',
                                   overflow: 'hidden',
@@ -417,8 +455,8 @@ export default function LiveChatDrawer() {
                                     ? `Anda: ${t.lastMessageText || ''}`
                                     : t.lastMessageText || 'Belum ada pesan'}
                               </span>
-                              {t.unreadCount > 0 && (
-                                <span className="live-chat-unread-pill mono">{t.unreadCount}</span>
+                              {isUnread && (
+                                <span className="live-chat-unread-pill is-pulsing mono">{t.unreadCount}</span>
                               )}
                             </span>
                           </span>
@@ -506,7 +544,9 @@ export default function LiveChatDrawer() {
                       <button
                         type="button"
                         className="live-chat-back-btn icon-action"
-                        onClick={() => setActiveChatTargetId(null)}
+                        onClick={() => {
+                          setActiveChatTargetId(null);
+                        }}
                         aria-label="Kembali ke daftar chat"
                       >
                         <ArrowLeft size={15} />
@@ -551,7 +591,7 @@ export default function LiveChatDrawer() {
                         type="button"
                         className="friend-action-btn"
                         onClick={() => {
-                          setChatDrawerOpen(false);
+                          closeChatDrawer();
                           openProfilePage(activeTarget.discordId, 'overview');
                         }}
                         title="Lihat Profil Lengkap"
@@ -623,15 +663,22 @@ export default function LiveChatDrawer() {
                     ) : (
                       activeThreadMessages.map((msg, idx) => {
                         const prev = idx > 0 ? activeThreadMessages[idx - 1] : null;
-                        const dayNow = formatDayDivider(msg.createdAt);
-                        const dayPrev = prev ? formatDayDivider(prev.createdAt) : '';
+                        const msgTimeMs = getChatMessageTimeMs(msg) || toTimestampMs(msg.createdAt);
+                        const prevTimeMs = prev
+                          ? getChatMessageTimeMs(prev) || toTimestampMs(prev.createdAt)
+                          : 0;
+                        const dayNow = formatDayDivider(msgTimeMs);
+                        const dayPrev = prev ? formatDayDivider(prevTimeMs) : '';
                         const showDay = !prev || dayNow !== dayPrev;
                         const isMine = msg.senderId === meId;
-                        const isLatestMine = msg.id === latestOutgoingId;
+                        const isFailed = msg.deliveryStatus === 'failed';
+                        const isUnsent = isMine && !msg.deleted && isMessagePendingOrUnsent(msg, databaseEnabled);
                         const isReadByTarget =
-                          isLatestMine &&
+                          isMine &&
+                          !msg.deleted &&
+                          !isUnsent &&
                           canShowReadReceipt &&
-                          targetLastReadMs >= new Date(msg.createdAt || 0).getTime();
+                          targetReadWatermarkMs >= msgTimeMs;
 
                         return (
                           <div key={msg.id}>
@@ -642,7 +689,9 @@ export default function LiveChatDrawer() {
                             )}
 
                             <div className={`live-chat-msg-wrap ${isMine ? 'is-mine' : 'is-theirs'}`}>
-                              <div className={`live-chat-bubble ${isMine ? 'is-mine' : 'is-theirs'} ${msg.deleted ? 'is-deleted' : ''}`}>
+                              <div
+                                className={`live-chat-bubble ${isMine ? 'is-mine' : 'is-theirs'} ${msg.deleted ? 'is-deleted' : ''} ${isFailed ? 'is-failed' : ''}`}
+                              >
                                 {msg.replyTo && !msg.deleted && (
                                   <div className="live-chat-reply-quote">
                                     <span className="mono" style={{ fontSize: '0.66rem', fontWeight: 700 }}>
@@ -665,11 +714,51 @@ export default function LiveChatDrawer() {
                                 </div>
 
                                 <div className="live-chat-msg-meta mono">
-                                  <span>{formatClock(msg.createdAt)}</span>
-                                  {isReadByTarget && (
-                                    <span className="live-chat-read-flag" title="Dibaca">
-                                      <CheckCheck size={12} aria-hidden="true" />
-                                      <span>Dibaca</span>
+                                  {isFailed && (
+                                    <button
+                                      type="button"
+                                      className="live-chat-retry-btn mono"
+                                      onClick={() => retryDirectMessage(msg.id)}
+                                      title={msg.errorReason || 'Klik untuk mengirim ulang'}
+                                    >
+                                      <RotateCcw size={10} aria-hidden="true" />
+                                      <span>Tidak terkirim</span>
+                                    </button>
+                                  )}
+                                  <span>{formatClock(msgTimeMs)}</span>
+                                  {isMine && !msg.deleted && (
+                                    <span
+                                      className={`live-chat-check ${
+                                        isFailed
+                                          ? 'is-failed'
+                                          : isUnsent
+                                            ? 'is-unsent'
+                                            : isReadByTarget
+                                              ? 'is-read'
+                                              : 'is-sent'
+                                      }`}
+                                      title={
+                                        isFailed
+                                          ? 'Tidak terkirim'
+                                          : isUnsent
+                                            ? 'Mengirim / belum terkirim ke server'
+                                            : isReadByTarget
+                                              ? 'Sudah dibaca'
+                                              : 'Terkirim'
+                                      }
+                                      aria-label={
+                                        isUnsent
+                                          ? 'Tidak terkirim'
+                                          : isReadByTarget
+                                            ? 'Sudah dibaca'
+                                            : 'Terkirim'
+                                      }
+                                    >
+                                      {isUnsent ? (
+                                        <Check size={13} strokeWidth={2.2} aria-hidden="true" />
+                                      ) : (
+                                        <CheckCheck size={14} strokeWidth={2.2} aria-hidden="true" />
+                                      )}
                                     </span>
                                   )}
                                 </div>
@@ -677,17 +766,19 @@ export default function LiveChatDrawer() {
 
                               {!msg.deleted && (
                                 <div className="live-chat-msg-tools">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setReplyingTo(msg);
-                                      inputRef.current?.focus();
-                                    }}
-                                    title="Balas pesan"
-                                    aria-label="Balas pesan"
-                                  >
-                                    <Reply size={13} />
-                                  </button>
+                                  {!isFailed && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReplyingTo(msg);
+                                        inputRef.current?.focus();
+                                      }}
+                                      title="Balas pesan"
+                                      aria-label="Balas pesan"
+                                    >
+                                      <Reply size={13} />
+                                    </button>
+                                  )}
                                   {isMine && (
                                     <button
                                       type="button"

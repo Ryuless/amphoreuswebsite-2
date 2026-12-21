@@ -8,26 +8,30 @@ import {
 } from '../data/seedData';
 import { applyRealtimeActivityPulse, getDayKey, getIsoWeekKey } from '../utils/activityStatsHelpers';
 import {
+  GUILD_RANK_LADDER,
   calculateGuildQuestReward,
   clampReputation,
   computeGuildRank,
   evaluateQuestState,
   evaluateRankPromotion,
   evaluateStipendCooldown,
+  getGuildRankMeta,
+  getReputationMeta,
   getStarterCoinsForRace,
 } from '../utils/reputationHelpers';
 import {
-  fbDeleteDoc,
-  fbGetDoc,
-  fbCreateDoc,
-  fbSetDoc,
-  fbUpdateDoc,
-  isFirebaseConfigured,
+  dbDeleteDoc,
+  dbGetDoc,
+  dbCreateDoc,
+  dbSetDoc,
+  dbUpdateDoc,
+  getServerTimestampSentinel,
+  isDatabaseConfigured,
   queueBotOutbox,
   subscribeCollection,
   subscribeWhereCollection,
   subscribeDoc,
-} from '../services/firebaseClient';
+} from '../services/mongoClient';
 import {
   buildDiscordOAuthUrl,
   fetchDiscordUserProfile,
@@ -47,11 +51,14 @@ import {
 import {
   DEFAULT_PRIVACY_SETTINGS,
   buildFriendshipId,
+  compareChatMessages,
   evaluateChatAccess,
+  getChatMessageTimeMs,
   getRelationshipState,
   mergeCitizenDirectory,
   resolveUserPrivacySettings,
   resolveUserStatus,
+  toTimestampMs,
 } from '../utils/friendHelpers';
 
 const STORAGE_KEY = 'amphoreus_realtime_store_v5';
@@ -70,6 +77,7 @@ const VALID_ROUTE_PAGES = new Set([
   'event',
   'agenda',
   'annocement',
+  'wiki',
   'profile',
   'admin',
 ]);
@@ -176,64 +184,65 @@ function computeLevelFromXp(xp) {
 }
 
 export function AmphoreusProvider({ children }) {
-  const firebaseEnabled = isFirebaseConfigured();
+  const databaseEnabled = isDatabaseConfigured();
 
   const initialLocal = useMemo(() => loadLocalStore(), []);
-  const [staff, setStaff] = useState(() => (firebaseEnabled ? [] : initialLocal?.staff || []));
+  const [staff, setStaff] = useState(() => (databaseEnabled ? [] : initialLocal?.staff || []));
   const [leaderboard, setLeaderboard] = useState(() =>
-    firebaseEnabled ? [] : initialLocal?.leaderboard || []
+    databaseEnabled ? [] : initialLocal?.leaderboard || []
   );
-  const [events, setEvents] = useState(() => (firebaseEnabled ? [] : initialLocal?.events || []));
-  const [agenda, setAgenda] = useState(() => (firebaseEnabled ? [] : initialLocal?.agenda || []));
+  const [events, setEvents] = useState(() => (databaseEnabled ? [] : initialLocal?.events || []));
+  const [agenda, setAgenda] = useState(() => (databaseEnabled ? [] : initialLocal?.agenda || []));
   const [announcements, setAnnouncements] = useState(() =>
-    firebaseEnabled ? [] : initialLocal?.announcements || []
+    databaseEnabled ? [] : initialLocal?.announcements || []
   );
-  const [gallery, setGallery] = useState(() => (firebaseEnabled ? [] : initialLocal?.gallery || []));
+  const [gallery, setGallery] = useState(() => (databaseEnabled ? [] : initialLocal?.gallery || []));
   const [gamesConnections, setGamesConnections] = useState(() =>
-    firebaseEnabled ? [] : initialLocal?.gamesConnections || []
+    databaseEnabled ? [] : initialLocal?.gamesConnections || []
   );
   const [botStatus, setBotStatus] = useState(() =>
-    firebaseEnabled ? INITIAL_BOT_STATUS : initialLocal?.botStatus || INITIAL_BOT_STATUS
+    databaseEnabled ? INITIAL_BOT_STATUS : initialLocal?.botStatus || INITIAL_BOT_STATUS
   );
   const [pingHistory, setPingHistory] = useState(() => {
-    if (firebaseEnabled) return [];
+    if (databaseEnabled) return [];
     return initialLocal?.botStatus?.pingMs ? [initialLocal.botStatus.pingMs] : [];
   });
   const [botConfig, setBotConfig] = useState(() =>
-    firebaseEnabled ? INITIAL_BOT_CONFIG : initialLocal?.botConfig || INITIAL_BOT_CONFIG
+    databaseEnabled ? INITIAL_BOT_CONFIG : initialLocal?.botConfig || INITIAL_BOT_CONFIG
   );
   const [activityStats, setActivityStats] = useState(() =>
-    firebaseEnabled ? INITIAL_ACTIVITY_STATS : initialLocal?.activityStats || INITIAL_ACTIVITY_STATS
+    databaseEnabled ? INITIAL_ACTIVITY_STATS : initialLocal?.activityStats || INITIAL_ACTIVITY_STATS
   );
-  const [titles, setTitles] = useState(() => (firebaseEnabled ? [] : initialLocal?.titles || []));
-  const [quests, setQuests] = useState(() => (firebaseEnabled ? [] : initialLocal?.quests || []));
+  const [titles, setTitles] = useState(() => (databaseEnabled ? [] : initialLocal?.titles || []));
+  const [quests, setQuests] = useState(() => (databaseEnabled ? [] : initialLocal?.quests || []));
   const [adventurers, setAdventurers] = useState(() =>
-    firebaseEnabled ? [] : initialLocal?.adventurers || []
+    databaseEnabled ? [] : initialLocal?.adventurers || []
   );
   const [reputationLogs, setReputationLogs] = useState(() =>
-    firebaseEnabled ? [] : initialLocal?.reputationLogs || []
+    databaseEnabled ? [] : initialLocal?.reputationLogs || []
   );
   const [friendships, setFriendships] = useState(() =>
-    firebaseEnabled ? [] : initialLocal?.friendships || []
+    databaseEnabled ? [] : initialLocal?.friendships || []
   );
   const [chatThreads, setChatThreads] = useState(() =>
-    firebaseEnabled ? [] : initialLocal?.chatThreads || []
+    databaseEnabled ? [] : initialLocal?.chatThreads || []
   );
   const [chatMessages, setChatMessages] = useState(() =>
-    firebaseEnabled ? [] : initialLocal?.chatMessages || []
+    databaseEnabled ? [] : initialLocal?.chatMessages || []
   );
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [activeChatTargetId, setActiveChatTargetId] = useState(null);
   const [chatNowMs, setChatNowMs] = useState(() => Date.now());
+  const [locallyClearedThreads, setLocallyClearedThreads] = useState({});
 
   const [currentUser, setCurrentUser] = useState(() => loadSavedSession());
   const [initialOAuth] = useState(() => parseDiscordHashToken());
   const [initialOAuthError] = useState(() => parseDiscordHashError());
-  const [adventurersHydrated, setAdventurersHydrated] = useState(!firebaseEnabled);
+  const [adventurersHydrated, setAdventurersHydrated] = useState(!databaseEnabled);
   const [hydrationState, setHydrationState] = useState(() => ({
-    hydratedCount: firebaseEnabled ? 0 : 7,
+    hydratedCount: databaseEnabled ? 0 : 7,
     totalStreams: 7,
-    bridgeReady: !firebaseEnabled,
+    bridgeReady: !databaseEnabled,
   }));
   const settledStreamsRef = useRef(new Set());
   const [networkTelemetry, setNetworkTelemetry] = useState(() => buildNetworkTelemetry());
@@ -299,9 +308,13 @@ export function AmphoreusProvider({ children }) {
   const typingThrottleRef = useRef(new Map());
   const threadsHydratedRef = useRef(false);
   const seenThreadMsgAtRef = useRef(new Map());
+  const botConfigRef = useRef(botConfig);
+  useEffect(() => {
+    botConfigRef.current = botConfig;
+  }, [botConfig]);
   const [toast, setToast] = useState(null);
-  const [liveSyncSource, setLiveSyncSource] = useState(firebaseEnabled ? 'firebase' : 'preview');
-  const [firebaseError, setFirebaseError] = useState(null);
+  const [liveSyncSource, setLiveSyncSource] = useState(databaseEnabled ? 'mongodb' : 'preview');
+  const [databaseError, setDatabaseError] = useState(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
@@ -364,10 +377,10 @@ export function AmphoreusProvider({ children }) {
     notify(`Theme: ${nextLabel}`, 'info');
   }, [themeMode, deviceTheme, notify]);
 
-  // Persist local preview store & broadcast across tabs when not using Firebase
+  // Persist local preview store & broadcast across tabs when not using MongoDB
   const persistAndBroadcast = useCallback(
     (nextPartial) => {
-      if (firebaseEnabled) return;
+      if (databaseEnabled) return;
       const snapshot = {
         staff: nextPartial.staff ?? staff,
         leaderboard: nextPartial.leaderboard ?? leaderboard,
@@ -392,12 +405,12 @@ export function AmphoreusProvider({ children }) {
         broadcastRef.current.postMessage({ type: 'SYNC_STATE', payload: snapshot });
       }
     },
-    [firebaseEnabled, staff, leaderboard, events, agenda, announcements, gallery, gamesConnections, botStatus, botConfig, activityStats, titles, quests, adventurers, reputationLogs, friendships, chatThreads, chatMessages]
+    [databaseEnabled, staff, leaderboard, events, agenda, announcements, gallery, gamesConnections, botStatus, botConfig, activityStats, titles, quests, adventurers, reputationLogs, friendships, chatThreads, chatMessages]
   );
 
   // Cross-tab BroadcastChannel sync for local preview mode
   useEffect(() => {
-    if (firebaseEnabled || typeof BroadcastChannel === 'undefined') return undefined;
+    if (databaseEnabled || typeof BroadcastChannel === 'undefined') return undefined;
     const channel = new BroadcastChannel(CHANNEL_NAME);
     broadcastRef.current = channel;
     channel.onmessage = (event) => {
@@ -426,11 +439,11 @@ export function AmphoreusProvider({ children }) {
       channel.close();
       broadcastRef.current = null;
     };
-  }, [firebaseEnabled]);
+  }, [databaseEnabled]);
 
-  // Firebase Firestore Real-time Subscriptions
+  // MongoDB Real-time Subscriptions
   useEffect(() => {
-    if (!firebaseEnabled) return undefined;
+    if (!databaseEnabled) return undefined;
 
     settledStreamsRef.current = new Set();
     const markStreamSettled = (key) => {
@@ -445,7 +458,7 @@ export function AmphoreusProvider({ children }) {
     };
 
     const handleErr = (err) => {
-      setFirebaseError(err?.message || 'Firestore connection error');
+      setDatabaseError(err?.message || 'MongoDB connection error');
     };
 
     const unsubs = [
@@ -458,7 +471,7 @@ export function AmphoreusProvider({ children }) {
             /^\d{17,22}$/.test(String(s.discordId || s.id || ''))
           );
           setStaff(syncedDiscordGods);
-          setLiveSyncSource('firebase');
+          setLiveSyncSource('mongodb');
           markStreamSettled('staff');
         },
         (err) => {
@@ -645,7 +658,7 @@ export function AmphoreusProvider({ children }) {
         if (typeof unsub === 'function') unsub();
       });
     };
-  }, [firebaseEnabled]);
+  }, [databaseEnabled]);
 
   // Realtime network speed monitoring & adaptive loading probe
   useEffect(() => {
@@ -698,6 +711,12 @@ export function AmphoreusProvider({ children }) {
     setNetworkSceneOpen(true);
   }, []);
 
+  const refreshNetworkTelemetry = useCallback(async () => {
+    const next = await measureLiveNetworkSpeed();
+    setNetworkTelemetry(next);
+    return next;
+  }, []);
+
   const getMemberAdventurer = useCallback(
     (discordId, username) =>
       adventurers.find(
@@ -706,7 +725,7 @@ export function AmphoreusProvider({ children }) {
     [adventurers]
   );
 
-  // Enrich currentUser with latest synced Discord avatar & GOD hierarchy role from Firestore + OAuth
+  // Enrich currentUser with latest synced Discord avatar & GOD hierarchy role from MongoDB + OAuth
   const resolvedUser = useMemo(() => {
     if (!currentUser) return null;
     const lbMatch = leaderboard.find(
@@ -825,9 +844,9 @@ export function AmphoreusProvider({ children }) {
         setCurrentUser(profile);
         saveSession(profile);
         setAuthModalOpen(false);
-        if (firebaseEnabled && !profile.isBot) {
+        if (databaseEnabled && !profile.isBot) {
           if (profile.discordRoleIds?.length > 0 || profile.hasGodRole || isGodTier(profile.tier)) {
-            fbSetDoc('leaderboard', profile.discordId, {
+            dbSetDoc('leaderboard', profile.discordId, {
               discordId: profile.discordId,
               username: profile.username,
               displayName: profile.displayName,
@@ -838,7 +857,7 @@ export function AmphoreusProvider({ children }) {
               updatedAt: new Date().toISOString(),
             }).catch(() => {});
             if (profile.hasGodRole || isGodTier(profile.tier)) {
-              fbSetDoc('staff', profile.discordId, {
+              dbSetDoc('staff', profile.discordId, {
                 id: profile.discordId,
                 discordId: profile.discordId,
                 name: profile.displayName,
@@ -860,8 +879,8 @@ export function AmphoreusProvider({ children }) {
         let existingAdv = adventurers.find(
           (a) => a.discordId === profile.discordId || a.username === profile.username
         );
-        if (!existingAdv && firebaseEnabled) {
-          existingAdv = await fbGetDoc('adventurers', profile.discordId).catch(() => null);
+        if (!existingAdv && databaseEnabled) {
+          existingAdv = await dbGetDoc('adventurers', profile.discordId).catch(() => null);
         }
         if (!profile.isBot && (!existingAdv || !existingAdv.guildRace || !existingAdv.guildClass)) {
           setActivePage('home');
@@ -880,18 +899,29 @@ export function AmphoreusProvider({ children }) {
       .catch(() => {
         notify('Discord OAuth verification failed. Please retry.', 'error');
       });
-  }, [initialOAuth, initialOAuthError, adventurers, firebaseEnabled, staff, botConfig.roles, notify]);
+  }, [initialOAuth, initialOAuthError, adventurers, databaseEnabled, staff, botConfig.roles, notify]);
 
-  // Auto-trigger bot role/avatar sync once per session for already-signed-in users
+  // Auto-trigger bot role/avatar sync throttled (max 1x per 30 min per user) to protect MongoDB quota
   useEffect(() => {
-    if (!firebaseEnabled || !currentUser?.discordId || currentUser.isBot) return;
+    if (!databaseEnabled || !currentUser?.discordId || currentUser.isBot) return;
     if (autoSyncedMembersRef.current.has(currentUser.discordId)) return;
+    const syncKey = `amphoreus_last_member_sync_${currentUser.discordId}`;
+    try {
+      const lastMs = Number(localStorage.getItem(syncKey) || 0);
+      if (Date.now() - lastMs < 30 * 60 * 1000) {
+        autoSyncedMembersRef.current.add(currentUser.discordId);
+        return;
+      }
+      localStorage.setItem(syncKey, String(Date.now()));
+    } catch {
+      // Ignore storage restriction
+    }
     autoSyncedMembersRef.current.add(currentUser.discordId);
     queueBotOutbox('SYNC_MEMBER_PROFILE', {
       discordId: currentUser.discordId,
       username: currentUser.username,
     }).catch(() => {});
-  }, [firebaseEnabled, currentUser?.discordId, currentUser?.username, currentUser?.isBot]);
+  }, [databaseEnabled, currentUser?.discordId, currentUser?.username, currentUser?.isBot]);
 
   // Sync URL clean path routes (/leaderboard, /profile/<id>, etc.) with Browser Back/Forward (popstate)
   useEffect(() => {
@@ -1014,6 +1044,7 @@ export function AmphoreusProvider({ children }) {
     setActiveChatTargetId(null);
     setChatThreads([]);
     setChatMessages([]);
+    setLocallyClearedThreads({});
     threadsHydratedRef.current = false;
     seenThreadMsgAtRef.current.clear();
     setActivePage('home');
@@ -1174,12 +1205,12 @@ export function AmphoreusProvider({ children }) {
       setEvents(nextEvents);
       persistAndBroadcast({ events: nextEvents });
 
-      if (firebaseEnabled) {
-        await fbUpdateDoc('events', eventId, { attendees: nextAttendees });
+      if (databaseEnabled) {
+        await dbUpdateDoc('events', eventId, { attendees: nextAttendees });
       }
       notify(alreadyJoined ? `Removed RSVP from ${target.title}` : `Joined ${target.title}`, 'success');
     },
-    [events, firebaseEnabled, isGuildRegistered, notify, persistAndBroadcast, promptGuildGate, resolvedUser]
+    [events, databaseEnabled, isGuildRegistered, notify, persistAndBroadcast, promptGuildGate, resolvedUser]
   );
 
   const toggleGalleryLike = useCallback(
@@ -1203,11 +1234,11 @@ export function AmphoreusProvider({ children }) {
       setGallery(nextGallery);
       persistAndBroadcast({ gallery: nextGallery });
 
-      if (firebaseEnabled) {
-        await fbUpdateDoc('gallery', galleryId, { likes: nextLikes, likedBy: nextLikedBy });
+      if (databaseEnabled) {
+        await dbUpdateDoc('gallery', galleryId, { likes: nextLikes, likedBy: nextLikedBy });
       }
     },
-    [firebaseEnabled, gallery, isGuildRegistered, persistAndBroadcast, promptGuildGate, resolvedUser]
+    [databaseEnabled, gallery, isGuildRegistered, persistAndBroadcast, promptGuildGate, resolvedUser]
   );
 
   const upsertGameConnection = useCallback(
@@ -1248,12 +1279,12 @@ export function AmphoreusProvider({ children }) {
       setGamesConnections(nextList);
       persistAndBroadcast({ gamesConnections: nextList });
 
-      if (firebaseEnabled) {
-        await fbSetDoc('gamesConnections', id, record);
+      if (databaseEnabled) {
+        await dbSetDoc('gamesConnections', id, record);
       }
       notify(`Linked ${record.game} UID (${record.uid})`, 'success');
     },
-    [resolvedUser, firebaseEnabled, gamesConnections, notify, persistAndBroadcast]
+    [resolvedUser, databaseEnabled, gamesConnections, notify, persistAndBroadcast]
   );
 
   const deleteGameConnection = useCallback(
@@ -1261,15 +1292,30 @@ export function AmphoreusProvider({ children }) {
       const nextList = gamesConnections.filter((g) => g.id !== id);
       setGamesConnections(nextList);
       persistAndBroadcast({ gamesConnections: nextList });
-      if (firebaseEnabled) {
-        await fbDeleteDoc('gamesConnections', id);
+      if (databaseEnabled) {
+        await dbDeleteDoc('gamesConnections', id);
       }
       notify('Removed game connection.', 'info');
     },
-    [firebaseEnabled, gamesConnections, notify, persistAndBroadcast]
+    [databaseEnabled, gamesConnections, notify, persistAndBroadcast]
   );
 
   // Admin Dashboard CRUD
+  const dispatchBotOutboxSafe = useCallback(
+    async (type, payload, label) => {
+      try {
+        await queueBotOutbox(type, payload);
+        return true;
+      } catch (err) {
+        const msg = err?.message || `Gagal antrekan notifikasi ${label} ke Discord.`;
+        setDatabaseError(msg);
+        notify(`${label} tersimpan, namun auto-post Discord tertunda: ${msg}`, 'error');
+        return false;
+      }
+    },
+    [notify]
+  );
+
   const createEvent = useCallback(
     async (input, dispatchToDiscord = true) => {
       const id = `evt-${Date.now()}`;
@@ -1293,30 +1339,54 @@ export function AmphoreusProvider({ children }) {
         reward: input.reward || 'Community Glory + XP',
       };
 
+      const prev = events;
       const next = [newEvent, ...events];
       setEvents(next);
       persistAndBroadcast({ events: next });
 
-      if (firebaseEnabled) {
-        await fbSetDoc('events', id, newEvent);
+      if (databaseEnabled) {
+        try {
+          await dbSetDoc('events', id, newEvent);
+          setDatabaseError(null);
+        } catch (err) {
+          setEvents(prev);
+          const msg = err?.message || 'Gagal menyimpan Event ke MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menyimpan Event: ${msg}`, 'error');
+          return false;
+        }
         if (dispatchToDiscord) {
-          await queueBotOutbox('EVENT_CREATED', newEvent);
+          await dispatchBotOutboxSafe('EVENT_CREATED', newEvent, 'Event');
         }
       }
       notify(`Event "${newEvent.title}" published.`, 'success');
+      return true;
     },
-    [currentUser, events, firebaseEnabled, notify, persistAndBroadcast]
+    [currentUser, dispatchBotOutboxSafe, events, databaseEnabled, notify, persistAndBroadcast]
   );
 
   const deleteEvent = useCallback(
     async (id) => {
+      const prev = events;
       const next = events.filter((e) => e.id !== id);
       setEvents(next);
       persistAndBroadcast({ events: next });
-      if (firebaseEnabled) await fbDeleteDoc('events', id);
+      if (databaseEnabled) {
+        try {
+          await dbDeleteDoc('events', id);
+          setDatabaseError(null);
+        } catch (err) {
+          setEvents(prev);
+          const msg = err?.message || 'Gagal menghapus Event di MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menghapus Event: ${msg}`, 'error');
+          return false;
+        }
+      }
       notify('Event removed.', 'info');
+      return true;
     },
-    [events, firebaseEnabled, notify, persistAndBroadcast]
+    [events, databaseEnabled, notify, persistAndBroadcast]
   );
 
   const createAgenda = useCallback(
@@ -1335,28 +1405,52 @@ export function AmphoreusProvider({ children }) {
         description: input.description || '',
         status: input.status || 'upcoming',
       };
+      const prev = agenda;
       const next = [...agenda, newAgenda];
       setAgenda(next);
       persistAndBroadcast({ agenda: next });
 
-      if (firebaseEnabled) {
-        await fbSetDoc('agenda', id, newAgenda);
-        if (dispatchToDiscord) await queueBotOutbox('AGENDA_CREATED', newAgenda);
+      if (databaseEnabled) {
+        try {
+          await dbSetDoc('agenda', id, newAgenda);
+          setDatabaseError(null);
+        } catch (err) {
+          setAgenda(prev);
+          const msg = err?.message || 'Gagal menyimpan Agenda ke MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menyimpan Agenda: ${msg}`, 'error');
+          return false;
+        }
+        if (dispatchToDiscord) await dispatchBotOutboxSafe('AGENDA_CREATED', newAgenda, 'Agenda');
       }
       notify(`Agenda "${newAgenda.title}" scheduled.`, 'success');
+      return true;
     },
-    [agenda, currentUser, firebaseEnabled, notify, persistAndBroadcast]
+    [agenda, currentUser, dispatchBotOutboxSafe, databaseEnabled, notify, persistAndBroadcast]
   );
 
   const deleteAgenda = useCallback(
     async (id) => {
+      const prev = agenda;
       const next = agenda.filter((a) => a.id !== id);
       setAgenda(next);
       persistAndBroadcast({ agenda: next });
-      if (firebaseEnabled) await fbDeleteDoc('agenda', id);
+      if (databaseEnabled) {
+        try {
+          await dbDeleteDoc('agenda', id);
+          setDatabaseError(null);
+        } catch (err) {
+          setAgenda(prev);
+          const msg = err?.message || 'Gagal menghapus Agenda di MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menghapus Agenda: ${msg}`, 'error');
+          return false;
+        }
+      }
       notify('Agenda entry removed.', 'info');
+      return true;
     },
-    [agenda, firebaseEnabled, notify, persistAndBroadcast]
+    [agenda, databaseEnabled, notify, persistAndBroadcast]
   );
 
   const createAnnouncement = useCallback(
@@ -1381,41 +1475,76 @@ export function AmphoreusProvider({ children }) {
           : ['Realm'],
         createdAt: new Date().toISOString(),
       };
+      const prev = announcements;
       const next = [item, ...announcements];
       setAnnouncements(next);
       persistAndBroadcast({ announcements: next });
 
-      if (firebaseEnabled) {
-        await fbSetDoc('announcements', id, item);
-        if (dispatchToDiscord) await queueBotOutbox('ANNOUNCEMENT_CREATED', item);
+      if (databaseEnabled) {
+        try {
+          await dbSetDoc('announcements', id, item);
+          setDatabaseError(null);
+        } catch (err) {
+          setAnnouncements(prev);
+          const msg = err?.message || 'Gagal menyimpan Annocement ke MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menyimpan Annocement: ${msg}`, 'error');
+          return false;
+        }
+        if (dispatchToDiscord) await dispatchBotOutboxSafe('ANNOUNCEMENT_CREATED', item, 'Annocement');
       }
       notify(`Announcement "${item.title}" posted.`, 'success');
+      return true;
     },
-    [announcements, currentUser, firebaseEnabled, notify, persistAndBroadcast]
+    [announcements, currentUser, dispatchBotOutboxSafe, databaseEnabled, notify, persistAndBroadcast]
   );
 
   const togglePinAnnouncement = useCallback(
     async (id) => {
       const target = announcements.find((a) => a.id === id);
       if (!target) return;
+      const prev = announcements;
       const priority = target.priority === 'pinned' ? 'normal' : 'pinned';
       const next = announcements.map((a) => (a.id === id ? { ...a, priority } : a));
       setAnnouncements(next);
       persistAndBroadcast({ announcements: next });
-      if (firebaseEnabled) await fbUpdateDoc('announcements', id, { priority });
+      if (databaseEnabled) {
+        try {
+          await dbUpdateDoc('announcements', id, { priority });
+          setDatabaseError(null);
+        } catch (err) {
+          setAnnouncements(prev);
+          const msg = err?.message || 'Gagal memperbarui status Pin di MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal update Pin: ${msg}`, 'error');
+        }
+      }
     },
-    [announcements, firebaseEnabled, persistAndBroadcast]
+    [announcements, databaseEnabled, notify, persistAndBroadcast]
   );
 
   const deleteAnnouncement = useCallback(
     async (id) => {
+      const prev = announcements;
       const next = announcements.filter((a) => a.id !== id);
       setAnnouncements(next);
       persistAndBroadcast({ announcements: next });
-      if (firebaseEnabled) await fbDeleteDoc('announcements', id);
+      if (databaseEnabled) {
+        try {
+          await dbDeleteDoc('announcements', id);
+          setDatabaseError(null);
+        } catch (err) {
+          setAnnouncements(prev);
+          const msg = err?.message || 'Gagal menghapus Annocement di MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menghapus Annocement: ${msg}`, 'error');
+          return false;
+        }
+      }
       notify('Announcement deleted.', 'info');
+      return true;
     },
-    [announcements, firebaseEnabled, notify, persistAndBroadcast]
+    [announcements, databaseEnabled, notify, persistAndBroadcast]
   );
 
   const createGalleryItem = useCallback(
@@ -1434,83 +1563,200 @@ export function AmphoreusProvider({ children }) {
         likedBy: [],
         createdAt: new Date().toISOString(),
       };
+      const prev = gallery;
       const next = [item, ...gallery];
       setGallery(next);
       persistAndBroadcast({ gallery: next });
 
-      if (firebaseEnabled) {
-        await fbSetDoc('gallery', id, item);
-        if (dispatchToDiscord) await queueBotOutbox('GALLERY_CREATED', item);
+      if (databaseEnabled) {
+        try {
+          await dbSetDoc('gallery', id, item);
+          setDatabaseError(null);
+        } catch (err) {
+          setGallery(prev);
+          const msg = err?.message || 'Gagal menyimpan item Galery ke MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menyimpan Galery: ${msg}`, 'error');
+          return false;
+        }
+        if (dispatchToDiscord) await dispatchBotOutboxSafe('GALLERY_CREATED', item, 'Galery');
       }
       notify(`Added "${item.title}" to Galery.`, 'success');
+      return true;
     },
-    [currentUser, firebaseEnabled, gallery, notify, persistAndBroadcast]
+    [currentUser, dispatchBotOutboxSafe, databaseEnabled, gallery, notify, persistAndBroadcast]
   );
 
   const deleteGalleryItem = useCallback(
     async (id) => {
+      const prev = gallery;
       const next = gallery.filter((g) => g.id !== id);
       setGallery(next);
       persistAndBroadcast({ gallery: next });
-      if (firebaseEnabled) await fbDeleteDoc('gallery', id);
+      if (databaseEnabled) {
+        try {
+          await dbDeleteDoc('gallery', id);
+          setDatabaseError(null);
+        } catch (err) {
+          setGallery(prev);
+          const msg = err?.message || 'Gagal menghapus item Galery di MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menghapus Galery: ${msg}`, 'error');
+          return false;
+        }
+      }
       notify('Removed item from Galery.', 'info');
+      return true;
     },
-    [firebaseEnabled, gallery, notify, persistAndBroadcast]
+    [databaseEnabled, gallery, notify, persistAndBroadcast]
   );
 
   const upsertStaffMember = useCallback(
     async (input) => {
-      const id = input.id || `god-${Date.now()}`;
+      const rawInputId = String(input.discordId || input.id || '').trim();
+      const rawHandle = String(input.handle || '').replace(/^@/, '').trim().toLowerCase();
+      const dirMatch =
+        (/^\d{17,22}$/.test(rawInputId)
+          ? leaderboard.find((m) => m.discordId === rawInputId || m.id === rawInputId) ||
+            staff.find((s) => s.discordId === rawInputId || s.id === rawInputId)
+          : null) ||
+        (rawHandle
+          ? leaderboard.find((m) => String(m.username || '').toLowerCase() === rawHandle) ||
+            staff.find((s) => String(s.handle || '').replace(/^@/, '').toLowerCase() === rawHandle)
+          : null);
+
+      const resolvedDiscordId = /^\d{17,22}$/.test(rawInputId)
+        ? rawInputId
+        : /^\d{17,22}$/.test(String(dirMatch?.discordId || dirMatch?.id || ''))
+          ? String(dirMatch.discordId || dirMatch.id)
+          : '';
+
+      if (!resolvedDiscordId) {
+        notify('Pilih Citizen / masukkan Discord User ID valid (17-22 digit) agar tersimpan realtime.', 'error');
+        return false;
+      }
+
+      const prevStaff = staff.find((s) => s.discordId === resolvedDiscordId || s.id === resolvedDiscordId);
+      const tier = input.tier || prevStaff?.tier || 'Demigod';
+      const cleanName =
+        String(input.name || '').trim() ||
+        dirMatch?.displayName ||
+        prevStaff?.name ||
+        'GOD Steward';
+      const cleanHandleRaw =
+        String(input.handle || '').replace(/^@/, '').trim() ||
+        dirMatch?.username ||
+        String(prevStaff?.handle || '').replace(/^@/, '').trim() ||
+        cleanName.toLowerCase().replace(/[^a-z0-9_]+/g, '');
+
       const member = {
-        id,
-        discordId: input.discordId || id,
-        name: input.name,
-        handle: input.handle.startsWith('@') ? input.handle : `@${input.handle}`,
+        id: resolvedDiscordId,
+        discordId: resolvedDiscordId,
+        name: cleanName,
+        handle: `@${cleanHandleRaw}`,
         avatar:
           input.avatar ||
-          `https://api.dicebear.com/9.x/notionists/svg?seed=${encodeURIComponent(input.name)}&backgroundColor=1e1b16`,
-        tier: input.tier || 'Demigod',
-        title: input.title || 'Sanctum Steward',
-        domain: input.domain || 'Community Stewardship',
-        loreQuote: input.loreQuote || 'In service of the Amphoreus firmament.',
-        status: input.status || 'online',
+          prevStaff?.avatar ||
+          dirMatch?.avatar ||
+          `https://cdn.discordapp.com/embed/avatars/0.png`,
+        tier,
+        hasGodRole: true,
+        manualAppoint: true,
+        title: String(input.title || '').trim() || prevStaff?.title || `${tier} · Discord GOD`,
+        domain: String(input.domain || '').trim() || prevStaff?.domain || 'Amphoreus Universe',
+        loreQuote: String(input.loreQuote || '').trim() || prevStaff?.loreQuote || 'In service of the Amphoreus firmament.',
+        status: input.status || prevStaff?.status || 'online',
         responsibilities: Array.isArray(input.responsibilities)
           ? input.responsibilities
-          : String(input.responsibilities || '')
-              .split(',')
-              .map((r) => r.trim())
-              .filter(Boolean),
-        joinedAt: input.joinedAt || new Date().toISOString().slice(0, 10),
-        order: Number(input.order) || 10,
+          : String(input.responsibilities || '').trim()
+            ? String(input.responsibilities)
+                .split(',')
+                .map((r) => r.trim())
+                .filter(Boolean)
+            : Array.isArray(prevStaff?.responsibilities)
+              ? prevStaff.responsibilities
+              : [],
+        joinedAt: input.joinedAt || prevStaff?.joinedAt || dirMatch?.joinedGuildAt || new Date().toISOString(),
+        order: TIER_ORDER[tier] || Number(input.order) || 10,
       };
-      const exists = staff.some((s) => s.id === id);
-      const next = exists ? staff.map((s) => (s.id === id ? member : s)) : [...staff, member];
+      const prevStaffList = staff;
+      const exists = staff.some((s) => s.id === resolvedDiscordId || s.discordId === resolvedDiscordId);
+      const prevTierForNotice = prevStaff?.tier || dirMatch?.tier || 'Mortal';
+      const next = exists
+        ? staff.map((s) => (s.id === resolvedDiscordId || s.discordId === resolvedDiscordId ? member : s))
+        : [...staff, member];
       setStaff(next);
       persistAndBroadcast({ staff: next });
 
-      if (firebaseEnabled) {
-        await fbSetDoc('staff', id, member);
+      if (databaseEnabled) {
+        try {
+          await dbSetDoc('staff', resolvedDiscordId, member);
+          await dbSetDoc('leaderboard', resolvedDiscordId, {
+            discordId: resolvedDiscordId,
+            tier,
+            hasGodRole: true,
+            staffTitle: member.title,
+            updatedAt: new Date().toISOString(),
+          });
+          setDatabaseError(null);
+          if (
+            botConfigRef.current?.tierUpNotifyEnabled !== false &&
+            (TIER_ORDER[tier] || 5) < (TIER_ORDER[prevTierForNotice] || 5)
+          ) {
+            queueBotOutbox('TIER_UP_NOTIFY', {
+              discordId: resolvedDiscordId,
+              username: cleanHandleRaw,
+              displayName: member.name,
+              avatar: member.avatar,
+              tierKind: 'GOD Hierarchy Tier',
+              oldTier: prevTierForNotice,
+              newTier: tier,
+              note: member.title,
+            }).catch(() => {});
+          }
+        } catch (err) {
+          setStaff(prevStaffList);
+          const msg = err?.message || 'Gagal menyimpan data GOD ke MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menyimpan GOD Roster: ${msg}`, 'error');
+          return false;
+        }
       }
       notify(`Updated GOD roster: ${member.name} (${member.tier})`, 'success');
+      return true;
     },
-    [firebaseEnabled, notify, persistAndBroadcast, staff]
+    [databaseEnabled, leaderboard, notify, persistAndBroadcast, staff]
   );
 
   const deleteStaffMember = useCallback(
     async (id) => {
-      const next = staff.filter((s) => s.id !== id);
+      const prev = staff;
+      const next = staff.filter((s) => s.id !== id && s.discordId !== id);
       setStaff(next);
       persistAndBroadcast({ staff: next });
-      if (firebaseEnabled) await fbDeleteDoc('staff', id);
+      if (databaseEnabled) {
+        try {
+          await dbDeleteDoc('staff', id);
+          setDatabaseError(null);
+        } catch (err) {
+          setStaff(prev);
+          const msg = err?.message || 'Gagal menghapus GOD di MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menghapus GOD: ${msg}`, 'error');
+          return false;
+        }
+      }
       notify('Removed GOD member from roster.', 'info');
+      return true;
     },
-    [firebaseEnabled, notify, persistAndBroadcast, staff]
+    [databaseEnabled, notify, persistAndBroadcast, staff]
   );
 
   const grantLeaderboardXp = useCallback(
     async (discordId, deltaXp, source = 'both') => {
       const target = leaderboard.find((m) => m.discordId === discordId || m.id === discordId);
-      if (!target) return;
+      if (!target) return false;
+      const prevList = leaderboard;
       const curChat = target.chatXp ?? Math.round((target.xp || 0) * 0.56);
       const curVoice = target.voiceXp ?? Math.max(0, (target.xp || 0) - curChat);
       const delta = Number(deltaXp);
@@ -1530,18 +1776,46 @@ export function AmphoreusProvider({ children }) {
       setLeaderboard(nextList);
       persistAndBroadcast({ leaderboard: nextList });
 
-      if (firebaseEnabled) {
-        await fbUpdateDoc('leaderboard', target.id, {
-          chatXp: nextChat,
-          voiceXp: nextVoice,
-          xp: nextXp,
-          level: nextLevel,
-          updatedAt: updated.updatedAt,
-        });
+      if (databaseEnabled) {
+        try {
+          await dbSetDoc('leaderboard', target.id || target.discordId, {
+            discordId: target.discordId || target.id,
+            chatXp: nextChat,
+            voiceXp: nextVoice,
+            xp: nextXp,
+            level: nextLevel,
+            updatedAt: updated.updatedAt,
+          });
+          setDatabaseError(null);
+          const oldLevel = target.level || computeLevelFromXp(target.xp || 0);
+          if (
+            botConfigRef.current?.levelUpNotifyEnabled !== false &&
+            nextLevel > oldLevel &&
+            /^\d{17,22}$/.test(String(target.discordId || target.id || ''))
+          ) {
+            queueBotOutbox('LEVEL_UP_NOTIFY', {
+              discordId: target.discordId || target.id,
+              username: target.username,
+              displayName: target.displayName,
+              avatar: target.avatar,
+              oldLevel,
+              newLevel: nextLevel,
+              totalXp: nextXp,
+              source: 'Admin Leaderboard XP',
+            }).catch(() => {});
+          }
+        } catch (err) {
+          setLeaderboard(prevList);
+          const msg = err?.message || 'Gagal memperbarui XP di MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal update XP: ${msg}`, 'error');
+          return false;
+        }
       }
       notify(`${delta >= 0 ? '+' : ''}${delta} XP applied to ${target.displayName}`, 'success');
+      return true;
     },
-    [firebaseEnabled, leaderboard, notify, persistAndBroadcast]
+    [databaseEnabled, leaderboard, notify, persistAndBroadcast]
   );
 
   const mutateLeaderboardRecord = useCallback(
@@ -1593,18 +1867,62 @@ export function AmphoreusProvider({ children }) {
         updatedAt: new Date().toISOString(),
       };
 
+      const prevList = leaderboard;
       const nextList = existing
         ? leaderboard.map((m) => (m.id === existing.id ? updated : m))
         : [...leaderboard, updated];
       setLeaderboard(nextList);
       persistAndBroadcast({ leaderboard: nextList });
 
-      if (firebaseEnabled) {
-        await fbSetDoc('leaderboard', updated.id || discordId, updated);
+      if (databaseEnabled) {
+        try {
+          await dbSetDoc('leaderboard', updated.id || discordId, updated);
+          setDatabaseError(null);
+          if (existing && /^\d{17,22}$/.test(String(updated.discordId || discordId || ''))) {
+            const prevLvl = existing.level || computeLevelFromXp(existing.xp || 0);
+            if (botConfigRef.current?.levelUpNotifyEnabled !== false && updated.level > prevLvl) {
+              queueBotOutbox('LEVEL_UP_NOTIFY', {
+                discordId: updated.discordId || discordId,
+                username: updated.username,
+                displayName: updated.displayName,
+                avatar: updated.avatar,
+                oldLevel: prevLvl,
+                newLevel: updated.level,
+                totalXp: updated.xp,
+                source: 'Quest & Activity Progression',
+              }).catch(() => {});
+            }
+            const oldRepMeta = getReputationMeta(existing.reputation ?? 0);
+            const nextRepMeta = getReputationMeta(updated.reputation ?? 0);
+            if (
+              botConfigRef.current?.tierUpNotifyEnabled !== false &&
+              updated.reputation > (existing.reputation ?? 0) &&
+              nextRepMeta.id !== oldRepMeta.id &&
+              nextRepMeta.min > oldRepMeta.min
+            ) {
+              queueBotOutbox('TIER_UP_NOTIFY', {
+                discordId: updated.discordId || discordId,
+                username: updated.username,
+                displayName: updated.displayName,
+                avatar: updated.avatar,
+                tierKind: 'Reputation Tier',
+                oldTier: oldRepMeta.label,
+                newTier: nextRepMeta.label,
+                note: 'Pencapaian reputasi komunitas Amphoreus',
+              }).catch(() => {});
+            }
+          }
+        } catch (err) {
+          setLeaderboard(prevList);
+          const msg = err?.message || 'Gagal menyimpan data member ke MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menyimpan ke MongoDB: ${msg}`, 'error');
+          throw err;
+        }
       }
       return updated;
     },
-    [firebaseEnabled, leaderboard, persistAndBroadcast, resolvedUser]
+    [databaseEnabled, leaderboard, notify, persistAndBroadcast, resolvedUser]
   );
 
   const updateMemberProfile = useCallback(
@@ -1635,52 +1953,77 @@ export function AmphoreusProvider({ children }) {
       const next = [item, ...titles];
       setTitles(next);
       persistAndBroadcast({ titles: next });
-      if (firebaseEnabled) {
-        await fbSetDoc('titles', id, item);
+      if (databaseEnabled) {
+        try {
+          await dbSetDoc('titles', id, item);
+          setDatabaseError(null);
+        } catch (err) {
+          setTitles(titles);
+          const msg = err?.message || 'Gagal menyimpan Title ke MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal membuat Title: ${msg}`, 'error');
+          return null;
+        }
       }
       notify(`Title "${item.name}" berhasil dibuat oleh ${item.createdBy}.`, 'success');
       return item;
     },
-    [firebaseEnabled, notify, persistAndBroadcast, resolvedUser, titles]
+    [databaseEnabled, notify, persistAndBroadcast, resolvedUser, titles]
   );
 
   const deleteTitle = useCallback(
     async (titleId) => {
+      const prev = titles;
       const next = titles.filter((t) => t.id !== titleId);
       setTitles(next);
       persistAndBroadcast({ titles: next });
-      if (firebaseEnabled) {
-        await fbDeleteDoc('titles', titleId);
+      if (databaseEnabled) {
+        try {
+          await dbDeleteDoc('titles', titleId);
+          setDatabaseError(null);
+        } catch (err) {
+          setTitles(prev);
+          const msg = err?.message || 'Gagal menghapus Title di MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menghapus Title: ${msg}`, 'error');
+          return false;
+        }
       }
       notify('Title dihapus dari katalog Dewan.', 'info');
+      return true;
     },
-    [firebaseEnabled, notify, persistAndBroadcast, titles]
+    [databaseEnabled, notify, persistAndBroadcast, titles]
   );
 
   const grantTitleToMember = useCallback(
     async (discordId, titleId, autoEquip = true) => {
       const titleObj = titles.find((t) => t.id === titleId);
-      if (!titleObj) return;
-      const updated = await mutateLeaderboardRecord(discordId, (cur) => {
-        const unlocked = Array.isArray(cur.unlockedTitles) ? cur.unlockedTitles : [];
-        const nextUnlocked = unlocked.includes(titleId) ? unlocked : [...unlocked, titleId];
-        return {
-          unlockedTitles: nextUnlocked,
-          equippedTitleId: autoEquip || !cur.equippedTitleId ? titleId : cur.equippedTitleId,
-        };
-      });
-      setActivityStats((prev) =>
-        applyRealtimeActivityPulse(prev, {
-          pulse: {
-            type: 'boost',
-            actor: updated.displayName,
-            tier: updated.tier,
-            detail: `Menerima Title "${titleObj.name}" (${titleObj.rarity}) dari GOD`,
-            metric: titleObj.name,
-          },
-        })
-      );
-      notify(`Title "${titleObj.name}" diberikan kepada ${updated.displayName}.`, 'success');
+      if (!titleObj) return false;
+      try {
+        const updated = await mutateLeaderboardRecord(discordId, (cur) => {
+          const unlocked = Array.isArray(cur.unlockedTitles) ? cur.unlockedTitles : [];
+          const nextUnlocked = unlocked.includes(titleId) ? unlocked : [...unlocked, titleId];
+          return {
+            unlockedTitles: nextUnlocked,
+            equippedTitleId: autoEquip || !cur.equippedTitleId ? titleId : cur.equippedTitleId,
+          };
+        });
+        setActivityStats((prev) =>
+          applyRealtimeActivityPulse(prev, {
+            pulse: {
+              type: 'boost',
+              actor: updated.displayName,
+              tier: updated.tier,
+              detail: `Menerima Title "${titleObj.name}" (${titleObj.rarity}) dari GOD`,
+              metric: titleObj.name,
+            },
+          })
+        );
+        notify(`Title "${titleObj.name}" diberikan kepada ${updated.displayName}.`, 'success');
+        return true;
+      } catch {
+        return false;
+      }
     },
     [mutateLeaderboardRecord, notify, titles]
   );
@@ -1688,14 +2031,19 @@ export function AmphoreusProvider({ children }) {
   const revokeTitleFromMember = useCallback(
     async (discordId, titleId) => {
       const titleObj = titles.find((t) => t.id === titleId);
-      const updated = await mutateLeaderboardRecord(discordId, (cur) => {
-        const nextUnlocked = (cur.unlockedTitles || []).filter((id) => id !== titleId);
-        return {
-          unlockedTitles: nextUnlocked,
-          equippedTitleId: cur.equippedTitleId === titleId ? nextUnlocked[0] || '' : cur.equippedTitleId,
-        };
-      });
-      notify(`Title "${titleObj?.name || titleId}" dicabut dari ${updated.displayName}.`, 'info');
+      try {
+        const updated = await mutateLeaderboardRecord(discordId, (cur) => {
+          const nextUnlocked = (cur.unlockedTitles || []).filter((id) => id !== titleId);
+          return {
+            unlockedTitles: nextUnlocked,
+            equippedTitleId: cur.equippedTitleId === titleId ? nextUnlocked[0] || '' : cur.equippedTitleId,
+          };
+        });
+        notify(`Title "${titleObj?.name || titleId}" dicabut dari ${updated.displayName}.`, 'info');
+        return true;
+      } catch {
+        return false;
+      }
     },
     [mutateLeaderboardRecord, notify, titles]
   );
@@ -1727,11 +2075,21 @@ export function AmphoreusProvider({ children }) {
         createdAt: new Date().toISOString(),
       };
 
+      const prevLogs = reputationLogs;
       const nextLogs = [logItem, ...reputationLogs];
       setReputationLogs(nextLogs);
       persistAndBroadcast({ reputationLogs: nextLogs });
-      if (firebaseEnabled) {
-        await fbSetDoc('reputationLogs', logItem.id, logItem);
+      if (databaseEnabled) {
+        try {
+          await dbSetDoc('reputationLogs', logItem.id, logItem);
+          setDatabaseError(null);
+        } catch (err) {
+          setReputationLogs(prevLogs);
+          const msg = err?.message || 'Gagal menyimpan log reputasi ke MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal mencatat riwayat reputasi: ${msg}`, 'error');
+          throw err;
+        }
       }
 
       setActivityStats((prev) =>
@@ -1746,23 +2104,28 @@ export function AmphoreusProvider({ children }) {
         })
       );
     },
-    [firebaseEnabled, persistAndBroadcast, reputationLogs, resolvedUser]
+    [databaseEnabled, notify, persistAndBroadcast, reputationLogs, resolvedUser]
   );
 
   const adjustReputation = useCallback(
     async (discordId, { delta, reason, mode = 'commend' }) => {
       const numDelta = Number(delta) || 0;
-      if (!numDelta) return;
-      const updated = await mutateLeaderboardRecord(discordId, (cur) => ({
-        reputation: clampReputation((cur.reputation ?? 0) + numDelta),
-      }));
+      if (!numDelta) return false;
+      try {
+        const updated = await mutateLeaderboardRecord(discordId, (cur) => ({
+          reputation: clampReputation((cur.reputation ?? 0) + numDelta),
+        }));
 
-      await recordReputationLog({ discordId, updated, delta: numDelta, reason, mode });
+        await recordReputationLog({ discordId, updated, delta: numDelta, reason, mode });
 
-      notify(
-        `${mode === 'judge' ? 'Judgement diterapkan pada' : 'Penghargaan diberikan kepada'} ${updated.displayName} (${numDelta >= 0 ? '+' : ''}${numDelta} Rep -> ${updated.reputation})`,
-        numDelta >= 0 ? 'success' : 'error'
-      );
+        notify(
+          `${mode === 'judge' ? 'Judgement diterapkan pada' : 'Penghargaan diberikan kepada'} ${updated.displayName} (${numDelta >= 0 ? '+' : ''}${numDelta} Rep -> ${updated.reputation})`,
+          numDelta >= 0 ? 'success' : 'error'
+        );
+        return true;
+      } catch {
+        return false;
+      }
     },
     [mutateLeaderboardRecord, notify, recordReputationLog]
   );
@@ -1816,8 +2179,8 @@ export function AmphoreusProvider({ children }) {
         : [newAdventurer, ...adventurers];
       setAdventurers(nextAdv);
       persistAndBroadcast({ adventurers: nextAdv });
-      if (firebaseEnabled) {
-        await fbSetDoc('adventurers', resolvedUser.discordId, newAdventurer);
+      if (databaseEnabled) {
+        await dbSetDoc('adventurers', resolvedUser.discordId, newAdventurer);
       }
 
       const starterCoins = getStarterCoinsForRace(guildRace);
@@ -1850,7 +2213,7 @@ export function AmphoreusProvider({ children }) {
       notify(`Pendaftaran selesai! Ras ${guildRace} · Class ${guildClass} · Rank F (+${starterCoins} Coins, +25 Rep).`, 'success');
       return true;
     },
-    [adventurers, firebaseEnabled, mutateLeaderboardRecord, notify, persistAndBroadcast, resolvedUser]
+    [adventurers, databaseEnabled, mutateLeaderboardRecord, notify, persistAndBroadcast, resolvedUser]
   );
 
   const requestRankPromotion = useCallback(async () => {
@@ -1890,8 +2253,8 @@ export function AmphoreusProvider({ children }) {
     const nextAdvList = adventurers.map((a) => (a.discordId === resolvedUser.discordId ? updatedAdv : a));
     setAdventurers(nextAdvList);
     persistAndBroadcast({ adventurers: nextAdvList });
-    if (firebaseEnabled) {
-      await fbUpdateDoc('adventurers', adv.id, { rankRequest: reqObj });
+    if (databaseEnabled) {
+      await dbUpdateDoc('adventurers', adv.id, { rankRequest: reqObj });
     }
 
     setActivityStats((prev) =>
@@ -1910,7 +2273,7 @@ export function AmphoreusProvider({ children }) {
       `Pengajuan promosi ke Rank ${evalRes.nextRank} terkirim ke Dewan GOD untuk verifikasi aktivitas.`,
       'success'
     );
-  }, [adventurers, firebaseEnabled, leaderboard, notify, persistAndBroadcast, resolvedUser]);
+  }, [adventurers, databaseEnabled, leaderboard, notify, persistAndBroadcast, resolvedUser]);
 
   const verifyPromoteAdventurer = useCallback(
     async (discordId, { targetRank, approved = true, note = '' }) => {
@@ -1931,14 +2294,24 @@ export function AmphoreusProvider({ children }) {
           reviewNote: note || 'Aktivitas chat/voice atau quest belum memadai. Tingkatkan aktivitas terlebih dahulu.',
         };
         const updatedAdv = { ...adv, rankRequest: rejectedReq };
+        const prevAdvList = adventurers;
         const nextAdvList = adventurers.map((a) => (a.id === adv.id ? updatedAdv : a));
         setAdventurers(nextAdvList);
         persistAndBroadcast({ adventurers: nextAdvList });
-        if (firebaseEnabled) {
-          await fbUpdateDoc('adventurers', adv.id, { rankRequest: rejectedReq });
+        if (databaseEnabled) {
+          try {
+            await dbSetDoc('adventurers', adv.id, { rankRequest: rejectedReq });
+            setDatabaseError(null);
+          } catch (err) {
+            setAdventurers(prevAdvList);
+            const msg = err?.message || 'Gagal memperbarui status Rank di MongoDB.';
+            setDatabaseError(msg);
+            notify(`Gagal menolak pengajuan Rank: ${msg}`, 'error');
+            return false;
+          }
         }
         notify(`Pengajuan promosi ${adv.displayName} dikembalikan untuk evaluasi aktivitas lanjutan.`, 'info');
-        return;
+        return true;
       }
 
       const memberRec = leaderboard.find((m) => m.discordId === discordId);
@@ -1962,17 +2335,53 @@ export function AmphoreusProvider({ children }) {
         rankRequest: approvedReq,
       };
 
+      const prevAdvList = adventurers;
       const nextAdvList = adventurers.map((a) => (a.id === adv.id ? updatedAdv : a));
       setAdventurers(nextAdvList);
       persistAndBroadcast({ adventurers: nextAdvList });
-      if (firebaseEnabled) {
-        await fbSetDoc('adventurers', adv.id, updatedAdv);
+      if (databaseEnabled) {
+        try {
+          await dbSetDoc('adventurers', adv.id, updatedAdv);
+          setDatabaseError(null);
+        } catch (err) {
+          setAdventurers(prevAdvList);
+          const msg = err?.message || 'Gagal menyimpan promosi Rank ke MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal verifikasi Rank: ${msg}`, 'error');
+          return false;
+        }
       }
 
-      await mutateLeaderboardRecord(discordId, (cur) => ({
-        guildRank: finalRank,
-        reputation: clampReputation((cur.reputation ?? 0) + 15),
-      }));
+      try {
+        await mutateLeaderboardRecord(discordId, (cur) => ({
+          guildRank: finalRank,
+          reputation: clampReputation((cur.reputation ?? 0) + 15),
+        }));
+      } catch {
+        return false;
+      }
+
+      const prevRankMeta = getGuildRankMeta(adv.guildRank || 'F');
+      const nextRankMeta = getGuildRankMeta(finalRank);
+      const prevRankIdx = GUILD_RANK_LADDER.findIndex((r) => r.id === prevRankMeta.id);
+      const nextRankIdx = GUILD_RANK_LADDER.findIndex((r) => r.id === nextRankMeta.id);
+      if (
+        databaseEnabled &&
+        botConfigRef.current?.tierUpNotifyEnabled !== false &&
+        nextRankIdx > prevRankIdx &&
+        /^\d{17,22}$/.test(String(discordId || ''))
+      ) {
+        queueBotOutbox('TIER_UP_NOTIFY', {
+          discordId,
+          username: adv.username || memberRec?.username || '',
+          displayName: adv.displayName,
+          avatar: adv.avatar,
+          tierKind: 'Adventurer Guild Rank',
+          oldTier: `${prevRankMeta.label} (${prevRankMeta.tierName})`,
+          newTier: `${nextRankMeta.label} (${nextRankMeta.tierName})`,
+          note: approvedReq.reviewNote,
+        }).catch(() => {});
+      }
 
       setActivityStats((prev) =>
         applyRealtimeActivityPulse(prev, {
@@ -1987,8 +2396,9 @@ export function AmphoreusProvider({ children }) {
       );
 
       notify(`${adv.displayName} resmi diverifikasi naik ke Rank ${finalRank} (+15 Rep)!`, 'success');
+      return true;
     },
-    [adventurers, firebaseEnabled, leaderboard, mutateLeaderboardRecord, notify, persistAndBroadcast, resolvedUser]
+    [adventurers, databaseEnabled, leaderboard, mutateLeaderboardRecord, notify, persistAndBroadcast, resolvedUser]
   );
 
   const createQuest = useCallback(
@@ -2004,29 +2414,56 @@ export function AmphoreusProvider({ children }) {
         rewardXp: Math.max(0, Number(input.rewardXp) || 150),
         rewardCoins: Math.max(0, Number(input.rewardCoins) || 100),
         rewardRep: Number(input.rewardRep) || 15,
-        minReputation: input.cycle === 'dark' ? undefined : Number(input.minReputation ?? -1000),
-        maxReputation: input.cycle === 'dark' ? Number(input.maxReputation ?? -50) : undefined,
+        ...(input.cycle === 'dark'
+          ? { maxReputation: Number(input.maxReputation ?? -50) }
+          : { minReputation: Number(input.minReputation ?? -1000) }),
         requiredGuild: true,
         category: input.cycle === 'dark' ? 'Dark Contract' : input.cycle === 'sanctum' ? 'Sanctum Exclusive' : input.cycle === 'weekly' ? 'Weekly' : 'Daily',
       };
+      const prev = quests;
       const next = [...quests, newQuest];
       setQuests(next);
       persistAndBroadcast({ quests: next });
-      if (firebaseEnabled) await fbSetDoc('quests', id, newQuest);
+      if (databaseEnabled) {
+        try {
+          await dbSetDoc('quests', id, newQuest);
+          setDatabaseError(null);
+        } catch (err) {
+          setQuests(prev);
+          const msg = err?.message || 'Gagal menyimpan Quest ke MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menyimpan Quest: ${msg}`, 'error');
+          return false;
+        }
+      }
       notify(`Quest "${newQuest.title}" ditambahkan ke Guild Board.`, 'success');
+      return true;
     },
-    [firebaseEnabled, notify, persistAndBroadcast, quests]
+    [databaseEnabled, notify, persistAndBroadcast, quests]
   );
 
   const deleteQuest = useCallback(
     async (questId) => {
+      const prev = quests;
       const next = quests.filter((q) => q.id !== questId);
       setQuests(next);
       persistAndBroadcast({ quests: next });
-      if (firebaseEnabled) await fbDeleteDoc('quests', questId);
+      if (databaseEnabled) {
+        try {
+          await dbDeleteDoc('quests', questId);
+          setDatabaseError(null);
+        } catch (err) {
+          setQuests(prev);
+          const msg = err?.message || 'Gagal menghapus Quest di MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menghapus Quest: ${msg}`, 'error');
+          return false;
+        }
+      }
       notify('Quest dihapus dari papan Adventurer Guild.', 'info');
+      return true;
     },
-    [firebaseEnabled, notify, persistAndBroadcast, quests]
+    [databaseEnabled, notify, persistAndBroadcast, quests]
   );
 
   const claimQuestReward = useCallback(
@@ -2088,8 +2525,8 @@ export function AmphoreusProvider({ children }) {
       const nextAdvList = adventurers.map((a) => (a.discordId === resolvedUser.discordId ? nextAdvObj : a));
       setAdventurers(nextAdvList);
       persistAndBroadcast({ adventurers: nextAdvList });
-      if (firebaseEnabled) {
-        await fbSetDoc('adventurers', nextAdvObj.id, nextAdvObj);
+      if (databaseEnabled) {
+        await dbSetDoc('adventurers', nextAdvObj.id, nextAdvObj);
       }
 
       await mutateLeaderboardRecord(
@@ -2123,7 +2560,7 @@ export function AmphoreusProvider({ children }) {
         'success'
       );
     },
-    [adventurers, firebaseEnabled, leaderboard, mutateLeaderboardRecord, notify, persistAndBroadcast, quests, resolvedUser]
+    [adventurers, databaseEnabled, leaderboard, mutateLeaderboardRecord, notify, persistAndBroadcast, quests, resolvedUser]
   );
 
   const myLastStipendAt = useMemo(() => {
@@ -2189,8 +2626,8 @@ export function AmphoreusProvider({ children }) {
       );
       setAdventurers(nextAdv);
       persistAndBroadcast({ adventurers: nextAdv });
-      if (firebaseEnabled) {
-        await fbUpdateDoc('adventurers', adv.id, { lastStipendClaimAt: claimedAtIso }).catch(() => {});
+      if (databaseEnabled) {
+        await dbUpdateDoc('adventurers', adv.id, { lastStipendClaimAt: claimedAtIso }).catch(() => {});
       }
     }
 
@@ -2205,7 +2642,7 @@ export function AmphoreusProvider({ children }) {
       resolvedUser
     );
     notify(`Sanctum Stipend aktif! +${coinReward} Coins & +${xpReward} XP. Cooldown 24 jam dimulai.`, 'success');
-  }, [adventurers, firebaseEnabled, leaderboard, mutateLeaderboardRecord, myLastStipendAt, notify, persistAndBroadcast, resolvedUser]);
+  }, [adventurers, databaseEnabled, leaderboard, mutateLeaderboardRecord, myLastStipendAt, notify, persistAndBroadcast, resolvedUser]);
 
   const exchangeDarkRelic = useCallback(
     async (titleId, coinCost = 900) => {
@@ -2372,12 +2809,12 @@ export function AmphoreusProvider({ children }) {
       const nextList = [record, ...friendships.filter((f) => f.id !== record.id)];
       setFriendships(nextList);
       persistAndBroadcast({ friendships: nextList });
-      if (firebaseEnabled) {
-        await fbSetDoc('friendships', record.id, record);
+      if (databaseEnabled) {
+        await dbSetDoc('friendships', record.id, record);
       }
       return record;
     },
-    [firebaseEnabled, friendships, persistAndBroadcast]
+    [databaseEnabled, friendships, persistAndBroadcast]
   );
 
   const deleteFriendshipState = useCallback(
@@ -2385,11 +2822,11 @@ export function AmphoreusProvider({ children }) {
       const nextList = friendships.filter((f) => f.id !== pairId);
       setFriendships(nextList);
       persistAndBroadcast({ friendships: nextList });
-      if (firebaseEnabled) {
-        await fbDeleteDoc('friendships', pairId);
+      if (databaseEnabled) {
+        await dbDeleteDoc('friendships', pairId);
       }
     },
-    [firebaseEnabled, friendships, persistAndBroadcast]
+    [databaseEnabled, friendships, persistAndBroadcast]
   );
 
   const sendFriendRequest = useCallback(
@@ -2729,14 +3166,14 @@ export function AmphoreusProvider({ children }) {
         persistAndBroadcast({ friendships: next });
         return next;
       });
-      if (firebaseEnabled) {
-        await Promise.all(pendingIds.map((pid) => fbDeleteDoc('friendships', pid).catch(() => {})));
+      if (databaseEnabled) {
+        await Promise.all(pendingIds.map((pid) => dbDeleteDoc('friendships', pid).catch(() => {})));
       }
     }, 120);
 
     return () => window.clearTimeout(timer);
   }, [
-    firebaseEnabled,
+    databaseEnabled,
     incomingFriendRequests,
     myPrivacySettings.autoRejectFriends,
     persistAndBroadcast,
@@ -2751,7 +3188,7 @@ export function AmphoreusProvider({ children }) {
   }, [resolvedUser?.discordId, activeChatTargetId]);
 
   useEffect(() => {
-    if (!firebaseEnabled) return undefined;
+    if (!databaseEnabled) return undefined;
     const meId = resolvedUser?.discordId;
     if (!meId) return undefined;
     return subscribeWhereCollection(
@@ -2763,12 +3200,12 @@ export function AmphoreusProvider({ children }) {
         setChatNowMs(Date.now());
         setChatThreads(items || []);
       },
-      (err) => setFirebaseError(err?.message || 'Chat thread sync error')
+      (err) => setDatabaseError(err?.message || 'Chat thread sync error')
     );
-  }, [firebaseEnabled, resolvedUser?.discordId]);
+  }, [databaseEnabled, resolvedUser?.discordId]);
 
   useEffect(() => {
-    if (!firebaseEnabled || !activeChatThreadId) return undefined;
+    if (!databaseEnabled || !activeChatThreadId) return undefined;
     return subscribeWhereCollection(
       'chatMessages',
       'threadId',
@@ -2777,12 +3214,19 @@ export function AmphoreusProvider({ children }) {
       (items) => {
         setChatMessages((prev) => {
           const otherThreads = prev.filter((m) => m.threadId !== activeChatThreadId);
-          return [...otherThreads, ...(items || [])];
+          const remoteItems = items || [];
+          const pendingOrFailedLocal = prev.filter(
+            (m) =>
+              m.threadId === activeChatThreadId &&
+              (m.deliveryStatus === 'failed' || m.deliveryStatus === 'sending') &&
+              !remoteItems.some((remote) => remote.id === m.id)
+          );
+          return [...otherThreads, ...remoteItems, ...pendingOrFailedLocal];
         });
       },
-      (err) => setFirebaseError(err?.message || 'Chat message sync error')
+      (err) => setDatabaseError(err?.message || 'Chat message sync error')
     );
-  }, [firebaseEnabled, activeChatThreadId]);
+  }, [databaseEnabled, activeChatThreadId]);
 
   // Keep typing clock fresh while any chat thread shows active typing
   const hasAnyTyping = useMemo(
@@ -2819,15 +3263,22 @@ export function AmphoreusProvider({ children }) {
           hasGodRole: Boolean(dirMatch?.hasGodRole),
         };
         const rawUnread = t.unreadBy?.[meId];
+        const lastMsgMs = Math.max(
+          toTimestampMs(t.lastMessageAt),
+          !t.lastMessageSenderId || t.lastMessageSenderId === meId ? 0 : toTimestampMs(t._serverSyncedAt)
+        );
+        const myReadMs = toTimestampMs(t.lastReadAt?.[meId]);
         let unreadCount = 0;
         if (rawUnread !== undefined && rawUnread !== null) {
           unreadCount = Math.max(0, Number(rawUnread) || 0);
         } else if (t.lastMessageSenderId && t.lastMessageSenderId !== meId) {
-          const lastMsgMs = t.lastMessageAt ? new Date(t.lastMessageAt).getTime() : 0;
-          const myReadMs = t.lastReadAt?.[meId] ? new Date(t.lastReadAt[meId]).getTime() : 0;
           if (!myReadMs || lastMsgMs > myReadMs) {
             unreadCount = 1;
           }
+        }
+        const localClearedMs = Number(locallyClearedThreads[`${meId}__${t.id}`]) || 0;
+        if (localClearedMs > 0 && (localClearedMs >= lastMsgMs || lastMsgMs === 0)) {
+          unreadCount = 0;
         }
         const otherPrivacy = getUserPrivacy(otherId);
         const typingIso = t.typingAt?.[otherId];
@@ -2846,10 +3297,10 @@ export function AmphoreusProvider({ children }) {
       .filter((t) => Boolean(t.otherId))
       .sort(
         (a, b) =>
-          new Date(b.lastMessageAt || b.updatedAt || b.createdAt || 0).getTime() -
-          new Date(a.lastMessageAt || a.updatedAt || a.createdAt || 0).getTime()
+          Math.max(toTimestampMs(b.lastMessageAt), toTimestampMs(b.updatedAt), toTimestampMs(b.createdAt)) -
+          Math.max(toTimestampMs(a.lastMessageAt), toTimestampMs(a.updatedAt), toTimestampMs(a.createdAt))
       );
-  }, [chatThreads, resolvedUser?.discordId, citizenDirectory, getUserPrivacy, chatNowMs]);
+  }, [chatThreads, resolvedUser?.discordId, citizenDirectory, getUserPrivacy, chatNowMs, locallyClearedThreads]);
 
   const totalUnreadChatMessages = useMemo(
     () => sortedChatThreads.reduce((sum, t) => sum + (t.unreadCount || 0), 0),
@@ -2860,8 +3311,8 @@ export function AmphoreusProvider({ children }) {
     if (!activeChatThreadId) return [];
     return chatMessages
       .filter((m) => m.threadId === activeChatThreadId)
-      .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
-  }, [chatMessages, activeChatThreadId]);
+      .sort((a, b) => compareChatMessages(a, b, databaseEnabled));
+  }, [chatMessages, activeChatThreadId, databaseEnabled]);
 
   const getChatAccessForTarget = useCallback(
     (targetDiscordId) => {
@@ -2885,18 +3336,45 @@ export function AmphoreusProvider({ children }) {
       if (!meId || !otherId || meId === otherId) return;
       const pairId = buildFriendshipId(meId, otherId);
       const thread = chatThreads.find((t) => t.id === pairId);
+
+      // Clear active DM toast notification immediately once user opens the chat
+      setToast((prev) =>
+        prev && String(prev.message || '').startsWith('Pesan baru dari ') ? null : prev
+      );
+
+      const latestMsgMsInMemory = chatMessages
+        .filter((m) => m.threadId === pairId && m.deliveryStatus !== 'failed')
+        .reduce((maxMs, m) => Math.max(maxMs, getChatMessageTimeMs(m)), 0);
+      const lastMsgTime = Math.max(
+        toTimestampMs(thread?.lastMessageAt),
+        latestMsgMsInMemory,
+        thread?.lastMessageSenderId === otherId ? toTimestampMs(thread?._serverSyncedAt) : 0
+      );
+      const safeReadMs = Math.max(Date.now(), lastMsgTime);
+      const nowIso = new Date(safeReadMs).toISOString();
+
+      setLocallyClearedThreads((prev) => {
+        const key = `${meId}__${pairId}`;
+        if ((prev[key] || 0) >= safeReadMs) return prev;
+        return { ...prev, [key]: safeReadMs };
+      });
+
       if (!thread) return;
 
-      const curUnread = Number(thread.unreadBy?.[meId]) || 0;
+      const rawUnread = thread.unreadBy?.[meId];
+      const hasUnread =
+        rawUnread !== undefined && rawUnread !== null
+          ? Number(rawUnread) > 0
+          : thread.lastMessageSenderId === otherId;
       const canEmitReceipt = myPrivacySettings.showReadReceipts;
-      const lastMsgTime = thread.lastMessageAt ? new Date(thread.lastMessageAt).getTime() : 0;
-      const myLastRead = thread.lastReadAt?.[meId] ? new Date(thread.lastReadAt[meId]).getTime() : 0;
+      const myLastRead = toTimestampMs(thread.lastReadAt?.[meId]);
       const needsReceipt =
-        canEmitReceipt && thread.lastMessageSenderId === otherId && lastMsgTime > myLastRead;
+        canEmitReceipt &&
+        (thread.lastMessageSenderId === otherId || latestMsgMsInMemory > 0) &&
+        (!myLastRead || lastMsgTime > myLastRead);
 
-      if (curUnread === 0 && !needsReceipt) return;
+      if (!hasUnread && !needsReceipt && rawUnread === 0) return;
 
-      const nowIso = new Date().toISOString();
       const updated = {
         ...thread,
         unreadBy: {
@@ -2916,51 +3394,54 @@ export function AmphoreusProvider({ children }) {
         persistAndBroadcast({ chatThreads: next });
         return next;
       });
-      if (firebaseEnabled) {
-        await fbSetDoc('chatThreads', pairId, {
+      if (databaseEnabled) {
+        await dbSetDoc('chatThreads', pairId, {
           unreadBy: updated.unreadBy,
           ...(canEmitReceipt ? { lastReadAt: updated.lastReadAt } : {}),
         }).catch(() => {});
       }
     },
     [
+      chatMessages,
       chatThreads,
-      firebaseEnabled,
+      databaseEnabled,
       myPrivacySettings.showReadReceipts,
       persistAndBroadcast,
       resolvedUser?.discordId,
     ]
   );
 
-  // Auto-mark active open thread read only when the browser tab is actually visible
+  // Mark active open chat thread read immediately when opened or when new message arrives
+  const activeOpenThreadLastAt =
+    sortedChatThreads.find((t) => t.otherId === activeChatTargetId)?.lastMessageAt || '';
+  const activeOpenThreadUnread =
+    sortedChatThreads.find((t) => t.otherId === activeChatTargetId)?.unreadCount || 0;
+
   useEffect(() => {
     if (!chatDrawerOpen || !activeChatTargetId) return undefined;
-    let timer = null;
-    const scheduleRead = () => {
+    const syncReadNow = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      if (timer) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        markChatThreadRead(activeChatTargetId);
-      }, 220);
+      markChatThreadRead(activeChatTargetId);
     };
-    scheduleRead();
-    const onVisible = () => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-        scheduleRead();
-      }
-    };
+    syncReadNow();
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', onVisible);
+      document.addEventListener('visibilitychange', syncReadNow);
     }
-    window.addEventListener('focus', onVisible);
+    window.addEventListener('focus', syncReadNow);
     return () => {
-      if (timer) window.clearTimeout(timer);
       if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisible);
+        document.removeEventListener('visibilitychange', syncReadNow);
       }
-      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('focus', syncReadNow);
     };
-  }, [activeChatTargetId, chatDrawerOpen, activeThreadMessages.length, markChatThreadRead]);
+  }, [
+    activeChatTargetId,
+    chatDrawerOpen,
+    activeThreadMessages.length,
+    activeOpenThreadLastAt,
+    activeOpenThreadUnread,
+    markChatThreadRead,
+  ]);
 
   // Reflect unread Live Chat messages in browser tab title
   useEffect(() => {
@@ -2979,7 +3460,7 @@ export function AmphoreusProvider({ children }) {
     const meId = resolvedUser?.discordId;
     if (!meId) return;
     if (!threadsHydratedRef.current) {
-      if (sortedChatThreads.length > 0 || !firebaseEnabled) {
+      if (sortedChatThreads.length > 0 || !databaseEnabled) {
         for (const t of sortedChatThreads) {
           seenThreadMsgAtRef.current.set(t.id, t.lastMessageAt || '');
         }
@@ -3012,7 +3493,7 @@ export function AmphoreusProvider({ children }) {
   }, [
     activeChatTargetId,
     chatDrawerOpen,
-    firebaseEnabled,
+    databaseEnabled,
     myPrivacySettings.muteChatAlerts,
     notify,
     resolvedUser?.discordId,
@@ -3035,16 +3516,17 @@ export function AmphoreusProvider({ children }) {
           : String(targetOrId?.discordId || targetOrId?.id || '').trim();
       if (nextTargetId && nextTargetId !== resolvedUser.discordId) {
         setActiveChatTargetId(nextTargetId);
+        markChatThreadRead(nextTargetId);
       } else {
         setActiveChatTargetId(null);
       }
       setChatDrawerOpen(true);
     },
-    [isGuildRegistered, promptGuildGate, resolvedUser]
+    [isGuildRegistered, markChatThreadRead, promptGuildGate, resolvedUser]
   );
 
   const sendDirectMessage = useCallback(
-    async ({ targetDiscordId, text, replyTo = null }) => {
+    async ({ targetDiscordId, text, replyTo = null, existingLocalId = null }) => {
       if (!resolvedUser) {
         setAuthModalOpen(true);
         return { ok: false };
@@ -3064,13 +3546,19 @@ export function AmphoreusProvider({ children }) {
 
       const meId = resolvedUser.discordId;
       const pairId = buildFriendshipId(meId, targetId);
-      const nowIso = new Date().toISOString();
       const targetUser = citizenDirectory.find((c) => c.discordId === targetId) || { discordId: targetId };
       const localThread = chatThreads.find((t) => t.id === pairId);
       const existingThread =
-        localThread || (firebaseEnabled ? await fbGetDoc('chatThreads', pairId).catch(() => null) : null);
+        localThread || (databaseEnabled ? await dbGetDoc('chatThreads', pairId).catch(() => null) : null);
 
-      const firestorePayload = {
+      const latestConfirmedMs = chatMessages
+        .filter((m) => m.threadId === pairId && m.deliveryStatus !== 'failed')
+        .reduce((maxMs, m) => Math.max(maxMs, getChatMessageTimeMs(m)), 0);
+      const nowRealMs = Date.now();
+      const monotonicMs = Math.max(nowRealMs, latestConfirmedMs + 1);
+      const nowIso = new Date(monotonicMs).toISOString();
+
+      const dbMessagePayload = {
         threadId: pairId,
         participants: [meId, targetId].sort(),
         senderId: meId,
@@ -3085,10 +3573,17 @@ export function AmphoreusProvider({ children }) {
             }
           : null,
         deleted: false,
+        sentAfterMs: latestConfirmedMs,
+        clientSeq: nowRealMs,
         createdAt: nowIso,
       };
-      const localId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const newMsg = { id: localId, ...firestorePayload };
+      const localId =
+        existingLocalId || `msg-${nowRealMs}-${Math.random().toString(36).slice(2, 7)}`;
+      const newMsg = {
+        id: localId,
+        ...dbMessagePayload,
+        deliveryStatus: databaseEnabled ? 'sending' : 'sent',
+      };
 
       const nextUnread = {
         ...(existingThread?.unreadBy || {}),
@@ -3120,19 +3615,48 @@ export function AmphoreusProvider({ children }) {
         updatedAt: nowIso,
       };
 
-      seenThreadMsgAtRef.current.set(pairId, nowIso);
-      const nextMsgs = [...chatMessages, newMsg];
-      const nextThreads = [nextThread, ...chatThreads.filter((t) => t.id !== pairId)];
-      setChatMessages(nextMsgs);
-      setChatThreads(nextThreads);
-      persistAndBroadcast({ chatMessages: nextMsgs, chatThreads: nextThreads });
+      setChatMessages((prev) => {
+        const exists = prev.some((m) => m.id === localId);
+        const nextMsgs = exists
+          ? prev.map((m) => (m.id === localId ? { ...newMsg, errorReason: '' } : m))
+          : [...prev, newMsg];
+        persistAndBroadcast({ chatMessages: nextMsgs });
+        return nextMsgs;
+      });
 
-      if (firebaseEnabled) {
-        const createdId = await fbCreateDoc('chatMessages', firestorePayload);
+      if (!databaseEnabled) {
+        seenThreadMsgAtRef.current.set(pairId, nowIso);
+        const nextThreads = [nextThread, ...chatThreads.filter((t) => t.id !== pairId)];
+        setChatThreads(nextThreads);
+        persistAndBroadcast({ chatThreads: nextThreads });
+        return { ok: true };
+      }
+
+      try {
+        const createdId = await dbCreateDoc('chatMessages', {
+          ...dbMessagePayload,
+          serverCreatedAt: getServerTimestampSentinel(),
+        });
         if (createdId) {
-          setChatMessages((prev) => prev.map((m) => (m.id === localId ? { ...m, id: createdId } : m)));
+          setChatMessages((prev) => {
+            const hasRemoteCopy = prev.some((m) => m.id === createdId);
+            if (hasRemoteCopy) {
+              return prev.filter((m) => m.id !== localId);
+            }
+            return prev.map((m) =>
+              m.id === localId ? { ...m, id: createdId, deliveryStatus: 'sent' } : m
+            );
+          });
         }
-        await fbSetDoc('chatThreads', pairId, nextThread);
+        seenThreadMsgAtRef.current.set(pairId, nowIso);
+        setLocallyClearedThreads((prev) => ({
+          ...prev,
+          [`${meId}__${pairId}`]: Math.max(prev[`${meId}__${pairId}`] || 0, monotonicMs),
+        }));
+        setChatThreads((prev) => [nextThread, ...prev.filter((t) => t.id !== pairId)]);
+        await dbSetDoc('chatThreads', pairId, nextThread);
+        setDatabaseError(null);
+
         if (botConfig.chatDmNotifyEnabled !== false && /^\d{17,22}$/.test(targetId)) {
           queueBotOutbox('CHAT_MESSAGE_NOTIFY', {
             threadId: pairId,
@@ -3148,9 +3672,18 @@ export function AmphoreusProvider({ children }) {
             createdAt: nowIso,
           }).catch(() => {});
         }
+        return { ok: true };
+      } catch (err) {
+        const errMsg = err?.message || 'Pesan gagal terkirim ke MongoDB.';
+        setChatMessages((prev) =>
+          prev.map((m) =>
+            m.id === localId ? { ...m, deliveryStatus: 'failed', errorReason: errMsg } : m
+          )
+        );
+        setDatabaseError(errMsg);
+        notify(`Pesan tidak terkirim: ${errMsg}`, 'error');
+        return { ok: false, failedId: localId, reason: errMsg };
       }
-
-      return { ok: true };
     },
     [
       botConfig.chatDmNotifyEnabled,
@@ -3158,7 +3691,7 @@ export function AmphoreusProvider({ children }) {
       chatMessages,
       chatThreads,
       citizenDirectory,
-      firebaseEnabled,
+      databaseEnabled,
       getChatAccessForTarget,
       isGuildRegistered,
       myPrivacySettings.showReadReceipts,
@@ -3167,6 +3700,22 @@ export function AmphoreusProvider({ children }) {
       promptGuildGate,
       resolvedUser,
     ]
+  );
+
+  const retryDirectMessage = useCallback(
+    async (failedMsgId) => {
+      const targetMsg = chatMessages.find(
+        (m) => m.id === failedMsgId && m.senderId === resolvedUser?.discordId
+      );
+      if (!targetMsg || !activeChatTargetId) return { ok: false };
+      return sendDirectMessage({
+        targetDiscordId: activeChatTargetId,
+        text: targetMsg.text,
+        replyTo: targetMsg.replyTo || null,
+        existingLocalId: targetMsg.id,
+      });
+    },
+    [activeChatTargetId, chatMessages, resolvedUser?.discordId, sendDirectMessage]
   );
 
   const setChatTypingState = useCallback(
@@ -3197,13 +3746,13 @@ export function AmphoreusProvider({ children }) {
         persistAndBroadcast({ chatThreads: next });
         return next;
       });
-      if (firebaseEnabled) {
-        await fbSetDoc('chatThreads', pairId, { typingAt: nextTyping }).catch(() => {});
+      if (databaseEnabled) {
+        await dbSetDoc('chatThreads', pairId, { typingAt: nextTyping }).catch(() => {});
       }
     },
     [
       chatThreads,
-      firebaseEnabled,
+      databaseEnabled,
       getChatAccessForTarget,
       myPrivacySettings.showTypingIndicator,
       persistAndBroadcast,
@@ -3234,42 +3783,64 @@ export function AmphoreusProvider({ children }) {
       }
       persistAndBroadcast({ chatMessages: nextMsgs, chatThreads: nextThreads });
 
-      if (firebaseEnabled) {
-        await fbUpdateDoc('chatMessages', messageId, { deleted: true, text: '' }).catch(() => {});
+      if (databaseEnabled) {
+        await dbUpdateDoc('chatMessages', messageId, { deleted: true, text: '' }).catch(() => {});
         if (isLatest && thread) {
-          await fbUpdateDoc('chatThreads', thread.id, {
+          await dbUpdateDoc('chatThreads', thread.id, {
             lastMessageText: 'Pesan ditarik oleh pengirim',
           }).catch(() => {});
         }
       }
     },
-    [chatMessages, chatThreads, firebaseEnabled, persistAndBroadcast, resolvedUser?.discordId]
+    [chatMessages, chatThreads, databaseEnabled, persistAndBroadcast, resolvedUser?.discordId]
   );
 
   const updateBotConfig = useCallback(
     async (patch) => {
+      const latest = botConfigRef.current || INITIAL_BOT_CONFIG;
+      const nowIso = new Date().toISOString();
+      const actorName = resolvedUser?.displayName || 'GOD Admin';
       const nextConfig = {
-        ...botConfig,
+        ...latest,
         ...patch,
-        channels: { ...botConfig.channels, ...(patch.channels || {}) },
-        roles: { ...botConfig.roles, ...(patch.roles || {}) },
-        updatedBy: resolvedUser?.displayName || 'GOD Admin',
-        updatedAt: new Date().toISOString(),
+        channels: { ...(latest.channels || {}), ...(patch.channels || {}) },
+        roles: { ...(latest.roles || {}), ...(patch.roles || {}) },
+        updatedBy: actorName,
+        updatedAt: nowIso,
       };
+      botConfigRef.current = nextConfig;
       setBotConfig(nextConfig);
       persistAndBroadcast({ botConfig: nextConfig });
 
-      if (firebaseEnabled) {
-        await fbSetDoc('system', 'botConfig', nextConfig);
+      if (databaseEnabled) {
+        const dbPatch = {
+          ...patch,
+          ...(patch.channels ? { channels: nextConfig.channels } : {}),
+          ...(patch.roles ? { roles: nextConfig.roles } : {}),
+          updatedBy: actorName,
+          updatedAt: nowIso,
+        };
+        try {
+          await dbSetDoc('system', 'botConfig', dbPatch);
+          setDatabaseError(null);
+        } catch (err) {
+          botConfigRef.current = latest;
+          setBotConfig(latest);
+          const msg = err?.message || 'Gagal menyimpan Setting Bot ke MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal menyimpan Setting Bot: ${msg}`, 'error');
+          return false;
+        }
       }
       notify('Bot settings saved & synchronized.', 'success');
+      return true;
     },
-    [botConfig, firebaseEnabled, notify, persistAndBroadcast, resolvedUser]
+    [databaseEnabled, notify, persistAndBroadcast, resolvedUser]
   );
 
   const triggerBotAction = useCallback(
     async (actionType, payload = {}) => {
-      if (!firebaseEnabled) {
+      if (!databaseEnabled) {
         if (actionType === 'DISCONNECT_GUILD') {
           await updateBotConfig({ connected: false });
           setBotStatus((prev) => ({ ...prev, online: false }));
@@ -3282,32 +3853,41 @@ export function AmphoreusProvider({ children }) {
         return;
       }
 
-      await queueBotOutbox(actionType, {
-        ...payload,
-        requestedBy: resolvedUser?.displayName || 'GOD Admin',
-        requestedByDiscordId: resolvedUser?.discordId || '',
-      });
-      notify(`Dispatched ${actionType} to Discord Bot.`, 'success');
+      try {
+        await queueBotOutbox(actionType, {
+          ...payload,
+          requestedBy: resolvedUser?.displayName || 'GOD Admin',
+          requestedByDiscordId: resolvedUser?.discordId || '',
+        });
+        setDatabaseError(null);
+        notify(`Dispatched ${actionType} to Discord Bot.`, 'success');
+        return true;
+      } catch (err) {
+        const msg = err?.message || `Gagal mengirim perintah ${actionType} ke MongoDB.`;
+        setDatabaseError(msg);
+        notify(`Gagal mengirim ke bot: ${msg}`, 'error');
+        return false;
+      }
     },
-    [firebaseEnabled, notify, resolvedUser, updateBotConfig]
+    [databaseEnabled, notify, resolvedUser, updateBotConfig]
   );
 
-  const seedFirestoreFromPreview = useCallback(async () => {
-    if (!firebaseEnabled) {
-      notify('Configure Firebase keys in .env first.', 'info');
+  const seedMongoFromPreview = useCallback(async () => {
+    if (!databaseEnabled) {
+      notify('Set MONGODB_URI in Vercel Environment Variables or .env first.', 'info');
       return;
     }
     try {
-      await fbSetDoc('system', 'botConfig', INITIAL_BOT_CONFIG);
-      notify('Synchronized clean botConfig defaults to Firestore without dummy items.', 'success');
+      await dbSetDoc('system', 'botConfig', INITIAL_BOT_CONFIG);
+      notify('Synchronized clean botConfig defaults to MongoDB without dummy items.', 'success');
     } catch (err) {
-      notify(`Failed to sync Firestore config: ${err.message}`, 'error');
+      notify(`Failed to sync MongoDB config: ${err.message}`, 'error');
     }
-  }, [firebaseEnabled, notify]);
+  }, [databaseEnabled, notify]);
 
   const resetPreviewData = useCallback(() => {
-    if (firebaseEnabled) {
-      notify('Live Firebase mode aktif — semua data dibaca langsung dari Firestore.', 'info');
+    if (databaseEnabled) {
+      notify('Live MongoDB mode aktif — semua data dibaca langsung dari MongoDB.', 'info');
       return;
     }
     setStaff([]);
@@ -3347,7 +3927,7 @@ export function AmphoreusProvider({ children }) {
       chatMessages: [],
     });
     notify('Local cache dibersihkan — tidak ada data dummy.', 'info');
-  }, [firebaseEnabled, notify]);
+  }, [databaseEnabled, notify]);
 
   const value = {
     // State
@@ -3394,19 +3974,22 @@ export function AmphoreusProvider({ children }) {
     openChatWithUser,
     markChatThreadRead,
     sendDirectMessage,
+    retryDirectMessage,
     setChatTypingState,
     deleteDirectMessage,
     getTitleById,
     getMemberAdventurer,
     liveSyncSource,
-    firebaseEnabled,
-    firebaseError,
+    databaseEnabled,
+    databaseError,
+    clearDatabaseError: () => setDatabaseError(null),
     networkTelemetry,
     hydrationState,
     networkSceneOpen,
     networkSceneCycle,
     dismissNetworkScene,
     replayNetworkScene,
+    refreshNetworkTelemetry,
 
     // Navigation & UI
     activePage: effectiveActivePage,
@@ -3493,7 +4076,7 @@ export function AmphoreusProvider({ children }) {
     deleteQuest,
     updateBotConfig,
     triggerBotAction,
-    seedFirestoreFromPreview,
+    seedMongoFromPreview,
     resetPreviewData,
   };
 

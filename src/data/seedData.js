@@ -20,7 +20,7 @@ export const GOD_HIERARCHY = [
     numeral: 'II',
     designation: 'Pillar Wardens',
     summary:
-      'Architects of major campaigns, cross-game alliances, Firebase telemetry, and realm-wide tournaments.',
+      'Architects of major campaigns, cross-game alliances, MongoDB telemetry, and realm-wide tournaments.',
     accent: '#b84b39',
     accentDark: '#e66e5e',
     permissions: ['manage_events', 'manage_agenda', 'publish_decree', 'manage_gallery', 'moderate'],
@@ -144,6 +144,19 @@ export const INITIAL_BOT_CONFIG = {
   boostMessageTemplate:
     '{user} ({roleOrder}) just boosted {server}! Server Boost Level {boostTier} ({boostCount} total boosts).',
 
+  // Level & Tier Up Notification (Separate Channels & Customizable Texts)
+  levelUpNotifyEnabled: true,
+  levelUpMentionUser: true,
+  levelUpTitleTemplate: 'Naik Level · LV.{oldLevel} -> LV.{newLevel}',
+  levelUpMessageTemplate:
+    'Selamat {user}, Anda naik ke Level {newLevel} ({totalXp} XP) di {server}!',
+
+  tierUpNotifyEnabled: true,
+  tierUpMentionUser: true,
+  tierUpTitleTemplate: 'Naik Tier · {newTier}',
+  tierUpMessageTemplate:
+    'Pencapaian baru {user}! {tierKind} Anda naik dari {oldTier} menjadi {newTier} di {server}!',
+
   // Website Live Chat -> Discord DM Notification
   chatDmNotifyEnabled: true,
   chatDmIncludePreview: true,
@@ -163,6 +176,8 @@ export const INITIAL_BOT_CONFIG = {
     welcome: '',
     goodbye: '',
     boostHighlight: '',
+    levelUp: '',
+    tierUp: '',
     botLogs: '',
   },
   roles: {

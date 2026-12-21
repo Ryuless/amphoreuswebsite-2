@@ -1,4 +1,4 @@
-import { computeLevelFromXp, db, FieldValue, resolveGodTierFromMember } from './firebase.js';
+import { computeLevelFromXp, db, FieldValue, resolveGodTierFromMember } from './db.js';
 import {
   getBotConfig,
   isChannelAllowedForActivity,
@@ -6,6 +6,7 @@ import {
   resolveChannelWithParent,
 } from './botConfigStore.js';
 import { getMemberAvatarUrl } from './profileSync.js';
+import { isUserCachedAsRegistered } from './guildRegistry.js';
 import {
   getDayKey,
   getIsoWeekKey,
@@ -14,6 +15,11 @@ import {
   trackChatActivity,
   trackVoiceActivity,
 } from './activityTracker.js';
+import {
+  evaluateReputationTierUpgrade,
+  notifyLevelUp,
+  notifyTierUp,
+} from './progressionNotifier.js';
 
 const messageCooldowns = new Map();
 const voiceSessions = new Map();
@@ -45,6 +51,7 @@ export function isCommandOrNonChatMessage(message, client) {
 
 async function syncAdventurerQuestProgress(memberId, { messagesDelta = 0, voiceMinutesDelta = 0 }) {
   if (!messagesDelta && !voiceMinutesDelta) return;
+  if (!isUserCachedAsRegistered(memberId)) return;
   const advRef = db.collection('adventurers').doc(memberId);
   const dayKey = getDayKey();
   const weekKey = getIsoWeekKey();
@@ -85,8 +92,17 @@ async function syncAdventurerQuestProgress(memberId, { messagesDelta = 0, voiceM
 }
 
 async function awardMemberStats(
+  client,
   member,
-  { chatXpDelta = 0, voiceXpDelta = 0, messagesDelta = 0, voiceMinutesDelta = 0, repDelta = 0 }
+  {
+    chatXpDelta = 0,
+    voiceXpDelta = 0,
+    messagesDelta = 0,
+    voiceMinutesDelta = 0,
+    repDelta = 0,
+    source = 'Chat & Voice Activity',
+    sourceChannel = null,
+  }
 ) {
   if (!member || member.user?.bot) return null;
   const cfg = getBotConfig();
@@ -95,18 +111,32 @@ async function awardMemberStats(
   const tier = resolveGodTierFromMember(member, cfg.roles);
   const avatar = getMemberAvatarUrl(member);
 
+  let prevLevel = 1;
+  let nextLevel = 1;
+  let nextXp = 0;
+  let prevRep = 0;
+  let nextRep = 0;
+  let guildRank = 'F';
+  let hasPriorRecord = false;
+
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(userRef);
+    hasPriorRecord = snap.exists;
     const existing = snap.exists ? snap.data() : {};
 
     const prevChat = existing.chatXp ?? Math.round((existing.xp || 0) * 0.56);
     const prevVoice = existing.voiceXp ?? Math.max(0, (existing.xp || 0) - prevChat);
+    const prevTotal = existing.xp ?? prevChat + prevVoice;
 
+    prevLevel = existing.level || computeLevelFromXp(prevTotal);
     const nextChat = Math.max(0, prevChat + chatXpDelta);
     const nextVoice = Math.max(0, prevVoice + voiceXpDelta);
-    const nextXp = nextChat + nextVoice;
-    const nextLevel = computeLevelFromXp(nextXp);
-    const nextRep = clampRep((existing.reputation ?? 0) + repDelta);
+    nextXp = nextChat + nextVoice;
+    nextLevel = computeLevelFromXp(nextXp);
+    guildRank = existing.guildRank || 'F';
+
+    prevRep = clampRep(existing.reputation ?? 0);
+    nextRep = clampRep(prevRep + repDelta);
 
     tx.set(
       userRef,
@@ -137,8 +167,45 @@ async function awardMemberStats(
 
   await syncAdventurerQuestProgress(member.id, { messagesDelta, voiceMinutesDelta });
 
+  const actor = member.displayName || member.user.username;
+  const userStats = { level: nextLevel, xp: nextXp, guildRank, reputation: nextRep, tier };
+  if (client && nextLevel > prevLevel) {
+    notifyLevelUp(client, {
+      member,
+      discordId: member.id,
+      username: member.user.username,
+      displayName: actor,
+      avatar,
+      oldLevel: prevLevel,
+      newLevel: nextLevel,
+      totalXp: nextXp,
+      source,
+      sourceChannel,
+      userStats,
+    }).catch(() => {});
+  }
+
+  if (client && hasPriorRecord && repDelta > 0) {
+    const repUpgrade = evaluateReputationTierUpgrade(prevRep, nextRep);
+    if (repUpgrade.upgraded) {
+      notifyTierUp(client, {
+        member,
+        discordId: member.id,
+        username: member.user.username,
+        displayName: actor,
+        avatar,
+        tierKind: 'Reputation Tier',
+        oldTier: repUpgrade.oldTier,
+        newTier: repUpgrade.newTier,
+        note: `Peningkatan reputasi aktif (${nextRep >= 0 ? `+${nextRep}` : nextRep} Rep)`,
+        sourceChannel,
+        userStats,
+      }).catch(() => {});
+    }
+  }
+
   return {
-    actor: member.displayName || member.user.username,
+    actor,
     tier,
   };
 }
@@ -147,7 +214,7 @@ const VOICE_TICK_INTERVAL_MS = 30_000;
 let voiceTickerStarted = false;
 let voiceTickInProgress = false;
 
-async function creditVoiceDuration({ member, channelId, channelName, minutes, repDelta = 0 }) {
+async function creditVoiceDuration({ client, member, channel = null, channelId, channelName, minutes, repDelta = 0 }) {
   const mins = Math.max(1, Math.round(Number(minutes) || 0));
   if (!member || member.user?.bot || mins <= 0) return;
 
@@ -155,12 +222,16 @@ async function creditVoiceDuration({ member, channelId, channelName, minutes, re
   const perMin = Math.max(1, Number(cfg.voiceXpPerMinute) || 12);
   const mult = Math.max(0.5, Number(cfg.xpMultiplier) || 1);
   const voiceXpGain = cfg.xpEnabled ? Math.round(mins * perMin * mult) : 0;
+  const resolvedVoiceChan =
+    channel || (channelId && member.guild?.channels?.cache?.get(channelId)) || null;
 
   try {
-    const awarded = await awardMemberStats(member, {
+    const awarded = await awardMemberStats(client, member, {
       voiceXpDelta: voiceXpGain,
       voiceMinutesDelta: mins,
       repDelta,
+      source: `Voice · ${channelName || 'Voice Room'}`,
+      sourceChannel: resolvedVoiceChan,
     });
     trackVoiceActivity({
       channelId,
@@ -175,7 +246,7 @@ async function creditVoiceDuration({ member, channelId, channelName, minutes, re
   }
 }
 
-async function flushSessionExit(member, session, fallbackChannelName) {
+async function flushSessionExit(client, member, session, fallbackChannelName) {
   if (!session) return;
   const elapsedMs = Math.max(0, Date.now() - (session.lastCreditedAt || session.startedAt || Date.now()));
   let remainderMinutes = Math.floor(elapsedMs / 60_000);
@@ -188,6 +259,7 @@ async function flushSessionExit(member, session, fallbackChannelName) {
     session.repBucketMinutes = (session.repBucketMinutes || 0) + remainderMinutes;
     const repDelta = Math.min(12, Math.floor(session.repBucketMinutes / 3) || (session.creditedMinutes === 0 ? 1 : 0));
     await creditVoiceDuration({
+      client,
       member,
       channelId: session.channelId,
       channelName: session.channelName || fallbackChannelName,
@@ -245,7 +317,7 @@ export async function reconcileActiveVoiceSessions(client) {
         changed = true;
       } else if (!allowed && existing) {
         voiceSessions.delete(member.id);
-        await flushSessionExit(member, existing, vc?.name || existing.channelName);
+        await flushSessionExit(client, member, existing, vc?.name || existing.channelName);
         changed = true;
       } else if (allowed && existing) {
         existing.member = member;
@@ -281,7 +353,7 @@ async function tickActiveVoiceSessions(client) {
       const vs = guild.voiceStates.cache.get(memberId);
       if (!vs || !vs.channelId) {
         voiceSessions.delete(memberId);
-        await flushSessionExit(session.member, session, session.channelName);
+        await flushSessionExit(client, session.member, session, session.channelName);
         touchedGuilds.add(guild);
         continue;
       }
@@ -289,7 +361,7 @@ async function tickActiveVoiceSessions(client) {
       const vc = await resolveChannelWithParent(guild, vs.channel, vs.channelId);
       if (!vc || !isChannelAllowedForActivity(vc, 'voice')) {
         voiceSessions.delete(memberId);
-        await flushSessionExit(vs.member || session.member, session, vc?.name || session.channelName);
+        await flushSessionExit(client, vs.member || session.member, session, vc?.name || session.channelName);
         touchedGuilds.add(guild);
         continue;
       }
@@ -308,7 +380,9 @@ async function tickActiveVoiceSessions(client) {
         session.repBucketMinutes %= 3;
 
         await creditVoiceDuration({
+          client,
           member: session.member,
+          channel: vc,
           channelId: session.channelId,
           channelName: session.channelName,
           minutes: wholeMinutes,
@@ -362,10 +436,12 @@ export function registerXpEngine(client) {
     const dailyRepDelta = canGainXp ? 1 : 0;
 
     try {
-      const awarded = await awardMemberStats(message.member, {
+      const awarded = await awardMemberStats(client, message.member, {
         chatXpDelta: chatXpGain,
         messagesDelta: 1,
         repDelta: dailyRepDelta,
+        source: `Chat · #${message.channel?.name || 'general'}`,
+        sourceChannel: resolvedChannel || message.channel,
       });
       trackChatActivity({
         channelId: message.channel?.id,
@@ -400,7 +476,7 @@ export function registerXpEngine(client) {
     const activeSession = voiceSessions.get(member.id);
     if (activeSession && (!isAllowed || oldState.channelId !== newState.channelId)) {
       voiceSessions.delete(member.id);
-      await flushSessionExit(member, activeSession, oldVoiceChannel?.name);
+      await flushSessionExit(client, member, activeSession, oldVoiceChannel?.name);
     }
 
     if (isAllowed && (!voiceSessions.has(member.id) || oldState.channelId !== newState.channelId)) {

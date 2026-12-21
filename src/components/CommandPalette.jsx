@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Calendar, Check, Clock, Compass, Lock, MessageCircle, Search, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
+import { WIKI_BOT_COMMANDS } from '../data/wikiData';
 import { searchCitizens } from '../utils/friendHelpers';
 import AmphoreusLogo from './AmphoreusLogo';
 import TierBadge from './TierBadge';
@@ -16,6 +17,7 @@ const STATIC_PAGES = [
   { id: 'event', title: 'Event', subtitle: 'Tournaments, symposiums, and live countdown' },
   { id: 'agenda', title: 'Agenda', subtitle: 'Weekly community schedule and voice channels' },
   { id: 'annocement', title: 'Annocement', subtitle: 'Official GOD decrees and dispatches' },
+  { id: 'wiki', title: 'Wiki & Panduan', subtitle: 'Panduan lengkap server Discord, fitur website, bot & slash commands' },
 ];
 
 export default function CommandPalette() {
@@ -96,7 +98,17 @@ export default function CommandPalette() {
       .slice(0, 3)
       .map((a) => ({ kind: 'Annocement', label: a.title, meta: a.category, page: 'annocement' }));
 
-    return [...godHits, ...eventHits, ...annHits];
+    const cmdHits = WIKI_BOT_COMMANDS
+      .filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          c.summary.toLowerCase().includes(q) ||
+          c.category.toLowerCase().includes(q)
+      )
+      .slice(0, 3)
+      .map((c) => ({ kind: 'Bot Command', label: c.name, meta: c.summary.slice(0, 62), page: 'wiki' }));
+
+    return [...godHits, ...eventHits, ...annHits, ...cmdHits];
   }, [query, scope, staff, events, announcements]);
 
   if (!commandPaletteOpen) return null;

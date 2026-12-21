@@ -120,7 +120,7 @@ export default function LeaderboardPage() {
             <div className="mono" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px', fontSize: '0.74rem', color: 'var(--accent-laurel)', fontWeight: 600 }}>
               <Radio size={14} />
               <span>
-                {liveSyncSource === 'firebase' ? 'LIVE FIRESTORE STREAM' : 'REALTIME PREVIEW STREAM'} | LAST SYNC{' '}
+                {liveSyncSource === 'mongodb' ? 'LIVE MONGODB STREAM' : 'REALTIME PREVIEW STREAM'} | LAST SYNC{' '}
                 {botStatus.lastHeartbeat ? new Date(botStatus.lastHeartbeat).toLocaleTimeString() : 'Menunggu...'}
               </span>
             </div>
