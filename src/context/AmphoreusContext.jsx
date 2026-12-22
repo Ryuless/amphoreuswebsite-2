@@ -456,7 +456,10 @@ export function AmphoreusProvider({ children }) {
     if (!databaseEnabled) return undefined;
 
     settledStreamsRef.current = new Set();
-    const markStreamSettled = (key) => {
+    const markStreamSettled = (key, healthy = true) => {
+      if (healthy) {
+        setDatabaseError(null);
+      }
       if (settledStreamsRef.current.has(key)) return;
       settledStreamsRef.current.add(key);
       const count = settledStreamsRef.current.size;
@@ -482,10 +485,10 @@ export function AmphoreusProvider({ children }) {
           );
           setStaff(syncedDiscordGods);
           setLiveSyncSource('mongodb');
-          markStreamSettled('staff');
+          markStreamSettled('staff', true);
         },
         (err) => {
-          markStreamSettled('staff');
+          markStreamSettled('staff', false);
           handleErr(err);
         }
       ),
@@ -498,10 +501,10 @@ export function AmphoreusProvider({ children }) {
             (m) => /^\d{17,22}$/.test(String(m.discordId || m.id || '')) && !m.isBot
           );
           setLeaderboard(syncedCitizens);
-          markStreamSettled('leaderboard');
+          markStreamSettled('leaderboard', true);
         },
         (err) => {
-          markStreamSettled('leaderboard');
+          markStreamSettled('leaderboard', false);
           handleErr(err);
         }
       ),
@@ -511,10 +514,10 @@ export function AmphoreusProvider({ children }) {
         'asc',
         (items) => {
           setEvents(items || []);
-          markStreamSettled('events');
+          markStreamSettled('events', true);
         },
         (err) => {
-          markStreamSettled('events');
+          markStreamSettled('events', false);
           handleErr(err);
         }
       ),
@@ -524,10 +527,10 @@ export function AmphoreusProvider({ children }) {
         'asc',
         (items) => {
           setAgenda(items || []);
-          markStreamSettled('agenda');
+          markStreamSettled('agenda', true);
         },
         (err) => {
-          markStreamSettled('agenda');
+          markStreamSettled('agenda', false);
           handleErr(err);
         }
       ),
@@ -537,10 +540,10 @@ export function AmphoreusProvider({ children }) {
         'desc',
         (items) => {
           setAnnouncements(items || []);
-          markStreamSettled('announcements');
+          markStreamSettled('announcements', true);
         },
         (err) => {
-          markStreamSettled('announcements');
+          markStreamSettled('announcements', false);
           handleErr(err);
         }
       ),
@@ -550,10 +553,10 @@ export function AmphoreusProvider({ children }) {
         'desc',
         (items) => {
           setGallery(items || []);
-          markStreamSettled('gallery');
+          markStreamSettled('gallery', true);
         },
         (err) => {
-          markStreamSettled('gallery');
+          markStreamSettled('gallery', false);
           handleErr(err);
         }
       ),
@@ -652,7 +655,7 @@ export function AmphoreusProvider({ children }) {
         },
         (err) => {
           setAdventurersHydrated(true);
-          markStreamSettled('adventurers');
+          markStreamSettled('adventurers', false);
           handleErr(err);
         }
       ),

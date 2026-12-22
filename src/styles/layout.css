@@ -6519,3 +6519,49 @@ html[data-theme='dark'] .live-chat-check.is-read {
   color: var(--ink-primary);
   text-transform: none;
 }
+
+.db-alert-banner {
+  padding: 10px clamp(16px, 4vw, 48px) 0;
+}
+
+.db-alert-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent-terracotta) 48%, var(--rule-hairline));
+  background: color-mix(in srgb, var(--accent-terracotta) 10%, var(--surface-nav-capsule));
+  color: var(--ink-primary);
+}
+
+.db-alert-icon {
+  color: var(--accent-terracotta);
+  flex-shrink: 0;
+}
+
+.db-alert-copy {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.db-alert-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--ink-secondary);
+}
+
+.db-alert-close:hover {
+  background: var(--surface-nav-capsule);
+  color: var(--ink-primary);
+}

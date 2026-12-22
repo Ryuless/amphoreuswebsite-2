@@ -1,4 +1,5 @@
 import './styles/layout.css';
+import { AlertTriangle, X } from 'lucide-react';
 import { AmphoreusProvider, useAmphoreus } from './context/AmphoreusContext';
 import HeaderShell from './components/HeaderShell';
 import FooterShell from './components/FooterShell';
@@ -23,7 +24,15 @@ import AdventurerGuildPage from './pages/AdventurerGuildPage';
 import WikiPage from './pages/WikiPage';
 
 function AmphoreusShell() {
-  const { activePage, profileTargetId, isGuildRegistered, toast, networkSceneCycle } = useAmphoreus();
+  const {
+    activePage,
+    profileTargetId,
+    isGuildRegistered,
+    toast,
+    networkSceneCycle,
+    databaseError,
+    clearDatabaseError,
+  } = useAmphoreus();
   const safePage = isGuildRegistered ? activePage : 'home';
 
   const renderPage = () => {
@@ -60,6 +69,24 @@ function AmphoreusShell() {
     <>
       <NetworkLoadingScene key={networkSceneCycle} />
       <HeaderShell />
+      {databaseError && (
+        <div className="db-alert-banner" role="alert">
+          <div className="db-alert-inner">
+            <AlertTriangle size={16} className="db-alert-icon" />
+            <div className="db-alert-copy mono">
+              <strong>Koneksi MongoDB Terputus:</strong> {databaseError}
+            </div>
+            <button
+              type="button"
+              className="db-alert-close"
+              onClick={clearDatabaseError}
+              aria-label="Tutup peringatan koneksi database"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+      )}
       <main className="main-content">{renderPage()}</main>
       <FooterShell />
       <DiscordAuthModal />

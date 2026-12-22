@@ -183,27 +183,64 @@ async function flushWebDbMetrics(database, force = false) {
 }
 
 function getMongoConfig() {
-  const uri = String(process.env.MONGODB_URI || '').trim();
-  const dbName = String(process.env.MONGODB_DB_NAME || 'amphoreus').trim() || 'amphoreus';
-  return { uri, dbName };
+  const rawUri = String(process.env.MONGODB_URI || process.env.MONGO_URL || '').trim();
+  const uri = rawUri.replace(/^['"]|['"]$/g, '').trim();
+  const rawDb = String(process.env.MONGODB_DB_NAME || 'amphoreus')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim();
+  return { uri, dbName: rawDb || 'amphoreus' };
 }
 
-async function getDatabase() {
+function isTransientMongoError(err) {
+  const msg = String(err?.message || '');
+  const code = String(err?.code || err?.cause?.code || '');
+  const name = String(err?.name || '');
+  return (
+    code === 'ECONNRESET' ||
+    code === 'ETIMEDOUT' ||
+    code === 'EPIPE' ||
+    name === 'MongoNetworkError' ||
+    name === 'MongoServerSelectionError' ||
+    /ECONNRESET|ETIMEDOUT|Topology is closed|Client must be connected|Connection.*closed/i.test(msg)
+  );
+}
+
+async function resetDatabaseConnection() {
+  const oldClient = globalThis.__amphoreusMongoClient;
+  globalThis.__amphoreusMongoClient = null;
+  globalThis.__amphoreusMongoPromise = null;
+  if (oldClient && typeof oldClient.close === 'function') {
+    await oldClient.close().catch(() => {});
+  }
+}
+
+async function getDatabase(forceReconnect = false) {
   const { uri, dbName } = getMongoConfig();
   if (!uri) {
     const err = new Error(
-      'MONGODB_URI belum diatur pada environment server (Vercel Environment Variables atau file .env).'
+      'MONGODB_URI belum diatur pada environment server (Vercel Environment Variables -> Production).'
     );
     err.code = 'MONGODB_NOT_CONFIGURED';
     throw err;
   }
 
+  if (forceReconnect) {
+    await resetDatabaseConnection();
+  }
+
   if (!globalThis.__amphoreusMongoPromise) {
     const client = new MongoClient(uri, {
-      maxPoolSize: 15,
-      minPoolSize: 1,
-      serverSelectionTimeoutMS: 10000,
+      maxPoolSize: 8,
+      minPoolSize: 0,
+      maxIdleTimeMS: 30000,
+      serverSelectionTimeoutMS: 8000,
+      connectTimeoutMS: 8000,
+      socketTimeoutMS: 15000,
+      retryReads: true,
+      retryWrites: true,
     });
+    globalThis.__amphoreusMongoClient = client;
     globalThis.__amphoreusMongoPromise = client
       .connect()
       .then(async (connected) => {
@@ -218,13 +255,30 @@ async function getDatabase() {
         }
         return database;
       })
-      .catch((err) => {
-        globalThis.__amphoreusMongoPromise = null;
+      .catch(async (err) => {
+        await resetDatabaseConnection();
         throw err;
       });
   }
 
   return globalThis.__amphoreusMongoPromise;
+}
+
+async function runMongoOp(fn, allowRetry = true) {
+  try {
+    const database = await getDatabase(false);
+    return await fn(database);
+  } catch (err) {
+    if (allowRetry && isTransientMongoError(err)) {
+      await resetDatabaseConnection();
+      const freshDb = await getDatabase(false);
+      return await fn(freshDb);
+    }
+    if (isTransientMongoError(err)) {
+      await resetDatabaseConnection();
+    }
+    throw err;
+  }
 }
 
 function sendJson(res, statusCode, payload) {
@@ -743,14 +797,18 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const action = queryParams.action || 'health';
       if (action === 'health') {
-        const t0 = Date.now();
-        const database = await getDatabase();
-        await database.command({ ping: 1 });
+        const healthResult = await runMongoOp(async (database) => {
+          const t0 = Date.now();
+          await database.command({ ping: 1 });
+          return {
+            db: database.databaseName,
+            pingMs: Date.now() - t0,
+          };
+        }, true);
         sendJson(res, 200, {
           ok: true,
           provider: 'mongodb',
-          db: database.databaseName,
-          pingMs: Date.now() - t0,
+          ...healthResult,
         });
         return;
       }
@@ -765,136 +823,146 @@ export default async function handler(req, res) {
 
     const body = await readJsonBody(req);
     const action = String(body?.action || '').trim();
-    const database = await getDatabase();
 
     if (action === 'batchSync') {
-      const tStart = Date.now();
-      const queries = Array.isArray(body?.queries) ? body.queries.slice(0, 32) : [];
-      const cacheStore = getQueryCacheStore();
-      if (cacheStore.size > 200) {
-        cacheStore.clear();
-      }
-      let cacheHits = 0;
+      const payload = await runMongoOp(async (database) => {
+        const tStart = Date.now();
+        const queries = Array.isArray(body?.queries) ? body.queries.slice(0, 32) : [];
+        const cacheStore = getQueryCacheStore();
+        if (cacheStore.size > 200) {
+          cacheStore.clear();
+        }
+        let cacheHits = 0;
 
-      const entries = await Promise.all(
-        queries.map(async (q) => {
-          const ttlMs = getSyncCacheTtlMs(q);
-          const cacheKey = ttlMs > 0 ? buildSyncCacheKey(q) : '';
-          const now = Date.now();
-          if (cacheKey) {
-            const hit = cacheStore.get(cacheKey);
-            if (hit && hit.expiresAt > now) {
-              cacheHits += 1;
-              return [q.key, { ok: true, data: hit.data }];
-            }
-          }
-
-          const qt0 = Date.now();
-          try {
-            const data = await runSingleSyncQuery(database, q);
+        const entries = await Promise.all(
+          queries.map(async (q) => {
+            const ttlMs = getSyncCacheTtlMs(q);
+            const cacheKey = ttlMs > 0 ? buildSyncCacheKey(q) : '';
+            const now = Date.now();
             if (cacheKey) {
-              cacheStore.set(cacheKey, {
-                collection: q.collection,
-                data,
-                expiresAt: Date.now() + ttlMs,
-              });
+              const hit = cacheStore.get(cacheKey);
+              if (hit && hit.expiresAt > now) {
+                cacheHits += 1;
+                return [q.key, { ok: true, data: hit.data }];
+              }
             }
-            if (!(q.collection === 'system' && q.docId === 'dbMetrics')) {
+
+            const qt0 = Date.now();
+            try {
+              const data = await runSingleSyncQuery(database, q);
+              if (cacheKey) {
+                cacheStore.set(cacheKey, {
+                  collection: q.collection,
+                  data,
+                  expiresAt: Date.now() + ttlMs,
+                });
+              }
+              if (!(q.collection === 'system' && q.docId === 'dbMetrics')) {
+                recordWebDbOp({
+                  kind: 'read',
+                  collectionName: q.collection,
+                  opName: 'sync',
+                  count: 1,
+                  latencyMs: Date.now() - qt0,
+                });
+              }
+              return [q.key, { ok: true, data }];
+            } catch (err) {
+              if (isTransientMongoError(err)) {
+                throw err;
+              }
               recordWebDbOp({
                 kind: 'read',
                 collectionName: q.collection,
                 opName: 'sync',
-                count: 1,
                 latencyMs: Date.now() - qt0,
+                isError: true,
               });
+              return [q.key, { ok: false, error: err.message }];
             }
-            return [q.key, { ok: true, data }];
-          } catch (err) {
-            recordWebDbOp({
-              kind: 'read',
-              collectionName: q.collection,
-              opName: 'sync',
-              latencyMs: Date.now() - qt0,
-              isError: true,
-            });
-            return [q.key, { ok: false, error: err.message }];
-          }
-        })
-      );
-      await flushWebDbMetrics(database, false);
-      sendJson(res, 200, {
-        ok: true,
-        results: Object.fromEntries(entries),
-        cacheHits,
-        syncedAt: Date.now(),
-        durationMs: Date.now() - tStart,
-      });
+          })
+        );
+        await flushWebDbMetrics(database, false);
+        return {
+          ok: true,
+          results: Object.fromEntries(entries),
+          cacheHits,
+          syncedAt: Date.now(),
+          durationMs: Date.now() - tStart,
+        };
+      }, true);
+      sendJson(res, 200, payload);
       return;
     }
 
     if (action === 'dbSnapshot') {
-      const t0 = Date.now();
-      await flushWebDbMetrics(database, true);
-      await database.command({ ping: 1 });
-      const pingMs = Date.now() - t0;
+      const snapPayload = await runMongoOp(async (database) => {
+        const t0 = Date.now();
+        await flushWebDbMetrics(database, true);
+        await database.command({ ping: 1 });
+        const pingMs = Date.now() - t0;
 
-      const [dbStatsRaw, metricsRaw, atlasCloud, ...colCounts] = await Promise.all([
-        database.stats().catch(() => null),
-        database.collection('system').findOne({ _id: 'dbMetrics' }).catch(() => null),
-        fetchAtlasClusterTelemetry().catch((err) => ({
-          available: false,
-          reason: err?.message || 'Atlas telemetry error',
-        })),
-        ...Array.from(ALLOWED_COLLECTIONS).map(async (colName) => {
-          try {
-            const count = await database.collection(colName).countDocuments({});
-            return { name: colName, count };
-          } catch {
-            return { name: colName, count: 0 };
-          }
-        }),
-      ]);
-
-      let serverStatus = { available: false };
-      try {
-        const srv = await database.admin().command({ serverStatus: 1 });
-        serverStatus = {
-          available: true,
-          opcounters: srv.opcounters || {},
-          connections: srv.connections || null,
-          uptimeSeconds: srv.uptime || 0,
-          version: srv.version || '',
-        };
-      } catch (srvErr) {
-        serverStatus = {
-          available: false,
-          reason: srvErr?.codeName || srvErr?.message || 'Restricted by cluster tier',
-        };
-      }
-
-      sendJson(res, 200, {
-        ok: true,
-        pingMs,
-        dbStats: dbStatsRaw
-          ? {
-              db: dbStatsRaw.db || database.databaseName,
-              collections: dbStatsRaw.collections || 0,
-              objects: dbStatsRaw.objects || 0,
-              avgObjSize: Math.round(dbStatsRaw.avgObjSize || 0),
-              dataSize: dbStatsRaw.dataSize || 0,
-              storageSize: dbStatsRaw.storageSize || 0,
-              indexes: dbStatsRaw.indexes || 0,
-              indexSize: dbStatsRaw.indexSize || 0,
+        const [dbStatsRaw, metricsRaw, atlasCloud, ...colCounts] = await Promise.all([
+          database.stats().catch(() => null),
+          database.collection('system').findOne({ _id: 'dbMetrics' }).catch(() => null),
+          fetchAtlasClusterTelemetry().catch((err) => ({
+            available: false,
+            reason: err?.message || 'Atlas telemetry error',
+          })),
+          ...Array.from(ALLOWED_COLLECTIONS).map(async (colName) => {
+            try {
+              const count = await database.collection(colName).countDocuments({});
+              return { name: colName, count };
+            } catch {
+              return { name: colName, count: 0 };
             }
-          : null,
-        serverStatus,
-        atlasCloud,
-        collections: colCounts.sort((a, b) => b.count - a.count),
-        metrics: normalizeDoc(metricsRaw),
-        fetchedAt: new Date().toISOString(),
-      });
+          }),
+        ]);
+
+        let serverStatus = { available: false };
+        try {
+          const srv = await database.admin().command({ serverStatus: 1 });
+          serverStatus = {
+            available: true,
+            opcounters: srv.opcounters || {},
+            connections: srv.connections || null,
+            uptimeSeconds: srv.uptime || 0,
+            version: srv.version || '',
+          };
+        } catch (srvErr) {
+          serverStatus = {
+            available: false,
+            reason: srvErr?.codeName || srvErr?.message || 'Restricted by cluster tier',
+          };
+        }
+
+        return {
+          ok: true,
+          pingMs,
+          dbStats: dbStatsRaw
+            ? {
+                db: dbStatsRaw.db || database.databaseName,
+                collections: dbStatsRaw.collections || 0,
+                objects: dbStatsRaw.objects || 0,
+                avgObjSize: Math.round(dbStatsRaw.avgObjSize || 0),
+                dataSize: dbStatsRaw.dataSize || 0,
+                storageSize: dbStatsRaw.storageSize || 0,
+                indexes: dbStatsRaw.indexes || 0,
+                indexSize: dbStatsRaw.indexSize || 0,
+              }
+            : null,
+          serverStatus,
+          atlasCloud,
+          collections: colCounts.sort((a, b) => b.count - a.count),
+          metrics: normalizeDoc(metricsRaw),
+          fetchedAt: new Date().toISOString(),
+        };
+      }, true);
+      sendJson(res, 200, snapPayload);
       return;
     }
+
+    const database = await getDatabase(false);
 
     if (action === 'resetDbMetrics') {
       const buf = getWebMetricsBuffer();
@@ -1058,6 +1126,9 @@ export default async function handler(req, res) {
 
     sendJson(res, 400, { ok: false, error: `Unknown action: ${action}` });
   } catch (err) {
+    if (isTransientMongoError(err)) {
+      await resetDatabaseConnection();
+    }
     const code = err?.code || 'MONGODB_ERROR';
     const status = code === 'MONGODB_NOT_CONFIGURED' ? 503 : code === 'INVALID_COLLECTION' ? 400 : 500;
     sendJson(res, status, {

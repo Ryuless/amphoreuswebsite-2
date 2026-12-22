@@ -1,5 +1,5 @@
 const DB_API_ENDPOINT = '/api/db';
-const DB_WRITE_TIMEOUT_MS = 9500;
+const DB_WRITE_TIMEOUT_MS = 14000;
 const CHAT_POLL_MS = 2500;
 const LIVE_POLL_MS = 12000;
 const COMMUNITY_POLL_MS = 20000;
@@ -31,10 +31,10 @@ export function formatDatabaseError(err, fallback = 'Gagal menulis data ke Mongo
   const code = String(err?.code || '').toUpperCase();
   const rawMsg = String(err?.message || '');
   if (code === 'MONGODB_NOT_CONFIGURED') {
-    return 'MONGODB_URI belum disetel pada environment Vercel atau file .env.';
+    return 'MONGODB_URI belum disetel pada Environment Variables Vercel (Production) atau file .env, lalu lakukan Redeploy.';
   }
   if (code === 'WRITE_TIMEOUT') {
-    return 'Server MongoDB tidak merespons konfirmasi simpan dalam 10 detik. Periksa koneksi jaringan atau Atlas Network Access.';
+    return 'Server MongoDB tidak merespons konfirmasi dalam 14 detik. Periksa koneksi jaringan atau Atlas IP Access List (0.0.0.0/0).';
   }
   if (rawMsg.includes('ERR_SSL_TLSV1_ALERT') || rawMsg.includes('Server selection timed out')) {
     return 'Koneksi ke MongoDB Atlas ditolak atau timeout. Pastikan IP Access List di MongoDB Atlas mengizinkan akses (0.0.0.0/0).';
