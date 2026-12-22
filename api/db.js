@@ -503,12 +503,19 @@ function parseDigestChallenge(header) {
   return out;
 }
 
-function normalizeAtlasCredential(raw) {
-  const tokens = String(raw || '')
-    .replace(/['"`]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+const ATLAS_UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function normalizeAtlasCredential(raw, kind = 'generic') {
+  const cleaned = String(raw || '').replace(/['"`]/g, ' ').trim();
+  if (!cleaned) return '';
+  if (kind === 'privateKey') {
+    const uuidMatch = cleaned.match(ATLAS_UUID_RE);
+    if (uuidMatch) return uuidMatch[0];
+  }
+  const withoutLabel = cleaned
+    .replace(/(?:ATLAS_PUBLIC_KEY|ATLAS_PRIVATE_KEY|ATLAS_PROJECT_ID|ATLAS_CLUSTER_NAME)\s*=/gi, ' ')
+    .replace(/\b(?:public|private)\s*key\s*:/gi, ' ');
+  const tokens = withoutLabel.trim().split(/\s+/).filter(Boolean);
   return tokens[0] || '';
 }
 
@@ -518,8 +525,8 @@ function hashDigestToken(alg, value) {
 }
 
 async function fetchAtlasDigestJson(pathAndQuery, publicKey, privateKey, attempt = 0) {
-  const cleanPub = normalizeAtlasCredential(publicKey);
-  const cleanPriv = normalizeAtlasCredential(privateKey);
+  const cleanPub = normalizeAtlasCredential(publicKey, 'publicKey');
+  const cleanPriv = normalizeAtlasCredential(privateKey, 'privateKey');
   const url = `https://cloud.mongodb.com${pathAndQuery}`;
 
   try {
@@ -574,12 +581,13 @@ async function fetchAtlasDigestJson(pathAndQuery, publicKey, privateKey, attempt
     });
     if (!res2.ok) {
       const errText = await res2.text().catch(() => '');
-      throw new Error(`Atlas HTTP ${res2.status}${errText ? `: ${errText.slice(0, 120)}` : ''}`);
+      throw new Error(`Atlas HTTP ${res2.status}${errText ? `: ${errText.slice(0, 220)}` : ''}`);
     }
     return await res2.json();
   } catch (err) {
     const msg = String(err?.message || '');
-    if (attempt < 1 && !msg.startsWith('Atlas HTTP 4') && !/invalid header/i.test(msg)) {
+    const retryableStatus = !msg.startsWith('Atlas HTTP 4') || msg.startsWith('Atlas HTTP 401');
+    if (attempt < 1 && retryableStatus && !/invalid header/i.test(msg)) {
       return fetchAtlasDigestJson(pathAndQuery, cleanPub, cleanPriv, attempt + 1);
     }
     throw err;
@@ -737,12 +745,19 @@ function buildAtlasSeriesFromMeasurements(measurements = []) {
 }
 
 async function fetchAtlasClusterTelemetry() {
-  const publicKey = normalizeAtlasCredential(process.env.ATLAS_PUBLIC_KEY);
-  const privateKey = normalizeAtlasCredential(process.env.ATLAS_PRIVATE_KEY);
+  const publicKey = normalizeAtlasCredential(process.env.ATLAS_PUBLIC_KEY, 'publicKey');
+  const privateKey = normalizeAtlasCredential(process.env.ATLAS_PRIVATE_KEY, 'privateKey');
   if (!publicKey || !privateKey) {
     return {
       available: false,
       reason: 'ATLAS_PUBLIC_KEY / ATLAS_PRIVATE_KEY belum dikonfigurasi pada environment server',
+    };
+  }
+  const isPrivUuid = ATLAS_UUID_RE.test(privateKey);
+  if (!isPrivUuid) {
+    return {
+      available: false,
+      reason: `ATLAS_PRIVATE_KEY tidak valid (bukan UUID penuh, len=${privateKey.length}). Periksa nilai ATLAS_PRIVATE_KEY di Environment Variables Vercel -> Production.`,
     };
   }
 
@@ -796,7 +811,9 @@ async function fetchAtlasClusterTelemetry() {
     const rawMsg = String(err?.message || '');
     const safeReason = /Digest|username=|Authorization|invalid header value/i.test(rawMsg)
       ? 'Format header autentikasi Atlas API key tidak valid (periksa nilai ATLAS_PUBLIC_KEY & ATLAS_PRIVATE_KEY).'
-      : rawMsg || 'Gagal menghubungi MongoDB Atlas Admin API';
+      : rawMsg.startsWith('Atlas HTTP 401')
+        ? `Atlas menolak autentikasi API Key (HTTP 401 · pubLen=${publicKey.length}, privUuid=${isPrivUuid}). Periksa nilai ATLAS_PRIVATE_KEY & ATLAS_PUBLIC_KEY pada Vercel Environment Variables -> Production (pastikan tidak ada salah paste/duplikat/sisa karakter dan API Key aktif di Atlas).`
+        : rawMsg || 'Gagal menghubungi MongoDB Atlas Admin API';
     return {
       available: false,
       reason: safeReason,
