@@ -91,7 +91,7 @@ function ensureMongoClient() {
     }
     throw new Error(
       `Missing MONGODB_URI in "${process.cwd()}" (envFilesLoaded=[${envList}], cwdFiles=[${cwdEntries.join(', ')}]). Create a ".env" file (or "env.txt") inside /home/container/ with MONGODB_URI, or add MONGODB_URI in hosting environment variables.`
-    );
+      );
   }
   client = new MongoClient(uri, {
     maxPoolSize: 20,
