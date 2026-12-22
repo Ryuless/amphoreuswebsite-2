@@ -19,12 +19,10 @@ export default function HeaderShell() {
   const {
     activePage,
     navigate,
-    botStatus,
     currentUser,
     isGuildRegistered,
     setAuthModalOpen,
     setCommandPaletteOpen,
-    setTelemetryOpen,
     setSettingsOpen,
     openChatWithUser,
     totalUnreadChatMessages,
@@ -133,19 +131,6 @@ export default function HeaderShell() {
         </nav>
 
         <div className="header-actions">
-          <button
-            type="button"
-            className="pulse-trigger hide-tablet"
-            onClick={() => setTelemetryOpen(true)}
-            title="Inspect live Discord Bot & MongoDB telemetry"
-          >
-            <span className={`pulse-beacon ${botStatus.online ? '' : 'offline'}`} aria-hidden="true" />
-            <span className="pulse-label mono">
-              <span>{botStatus.onlineCount}</span>
-              <span>LIVE</span>
-            </span>
-          </button>
-
           <button
             type="button"
             className={`icon-action has-badge ${totalUnreadChatMessages > 0 ? 'is-unread' : ''}`}
