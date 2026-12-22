@@ -1,4 +1,8 @@
-import { db } from './db.js';
+import { db, FieldValue, resolveMemberGodIdentity } from './db.js';
+import { getBotConfig } from './botConfigStore.js';
+import { getDayKey, getIsoWeekKey } from './activityTracker.js';
+import { getMemberAvatarUrl, syncSingleMemberProfile } from './profileSync.js';
+import { syncMemberRankRole } from './rankRoleSync.js';
 import { EMBED_COLORS, createAmphoreusEmbed } from './ui/amphoreusEmbeds.js';
 
 const registeredAdventurers = new Map();
@@ -29,18 +33,38 @@ export function markUserGuildRegistered(advDoc) {
   }
 }
 
-export function startGuildRegistryListener() {
+export function startGuildRegistryListener(client = null) {
   const unsub = db.collection('adventurers').onSnapshot(
     (snapshot) => {
+      const prevMap = new Map(registeredAdventurers);
       registeredAdventurers.clear();
+      const changedRanks = [];
       snapshot.docs.forEach((docSnap) => {
         const data = docSnap.data();
         const uid = String(data?.discordId || docSnap.id).trim();
         if (uid && isCompletedAdventurer(data)) {
-          registeredAdventurers.set(uid, { id: docSnap.id, ...data });
+          const fullDoc = { id: docSnap.id, ...data };
+          registeredAdventurers.set(uid, fullDoc);
+          if (cacheInitialized && client) {
+            const prev = prevMap.get(uid);
+            const prevRank = String(prev?.guildRank || '').toUpperCase();
+            const nextRank = String(data?.guildRank || 'F').toUpperCase();
+            if (prev && prevRank !== nextRank) {
+              changedRanks.push({ uid, nextRank });
+            }
+          }
         }
       });
       resolveInitialWaiters();
+      if (changedRanks.length > 0 && client) {
+        for (const { uid, nextRank } of changedRanks) {
+          syncMemberRankRole(client, {
+            discordId: uid,
+            rankId: nextRank,
+            reason: 'Realtime Adventurer Rank Change Sync',
+          }).catch(() => {});
+        }
+      }
     },
     (err) => {
       console.error('[GuildRegistry] MongoDB listener error:', err.message);
@@ -50,6 +74,132 @@ export function startGuildRegistryListener() {
 
   return () => {
     unsub();
+  };
+}
+
+export async function completeAdventurerRegistration({
+  client,
+  guild = null,
+  member = null,
+  user,
+  guildRace = 'Human',
+  guildClass = 'Swordman',
+  specialtyNote = '',
+  registeredVia = 'Discord Bot',
+}) {
+  const uid = String(user?.id || member?.id || '').trim();
+  if (!uid || user?.bot || member?.user?.bot) {
+    return { alreadyRegistered: false, rejectedBot: true };
+  }
+
+  const existingSnap = await db.collection('adventurers').doc(uid).get();
+  if (existingSnap.exists && isCompletedAdventurer(existingSnap.data())) {
+    const existing = { id: existingSnap.id, ...existingSnap.data() };
+    markUserGuildRegistered(existing);
+    if (client) {
+      await syncMemberRankRole(client, {
+        discordId: uid,
+        member,
+        guild,
+        rankId: existing.guildRank || 'F',
+        reason: 'Restore Adventurer Rank Role',
+      }).catch(() => {});
+    }
+    return { alreadyRegistered: true, existing };
+  }
+
+  const cfg = getBotConfig();
+  const dayKey = getDayKey();
+  const weekKey = getIsoWeekKey();
+  const displayName = member?.displayName || user?.globalName || user?.username || 'Citizen';
+  const username = user?.username || member?.user?.username || displayName;
+  const avatar = getMemberAvatarUrl(member, user);
+  const motto = String(specialtyNote || '').trim() || `${guildRace} ${guildClass} of Amphoreus.`;
+
+  const advDoc = {
+    id: uid,
+    discordId: uid,
+    username,
+    displayName,
+    avatar,
+    isBot: false,
+    guildRace,
+    guildClass,
+    guildRank: 'F',
+    rankVerifiedBy: registeredVia === 'Discord Reaction' || registeredVia === 'Discord Reaction (Instant)'
+      ? 'Reaction Guild Registry'
+      : 'Initial Human Registry',
+    rankVerifiedAt: new Date().toISOString(),
+    rankRequest: null,
+    questsCompleted: 0,
+    specialtyNote: motto,
+    registeredVia,
+    registeredAt: new Date().toISOString(),
+    dailyProgress: { dateKey: dayKey, chatCount: 0, voiceMinutes: 0, commandsCount: 1, claimedIds: [] },
+    weeklyProgress: { weekKey, chatCount: 0, voiceMinutes: 0, commandsCount: 1, claimedIds: [] },
+    oneTimeClaimedIds: [],
+    _serverSyncedAt: FieldValue.serverTimestamp(),
+  };
+
+  await db.collection('adventurers').doc(uid).set(advDoc, { merge: true });
+  markUserGuildRegistered(advDoc);
+
+  const godIdentity = member ? resolveMemberGodIdentity(member, cfg.roles) : null;
+  const roleIds = member?.roles?.cache
+    ? member.roles.cache.filter((r) => r.name !== '@everyone').map((r) => r.id)
+    : [];
+  const starterCoins = ['Human', 'Dwaft'].includes(guildRace) ? 265 : 250;
+  const lbRef = db.collection('leaderboard').doc(uid);
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(lbRef);
+    const cur = snap.exists ? snap.data() : {};
+    const prevUnlocked = Array.isArray(cur.unlockedTitles) ? cur.unlockedTitles : [];
+    tx.set(
+      lbRef,
+      {
+        discordId: uid,
+        username,
+        displayName,
+        avatar,
+        tier: godIdentity?.tier || cur.tier || 'Mortal',
+        hasGodRole: godIdentity ? godIdentity.hasGodRole : Boolean(cur.hasGodRole),
+        discordRoleIds: roleIds.length ? roleIds : cur.discordRoleIds || [],
+        guildRace,
+        guildClass,
+        guildRank: cur.guildRank || 'F',
+        coins: (cur.coins ?? 0) + starterCoins,
+        reputation: Math.min(1000, (cur.reputation ?? 0) + 25),
+        unlockedTitles: prevUnlocked,
+        equippedTitleId: cur.equippedTitleId || '',
+        updatedAt: new Date().toISOString(),
+        _serverSyncedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+  });
+
+  if (member) {
+    await syncSingleMemberProfile(member).catch(() => {});
+  }
+
+  let rankRoleResult = null;
+  if (client) {
+    rankRoleResult = await syncMemberRankRole(client, {
+      discordId: uid,
+      member,
+      guild,
+      rankId: advDoc.guildRank || 'F',
+      reason: `Guild Registration (${registeredVia})`,
+    }).catch(() => null);
+  }
+
+  return {
+    alreadyRegistered: false,
+    advDoc,
+    starterCoins,
+    motto,
+    rankRoleResult,
   };
 }
 

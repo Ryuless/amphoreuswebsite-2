@@ -56,6 +56,33 @@ const DEFAULT_CONFIG = {
   chatDmTemplate:
     'Halo {receiver}, Anda menerima pesan baru di Website Live Chat dari {sender}.',
 
+  // Auto-role per Adventurer Guild Rank (F -> SSS)
+  rankRoleSyncEnabled: true,
+  rankRoleExclusive: true,
+  rankRoles: {
+    F: '',
+    E: '',
+    D: '',
+    C: '',
+    B: '',
+    A: '',
+    S: '',
+    SS: '',
+    SSS: '',
+  },
+
+  // Adventurer Guild Registration via Discord Message Reaction
+  reactionRegisterEnabled: false,
+  reactionRegisterFlow: 'interactive',
+  reactionRegisterAnyEmoji: false,
+  guildRegistrationMessageId: '',
+  guildRegistrationEmoji: 'check',
+  reactionDefaultRace: 'Human',
+  reactionDefaultClass: 'Swordman',
+  reactionRegisterTitle: 'Pendaftaran Amphoreus Adventurer Guild',
+  reactionRegisterDescription:
+    'Berikan reaction pada pesan ini untuk mendaftar ke Amphoreus Adventurer Guild, memilih Ras & Class, dan mendapatkan Role Rank awal secara otomatis.',
+
   autoRoleMemberId: '',
 
   channels: {
@@ -68,6 +95,7 @@ const DEFAULT_CONFIG = {
     boostHighlight: process.env.CHANNEL_BOOST_HIGHLIGHT || '',
     levelUp: process.env.CHANNEL_LEVEL_UP || '',
     tierUp: process.env.CHANNEL_TIER_UP || '',
+    guildRegistration: process.env.CHANNEL_GUILD_REGISTER || '',
     botLogs: process.env.CHANNEL_BOT_LOGS || '',
   },
   roles: {
@@ -112,6 +140,7 @@ export async function preloadBotConfig() {
         ...data,
         channels: { ...DEFAULT_CONFIG.channels, ...(data.channels || {}) },
         roles: mergeNonEmptyRoles(DEFAULT_CONFIG.roles, data.roles),
+        rankRoles: mergeRankRoles(DEFAULT_CONFIG.rankRoles, data.rankRoles),
         activityTargets: Array.isArray(data?.activityTargets) ? data.activityTargets : [],
       };
     }
@@ -125,6 +154,16 @@ function mergeNonEmptyRoles(baseRoles, incomingRoles = {}) {
   const merged = { ...baseRoles };
   for (const [key, val] of Object.entries(incomingRoles || {})) {
     if (typeof val === 'string' && val.trim()) {
+      merged[key] = val.trim();
+    }
+  }
+  return merged;
+}
+
+function mergeRankRoles(baseRankRoles, incoming = {}) {
+  const merged = { ...baseRankRoles };
+  for (const [key, val] of Object.entries(incoming || {})) {
+    if (key in baseRankRoles && typeof val === 'string') {
       merged[key] = val.trim();
     }
   }
@@ -168,6 +207,7 @@ export function getChannelId(kind) {
     boostHighlight: process.env.CHANNEL_BOOST_HIGHLIGHT,
     levelUp: process.env.CHANNEL_LEVEL_UP,
     tierUp: process.env.CHANNEL_TIER_UP,
+    guildRegistration: process.env.CHANNEL_GUILD_REGISTER,
     botLogs: process.env.CHANNEL_BOT_LOGS,
   };
   return envMap[kind] || '';
@@ -242,11 +282,15 @@ export async function updateBotConfig(patch) {
   const mergedRoles = safePatch.roles
     ? mergeNonEmptyRoles(runtimeConfig.roles, safePatch.roles)
     : runtimeConfig.roles;
+  const mergedRankRoles = safePatch.rankRoles
+    ? mergeRankRoles(runtimeConfig.rankRoles, safePatch.rankRoles)
+    : runtimeConfig.rankRoles;
   const next = {
     ...runtimeConfig,
     ...safePatch,
     channels: mergedChannels,
     roles: mergedRoles,
+    rankRoles: mergedRankRoles,
     activityTargets: Array.isArray(safePatch.activityTargets)
       ? safePatch.activityTargets
       : Array.isArray(runtimeConfig.activityTargets)
@@ -261,6 +305,7 @@ export async function updateBotConfig(patch) {
     ...safePatch,
     ...(safePatch.channels ? { channels: mergedChannels } : {}),
     ...(safePatch.roles ? { roles: mergedRoles } : {}),
+    ...(safePatch.rankRoles ? { rankRoles: mergedRankRoles } : {}),
     updatedAt: next.updatedAt,
     _serverSyncedAt: FieldValue.serverTimestamp(),
   };
@@ -318,6 +363,7 @@ export function startBotConfigListener(client) {
         ...data,
         channels: { ...DEFAULT_CONFIG.channels, ...(data.channels || {}) },
         roles: mergeNonEmptyRoles(DEFAULT_CONFIG.roles, data.roles),
+        rankRoles: mergeRankRoles(DEFAULT_CONFIG.rankRoles, data.rankRoles),
         activityTargets: Array.isArray(data?.activityTargets) ? data.activityTargets : [],
       };
       applyPresence(runtimeConfig);

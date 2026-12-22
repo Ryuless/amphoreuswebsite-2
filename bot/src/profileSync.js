@@ -376,6 +376,103 @@ export async function syncMemberByDiscordId(client, discordId) {
   return syncSingleMemberProfile(member, client);
 }
 
+async function collectGuildChannelAndRoleMetadata(guild, { forceFetch = false } = {}) {
+  if (!guild) {
+    return {
+      availableChannels: [],
+      availableVoiceChannels: [],
+      availableCategories: [],
+      availableRoles: [],
+    };
+  }
+
+  if (forceFetch || guild.channels.cache.size === 0) {
+    await guild.channels.fetch().catch(() => {});
+  }
+  if (forceFetch || guild.roles.cache.size === 0) {
+    await guild.roles.fetch().catch(() => {});
+  }
+
+  const allChannels = [...guild.channels.cache.values()];
+
+  const availableChannels = allChannels
+    .filter((ch) => ch.isTextBased() && !ch.isThread() && !ch.isVoiceBased())
+    .sort((a, b) => (a.rawPosition ?? 0) - (b.rawPosition ?? 0))
+    .map((ch) => ({ id: ch.id, name: ch.name, parentId: ch.parentId || '' }))
+    .slice(0, 200);
+
+  const availableVoiceChannels = allChannels
+    .filter((ch) => ch.isVoiceBased())
+    .sort((a, b) => (a.rawPosition ?? 0) - (b.rawPosition ?? 0))
+    .map((ch) => ({ id: ch.id, name: ch.name, parentId: ch.parentId || '' }))
+    .slice(0, 100);
+
+  const availableCategories = allChannels
+    .filter((ch) => ch.type === ChannelType.GuildCategory)
+    .sort((a, b) => (a.rawPosition ?? 0) - (b.rawPosition ?? 0))
+    .map((ch) => ({ id: ch.id, name: ch.name }))
+    .slice(0, 80);
+
+  const availableRoles = [...guild.roles.cache.values()]
+    .filter((r) => r.name !== '@everyone' && !r.managed)
+    .sort((a, b) => (b.position || 0) - (a.position || 0))
+    .map((r) => ({ id: r.id, name: r.name }))
+    .slice(0, 120);
+
+  return {
+    availableChannels,
+    availableVoiceChannels,
+    availableCategories,
+    availableRoles,
+  };
+}
+
+export async function syncGuildChannelsAndRoles(client, guildOverride = null, { forceFetch = false, ignoreAuth = false } = {}) {
+  const cfg = getBotConfig();
+  const guild = guildOverride || getActiveGuild(client);
+  if (!guild) return null;
+  if (!ignoreAuth && (!cfg.connected || !isGuildAuthorized(guild.id))) {
+    return null;
+  }
+
+  const {
+    availableChannels,
+    availableVoiceChannels,
+    availableCategories,
+    availableRoles,
+  } = await collectGuildChannelAndRoleMetadata(guild, { forceFetch });
+
+  const knownBots = [...getKnownBotIds()];
+  const cfgChanged =
+    cfg.activeGuildId !== guild.id ||
+    cfg.activeGuildName !== guild.name ||
+    !sameStringArray(cfg.knownBotIds || [], knownBots) ||
+    !sameSimpleJson(cfg.availableChannels || [], availableChannels) ||
+    !sameSimpleJson(cfg.availableVoiceChannels || [], availableVoiceChannels) ||
+    !sameSimpleJson(cfg.availableCategories || [], availableCategories) ||
+    !sameSimpleJson(cfg.availableRoles || [], availableRoles);
+
+  if (cfgChanged) {
+    await updateBotConfig({
+      activeGuildId: guild.id,
+      activeGuildName: guild.name,
+      knownBotIds: knownBots,
+      availableChannels,
+      availableVoiceChannels,
+      availableCategories,
+      availableRoles,
+    });
+  }
+
+  return {
+    changed: cfgChanged,
+    channelsCount: availableChannels.length,
+    voiceCount: availableVoiceChannels.length,
+    categoriesCount: availableCategories.length,
+    rolesCount: availableRoles.length,
+  };
+}
+
 export async function syncGuildProfiles(client, explicitGuild = null) {
   const cfg = getBotConfig();
   const guild = explicitGuild || getActiveGuild(client);
@@ -553,51 +650,10 @@ export async function syncGuildProfiles(client, explicitGuild = null) {
     await batch.commit();
   }
 
-  if (guild.channels.cache.size === 0) {
-    await guild.channels.fetch().catch(() => {});
-  }
-
-  const availableChannels = guild.channels.cache
-    .filter((ch) => ch.isTextBased() && !ch.isThread() && !ch.isVoiceBased())
-    .map((ch) => ({ id: ch.id, name: ch.name, parentId: ch.parentId || '' }))
-    .slice(0, 80);
-
-  const availableVoiceChannels = guild.channels.cache
-    .filter((ch) => ch.isVoiceBased())
-    .map((ch) => ({ id: ch.id, name: ch.name, parentId: ch.parentId || '' }))
-    .slice(0, 60);
-
-  const availableCategories = guild.channels.cache
-    .filter((ch) => ch.type === ChannelType.GuildCategory)
-    .map((ch) => ({ id: ch.id, name: ch.name }))
-    .slice(0, 40);
-
-  const availableRoles = guild.roles.cache
-    .filter((r) => r.name !== '@everyone' && !r.managed)
-    .map((r) => ({ id: r.id, name: r.name }))
-    .slice(0, 40);
-
-  const knownBots = [...getKnownBotIds()];
-  const cfgChanged =
-    cfg.activeGuildId !== guild.id ||
-    cfg.activeGuildName !== guild.name ||
-    !sameStringArray(cfg.knownBotIds || [], knownBots) ||
-    !sameSimpleJson(cfg.availableChannels || [], availableChannels) ||
-    !sameSimpleJson(cfg.availableVoiceChannels || [], availableVoiceChannels) ||
-    !sameSimpleJson(cfg.availableCategories || [], availableCategories) ||
-    !sameSimpleJson(cfg.availableRoles || [], availableRoles);
-
-  if (cfgChanged) {
-    await updateBotConfig({
-      activeGuildId: guild.id,
-      activeGuildName: guild.name,
-      knownBotIds: knownBots,
-      availableChannels,
-      availableVoiceChannels,
-      availableCategories,
-      availableRoles,
-    });
-  }
+  const metaRes = await syncGuildChannelsAndRoles(client, guild, {
+    forceFetch: true,
+    ignoreAuth: true,
+  });
 
   const humanCount = entries.filter((e) => !e.isBot).length;
   return {
@@ -605,14 +661,61 @@ export async function syncGuildProfiles(client, explicitGuild = null) {
     syncedGods,
     botCount: discoveredBotCount,
     humanCount,
-    channelsCount: availableChannels.length,
-    rolesCount: availableRoles.length,
+    channelsCount: metaRes?.channelsCount || 0,
+    rolesCount: metaRes?.rolesCount || 0,
     guildName: guild.name,
   };
 }
 
 export function registerProfileSyncListeners(client) {
-  client.on('guildMemberAdd', async (member) => {
+  let metadataSyncTimer = null;
+  const scheduleChannelRoleSync = (guild, delayMs = 1000) => {
+    if (!guild?.id) return;
+    const cfg = getBotConfig();
+    if (!cfg.connected || !isGuildAuthorized(guild.id)) return;
+    if (metadataSyncTimer) clearTimeout(metadataSyncTimer);
+    metadataSyncTimer = setTimeout(() => {
+      metadataSyncTimer = null;
+      syncGuildChannelsAndRoles(client, guild, { forceFetch: false }).catch((err) => {
+        console.error('[ProfileSync] Realtime channel/role sync error:', err.message);
+      });
+    }, delayMs);
+  };
+
+  const onChannelCreate = (channel) => scheduleChannelRoleSync(channel?.guild);
+  const onChannelDelete = (channel) => scheduleChannelRoleSync(channel?.guild);
+  const onChannelUpdate = (oldCh, newCh) => {
+    if (!newCh?.guild) return;
+    if (
+      oldCh?.name !== newCh?.name ||
+      oldCh?.parentId !== newCh?.parentId ||
+      oldCh?.type !== newCh?.type ||
+      oldCh?.rawPosition !== newCh?.rawPosition
+    ) {
+      scheduleChannelRoleSync(newCh.guild);
+    }
+  };
+  const onRoleCreate = (role) => scheduleChannelRoleSync(role?.guild);
+  const onRoleDelete = (role) => scheduleChannelRoleSync(role?.guild);
+  const onRoleUpdate = (oldRole, newRole) => {
+    if (!newRole?.guild) return;
+    if (
+      oldRole?.name !== newRole?.name ||
+      oldRole?.position !== newRole?.position ||
+      oldRole?.managed !== newRole?.managed
+    ) {
+      scheduleChannelRoleSync(newRole.guild);
+    }
+  };
+
+  client.on('channelCreate', onChannelCreate);
+  client.on('channelDelete', onChannelDelete);
+  client.on('channelUpdate', onChannelUpdate);
+  client.on('roleCreate', onRoleCreate);
+  client.on('roleDelete', onRoleDelete);
+  client.on('roleUpdate', onRoleUpdate);
+
+  const onMemberAdd = async (member) => {
     try {
       const cfg = getBotConfig();
       if (!cfg.connected || !cfg.autoSyncAvatars) return;
@@ -620,17 +723,17 @@ export function registerProfileSyncListeners(client) {
     } catch (err) {
       console.error('[ProfileSync] guildMemberAdd error:', err.message);
     }
-  });
+  };
 
-  client.on('guildMemberRemove', async (member) => {
+  const onMemberRemove = async (member) => {
     try {
       await db.collection('staff').doc(member.id).delete().catch(() => {});
     } catch {
       // Non-blocking cleanup
     }
-  });
+  };
 
-  client.on('guildMemberUpdate', async (_oldMember, newMember) => {
+  const onMemberUpdate = async (_oldMember, newMember) => {
     try {
       const cfg = getBotConfig();
       if (!cfg.connected || !cfg.autoSyncAvatars) return;
@@ -638,9 +741,9 @@ export function registerProfileSyncListeners(client) {
     } catch (err) {
       console.error('[ProfileSync] guildMemberUpdate error:', err.message);
     }
-  });
+  };
 
-  client.on('userUpdate', async (_oldUser, newUser) => {
+  const onUserUpdate = async (_oldUser, newUser) => {
     try {
       const cfg = getBotConfig();
       if (!cfg.connected || !cfg.autoSyncAvatars) return;
@@ -651,9 +754,9 @@ export function registerProfileSyncListeners(client) {
     } catch (err) {
       console.error('[ProfileSync] userUpdate error:', err.message);
     }
-  });
+  };
 
-  client.on('presenceUpdate', async (oldPresence, newPresence) => {
+  const onPresenceUpdate = async (oldPresence, newPresence) => {
     try {
       const member = newPresence?.member;
       if (!member || member.user?.bot) return;
@@ -722,15 +825,41 @@ export function registerProfileSyncListeners(client) {
     } catch {
       // Non-blocking presence update
     }
-  });
+  };
+
+  client.on('guildMemberAdd', onMemberAdd);
+  client.on('guildMemberRemove', onMemberRemove);
+  client.on('guildMemberUpdate', onMemberUpdate);
+  client.on('userUpdate', onUserUpdate);
+  client.on('presenceUpdate', onPresenceUpdate);
 
   const interval = setInterval(() => {
     const cfg = getBotConfig();
-    if (!cfg.connected || !cfg.autoSyncAvatars) return;
-    syncGuildProfiles(client).catch((err) =>
-      console.error('[ProfileSync] periodic sync error:', err.message)
-    );
+    if (!cfg.connected) return;
+    if (cfg.autoSyncAvatars) {
+      syncGuildProfiles(client).catch((err) =>
+        console.error('[ProfileSync] periodic sync error:', err.message)
+      );
+    } else {
+      syncGuildChannelsAndRoles(client, null, { forceFetch: true }).catch((err) =>
+        console.error('[ProfileSync] periodic channel/role sync error:', err.message)
+      );
+    }
   }, FULL_SYNC_INTERVAL_MS);
 
-  return () => clearInterval(interval);
+  return () => {
+    clearInterval(interval);
+    if (metadataSyncTimer) clearTimeout(metadataSyncTimer);
+    client.off('channelCreate', onChannelCreate);
+    client.off('channelDelete', onChannelDelete);
+    client.off('channelUpdate', onChannelUpdate);
+    client.off('roleCreate', onRoleCreate);
+    client.off('roleDelete', onRoleDelete);
+    client.off('roleUpdate', onRoleUpdate);
+    client.off('guildMemberAdd', onMemberAdd);
+    client.off('guildMemberRemove', onMemberRemove);
+    client.off('guildMemberUpdate', onMemberUpdate);
+    client.off('userUpdate', onUserUpdate);
+    client.off('presenceUpdate', onPresenceUpdate);
+  };
 }

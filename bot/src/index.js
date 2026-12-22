@@ -18,6 +18,10 @@ import {
   isUserCachedAsRegistered,
   startGuildRegistryListener,
 } from './guildRegistry.js';
+import {
+  handleGuildReactionAdd,
+  handleGuildReactionInteraction,
+} from './guildReactionRegister.js';
 
 const token = process.env.DISCORD_TOKEN;
 if (!token) {
@@ -31,6 +35,7 @@ const FULL_INTENTS = [
   GatewayIntentBits.Guilds,
   GatewayIntentBits.GuildMembers,
   GatewayIntentBits.GuildMessages,
+  GatewayIntentBits.GuildMessageReactions,
   GatewayIntentBits.GuildVoiceStates,
   GatewayIntentBits.GuildPresences,
   GatewayIntentBits.MessageContent,
@@ -39,6 +44,7 @@ const FULL_INTENTS = [
 const STANDARD_INTENTS = [
   GatewayIntentBits.Guilds,
   GatewayIntentBits.GuildMessages,
+  GatewayIntentBits.GuildMessageReactions,
   GatewayIntentBits.GuildVoiceStates,
 ];
 
@@ -77,7 +83,7 @@ async function syncAllGuildSlashCommands(client) {
 function createConfiguredClient(intents) {
   const client = new Client({
     intents,
-    partials: [Partials.Channel],
+    partials: [Partials.Channel, Partials.Message, Partials.Reaction, Partials.User],
   });
 
   client.on('error', (err) => {
@@ -93,7 +99,7 @@ function createConfiguredClient(intents) {
     stopConfig = startBotConfigListener(client);
     stopBridge = startWebsiteBridge(client);
     stopProfileSync = registerProfileSyncListeners(client);
-    stopGuildRegistry = startGuildRegistryListener();
+    stopGuildRegistry = startGuildRegistryListener(client);
 
     try {
       const result = await syncGuildProfiles(client);
@@ -113,6 +119,10 @@ function createConfiguredClient(intents) {
   });
 
   registerXpEngine(client);
+
+  client.on('messageReactionAdd', (reaction, user) => {
+    handleGuildReactionAdd(client, reaction, user);
+  });
 
   // Friendly fallback reply when a user @mentions the bot directly in chat
   client.on('messageCreate', async (message) => {
@@ -150,6 +160,10 @@ function createConfiguredClient(intents) {
           `[SlashCommand] /${interaction.commandName} by ${interaction.user.tag} in ${interaction.guild?.name || 'DM'}`
         );
         await handleSlashCommand(interaction);
+        return;
+      }
+
+      if (await handleGuildReactionInteraction(client, interaction)) {
         return;
       }
 

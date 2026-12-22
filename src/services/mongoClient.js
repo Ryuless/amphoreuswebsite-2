@@ -3,13 +3,20 @@ const DB_WRITE_TIMEOUT_MS = 14000;
 const CHAT_POLL_MS = 2500;
 const LIVE_POLL_MS = 12000;
 const COMMUNITY_POLL_MS = 20000;
+const BOT_CONFIG_POLL_MS = 30000;
+const BOT_CONFIG_FAST_POLL_MS = 4000;
 const STATIC_POLL_MS = 60000;
 const MIN_SCHEDULER_TICK_MS = 1200;
+
+let fastBotConfigPolling = false;
 
 function getSubscriptionIntervalMs(querySpec) {
   const col = String(querySpec?.collection || '');
   if (col === 'chatMessages' || col === 'chatThreads') {
     return CHAT_POLL_MS;
+  }
+  if (col === 'system' && querySpec?.docId === 'botConfig') {
+    return fastBotConfigPolling ? BOT_CONFIG_FAST_POLL_MS : BOT_CONFIG_POLL_MS;
   }
   if (
     col === 'friendships' ||
@@ -21,6 +28,23 @@ function getSubscriptionIntervalMs(querySpec) {
     return COMMUNITY_POLL_MS;
   }
   return STATIC_POLL_MS;
+}
+
+export function setFastBotConfigPolling(enabled) {
+  const next = Boolean(enabled);
+  if (fastBotConfigPolling === next) return;
+  fastBotConfigPolling = next;
+  for (const sub of activeSubscriptions.values()) {
+    if (sub.query?.collection === 'system' && sub.query?.docId === 'botConfig') {
+      sub.intervalMs = next ? BOT_CONFIG_FAST_POLL_MS : BOT_CONFIG_POLL_MS;
+      if (next) sub.dirty = true;
+    }
+  }
+  if (next && activeSubscriptions.size > 0 && isDatabaseConfigured()) {
+    runBatchSync();
+  } else {
+    scheduleNextPoll();
+  }
 }
 
 export function isDatabaseConfigured() {

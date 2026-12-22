@@ -17,7 +17,7 @@ import {
   getSiteUrl,
   updateBotConfig,
 } from '../botConfigStore.js';
-import { getMemberAvatarUrl, syncGuildProfiles, syncSingleMemberProfile } from '../profileSync.js';
+import { getMemberAvatarUrl, syncGuildProfiles } from '../profileSync.js';
 import {
   buildAgendaEmbed,
   buildAnnouncementEmbed,
@@ -49,9 +49,10 @@ import {
 } from '../activityTracker.js';
 import {
   buildGuildRegistrationRequiredPayload,
+  completeAdventurerRegistration,
   ensureUserGuildRegistered,
-  markUserGuildRegistered,
 } from '../guildRegistry.js';
+import { syncMemberRankRole } from '../rankRoleSync.js';
 import {
   evaluateReputationTierUpgrade,
   getGuildRankInfo,
@@ -2609,10 +2610,20 @@ export async function handleSlashCommand(interaction) {
       const guildRace = interaction.options.getString('race', true);
       const guildClass = interaction.options.getString('class', true);
       const motto = interaction.options.getString('motto') || `${guildRace} ${guildClass} of Amphoreus.`;
-      const existingSnap = await db.collection('adventurers').doc(interaction.user.id).get();
-      if (existingSnap.exists && existingSnap.data()?.guildRace && existingSnap.data()?.guildClass) {
-        const existing = existingSnap.data();
-        markUserGuildRegistered({ id: interaction.user.id, discordId: interaction.user.id, ...existing });
+
+      const regResult = await completeAdventurerRegistration({
+        client: interaction.client,
+        guild: interaction.guild,
+        member: interaction.member,
+        user: interaction.user,
+        guildRace,
+        guildClass,
+        specialtyNote: motto,
+        registeredVia: 'Discord /guild register',
+      });
+
+      if (regResult.alreadyRegistered && regResult.existing) {
+        const existing = regResult.existing;
         await interaction.editReply({
           embeds: [
             buildNoticeEmbed({
@@ -2632,70 +2643,8 @@ export async function handleSlashCommand(interaction) {
         });
         return;
       }
-      const dayKey = getDayKey();
-      const weekKey = getIsoWeekKey();
-      const avatar = getMemberAvatarUrl(interaction.member, interaction.user);
-      const advDoc = {
-        id: interaction.user.id,
-        discordId: interaction.user.id,
-        username: interaction.user.username,
-        displayName: interaction.member?.displayName || interaction.user.globalName || interaction.user.username,
-        avatar,
-        isBot: false,
-        guildRace,
-        guildClass,
-        guildRank: 'F',
-        rankVerifiedBy: 'Initial Human Registry',
-        rankVerifiedAt: new Date().toISOString(),
-        rankRequest: null,
-        questsCompleted: 0,
-        specialtyNote: motto,
-        registeredAt: new Date().toISOString(),
-        dailyProgress: { dateKey: dayKey, chatCount: 0, voiceMinutes: 0, commandsCount: 1, claimedIds: [] },
-        weeklyProgress: { weekKey, chatCount: 0, voiceMinutes: 0, commandsCount: 1, claimedIds: [] },
-        oneTimeClaimedIds: [],
-        _serverSyncedAt: FieldValue.serverTimestamp(),
-      };
-      await db.collection('adventurers').doc(interaction.user.id).set(advDoc, { merge: true });
-      markUserGuildRegistered(advDoc);
-      const godIdentity = interaction.member
-        ? resolveMemberGodIdentity(interaction.member, cfg.roles)
-        : null;
-      const roleIds = interaction.member?.roles?.cache
-        ? interaction.member.roles.cache.filter((r) => r.name !== '@everyone').map((r) => r.id)
-        : [];
-      const starterCoins = ['Human', 'Dwaft'].includes(guildRace) ? 265 : 250;
-      const lbRef = db.collection('leaderboard').doc(interaction.user.id);
-      await db.runTransaction(async (tx) => {
-        const snap = await tx.get(lbRef);
-        const cur = snap.exists ? snap.data() : {};
-        const prevUnlocked = Array.isArray(cur.unlockedTitles) ? cur.unlockedTitles : [];
-        tx.set(
-          lbRef,
-          {
-            discordId: interaction.user.id,
-            username: interaction.user.username,
-            displayName: advDoc.displayName,
-            avatar,
-            tier: godIdentity?.tier || cur.tier || 'Mortal',
-            hasGodRole: godIdentity ? godIdentity.hasGodRole : Boolean(cur.hasGodRole),
-            discordRoleIds: roleIds.length ? roleIds : cur.discordRoleIds || [],
-            guildRace,
-            guildClass,
-            guildRank: cur.guildRank || 'F',
-            coins: (cur.coins ?? 0) + starterCoins,
-            reputation: Math.min(1000, (cur.reputation ?? 0) + 25),
-            unlockedTitles: prevUnlocked,
-            equippedTitleId: cur.equippedTitleId || '',
-            updatedAt: new Date().toISOString(),
-            _serverSyncedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true }
-        );
-      });
-      if (interaction.member) {
-        await syncSingleMemberProfile(interaction.member).catch(() => {});
-      }
+
+      const { advDoc, starterCoins } = regResult;
 
       const embed = buildSuccessEmbed({
         section: 'Adventurer Guild',
@@ -2854,10 +2803,18 @@ export async function handleSlashCommand(interaction) {
         },
         { merge: true }
       );
+      const targetMember = interaction.guild
+        ? await interaction.guild.members.fetch(targetUser.id).catch(() => null)
+        : null;
+      await syncMemberRankRole(interaction.client, {
+        discordId: targetUser.id,
+        member: targetMember,
+        guild: interaction.guild,
+        rankId: targetRank,
+        reason: `/guild promote by ${verifierName}`,
+      }).catch(() => {});
+
       if (isHigherGuildRank(prevRank, targetRank)) {
-        const targetMember = interaction.guild
-          ? await interaction.guild.members.fetch(targetUser.id).catch(() => null)
-          : null;
         const oldRankMeta = getGuildRankInfo(prevRank);
         const newRankMeta = getGuildRankInfo(targetRank);
         notifyTierUp(interaction.client, {

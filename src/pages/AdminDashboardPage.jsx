@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Activity, ArrowUpRight, Award, BarChart3, Calendar, Clock, Crown, Database, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Trophy, Volume2 } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
+import { setFastBotConfigPolling } from '../services/mongoClient';
 import { GOD_HIERARCHY } from '../data/seedData';
 import AmphoreusLogo from '../components/AmphoreusLogo';
 import CustomSelect from '../components/CustomSelect';
@@ -14,6 +15,7 @@ import TierBadge, { GodBadge } from '../components/TierBadge';
 import ToggleSwitch from '../components/ToggleSwitch';
 import { formatVoiceDuration, getDayKey, getIsoWeekKey } from '../utils/activityStatsHelpers';
 import { stripDiscordEmoji } from '../utils/discordAuth';
+import { GUILD_CLASSES, GUILD_RACES, GUILD_RANK_LADDER } from '../utils/reputationHelpers';
 
 const TABS = [
   {
@@ -276,6 +278,11 @@ function BotSettingsPanel({
   setDraftPatch,
 }) {
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setFastBotConfigPolling(true);
+    return () => setFastBotConfigPolling(false);
+  }, []);
   const cfg = {
     ...botConfig,
     ...draftPatch,
@@ -291,6 +298,7 @@ function BotSettingsPanel({
           : [],
     channels: { ...(botConfig.channels || {}), ...(draftPatch.channels || {}) },
     roles: { ...(botConfig.roles || {}), ...(draftPatch.roles || {}) },
+    rankRoles: { ...(botConfig.rankRoles || {}), ...(draftPatch.rankRoles || {}) },
   };
   const setCfg = (updaterOrObj) => {
     setDraftPatch((prevDraft) => {
@@ -309,11 +317,12 @@ function BotSettingsPanel({
               : [],
         channels: { ...(botConfig.channels || {}), ...(prevDraft.channels || {}) },
         roles: { ...(botConfig.roles || {}), ...(prevDraft.roles || {}) },
+        rankRoles: { ...(botConfig.rankRoles || {}), ...(prevDraft.rankRoles || {}) },
       };
       const nextFull = typeof updaterOrObj === 'function' ? updaterOrObj(currentCfg) : updaterOrObj;
       const nextDraft = { ...prevDraft };
       for (const [k, v] of Object.entries(nextFull || {})) {
-        if (k === 'channels' || k === 'roles') {
+        if (k === 'channels' || k === 'roles' || k === 'rankRoles') {
           const baseNested = botConfig[k] || {};
           const patchNested = { ...(prevDraft[k] || {}) };
           for (const [nk, nv] of Object.entries(v || {})) {
@@ -523,6 +532,46 @@ function BotSettingsPanel({
     }));
   };
 
+  const handleRankRoleChange = (rankId, value) => {
+    setCfg((prev) => ({
+      ...prev,
+      rankRoles: { ...prev.rankRoles, [rankId]: value },
+    }));
+  };
+
+  const rankRoleSelectOptions = [
+    { value: '', label: '-- Tidak Ada Role Rank --', hint: 'Kosongkan jika rank ini tidak memberi role' },
+    ...availableRoles.map((r) => {
+      const cleanName = stripDiscordEmoji(r.name) || r.name;
+      return {
+        value: r.id,
+        label: `@${cleanName}`,
+        hint: `Role ID ${r.id}`,
+      };
+    }),
+  ];
+
+  const textChannelSelectOptions = [
+    { value: '', label: '-- Pilih Text Channel --', hint: 'Pilih channel dari server Discord' },
+    ...availableChannels.map((ch) => {
+      const cleanName = stripDiscordEmoji(ch.name) || ch.name;
+      return {
+        value: ch.id,
+        label: `#${cleanName}`,
+        hint: `Channel ID ${ch.id}`,
+      };
+    }),
+  ];
+
+  const reactionPresetOptions = [
+    { value: 'check', label: 'Check Mark (:white_check_mark:)', hint: 'Default aman di semua server' },
+    { value: 'shield', label: 'Shield (:shield:)', hint: 'Tema Guild / Pelindung' },
+    { value: 'swords', label: 'Crossed Swords (:crossed_swords:)', hint: 'Tema Adventurer / Petarung' },
+    { value: 'scroll', label: 'Scroll (:scroll:)', hint: 'Tema Piagam / Pendaftaran' },
+    { value: 'crown', label: 'Crown (:crown:)', hint: 'Tema Kerajaan / Sanctum' },
+    { value: 'star', label: 'Star (:star:)', hint: 'Bintang Emas' },
+  ];
+
   const saveAll = async (e) => {
     e.preventDefault();
     if (saving) return;
@@ -567,6 +616,18 @@ function BotSettingsPanel({
         chatDmCooldownSeconds: Math.max(0, Number(cfg.chatDmCooldownSeconds ?? 60) || 0),
         chatDmTemplate: cfg.chatDmTemplate,
         autoRoleMemberId: cfg.autoRoleMemberId || '',
+        rankRoleSyncEnabled: cfg.rankRoleSyncEnabled !== false,
+        rankRoleExclusive: cfg.rankRoleExclusive !== false,
+        rankRoles: cfg.rankRoles || {},
+        reactionRegisterEnabled: Boolean(cfg.reactionRegisterEnabled),
+        reactionRegisterFlow: cfg.reactionRegisterFlow || 'interactive',
+        reactionRegisterAnyEmoji: Boolean(cfg.reactionRegisterAnyEmoji),
+        guildRegistrationMessageId: String(cfg.guildRegistrationMessageId || '').trim(),
+        guildRegistrationEmoji: String(cfg.guildRegistrationEmoji || 'check').trim() || 'check',
+        reactionDefaultRace: cfg.reactionDefaultRace || 'Human',
+        reactionDefaultClass: cfg.reactionDefaultClass || 'Swordman',
+        reactionRegisterTitle: cfg.reactionRegisterTitle || '',
+        reactionRegisterDescription: cfg.reactionRegisterDescription || '',
         channels: cfg.channels,
         roles: cfg.roles,
       });
@@ -589,12 +650,16 @@ function BotSettingsPanel({
             Kelola koneksi server, pantau status & latency realtime, atur Welcome Chat, Goodbye Chat (dengan
             deteksi Bot/Manusia), serta Server Boost Highlight secara langsung.
           </p>
+          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '6px' }}>
+            Tersinkron realtime: {availableChannels.length} chat · {availableVoiceChannels.length} voice ·{' '}
+            {availableCategories.length} kategori · {availableRoles.length} role
+          </div>
         </div>
 
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button type="button" className="action-outline" onClick={() => triggerBotAction('SYNC_GUILD')}>
             <RefreshCw size={14} />
-            <span>Sync Avatars & Server</span>
+            <span>Sync Channel, Role &amp; Server</span>
           </button>
           {botConfig.connected ? (
             <button
@@ -1234,6 +1299,289 @@ function BotSettingsPanel({
             onChange={(val) => setCfg({ ...cfg, autoPostOutbox: val })}
             label="Auto-Post Konten Website ke Discord"
           />
+        </div>
+      </div>
+
+      {/* 8. Auto-Role Adventurer Guild Rank (F -> SSS) */}
+      <div style={{ padding: '24px 0', borderTop: '1px solid var(--rule-hairline)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Award size={13} /> Auto-Role Per Rank Adventurer
+            </span>
+            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Sinkronisasi Role Discord Rank (F - SSS)</h3>
+            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
+              Bot otomatis memberikan Role Discord yang sesuai ketika citizen mendaftar (`Rank F`), naik rank lewat
+              verifikasi GOD di website maupun `/guild promote`, atau saat melakukan sinkronisasi massal.
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+            <ToggleSwitch
+              checked={cfg.rankRoleSyncEnabled !== false}
+              onChange={(val) => setCfg({ ...cfg, rankRoleSyncEnabled: val })}
+              label="Aktifkan Auto-Role Rank"
+            />
+            <button
+              type="button"
+              className="action-outline"
+              style={{ padding: '7px 14px', fontSize: '0.78rem' }}
+              onClick={() => triggerBotAction('SYNC_ALL_RANK_ROLES')}
+            >
+              <RefreshCw size={13} />
+              <span>Sync Semua Role Rank</span>
+            </button>
+          </div>
+        </div>
+
+        <div style={{ marginTop: '12px' }}>
+          <ToggleSwitch
+            compact
+            checked={cfg.rankRoleExclusive !== false}
+            onChange={(val) => setCfg({ ...cfg, rankRoleExclusive: val })}
+            label="Hapus Role Rank Sebelumnya Saat Naik Rank"
+            hint="Jika aktif, role rank lama otomatis dilepas ketika warga dipromosikan ke rank baru"
+          />
+        </div>
+
+        <div className="rank-role-grid">
+          {GUILD_RANK_LADDER.map((rankMeta) => {
+            const currentVal = cfg.rankRoles?.[rankMeta.id] || '';
+            const matchedRole = availableRoles.find((r) => r.id === currentVal);
+            return (
+              <div key={rankMeta.id} className="rank-role-card">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
+                  <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <span
+                      style={{
+                        width: '8px',
+                        height: '8px',
+                        borderRadius: '50%',
+                        background: rankMeta.color,
+                        display: 'inline-block',
+                      }}
+                    />
+                    {rankMeta.label} ({rankMeta.tierName})
+                  </span>
+                  {matchedRole && (
+                    <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)', fontWeight: 600 }}>
+                      @{stripDiscordEmoji(matchedRole.name) || matchedRole.name}
+                    </span>
+                  )}
+                </div>
+
+                {availableRoles.length > 0 && (
+                  <div style={{ marginBottom: '8px' }}>
+                    <CustomSelect
+                      value={currentVal}
+                      onChange={(val) => handleRankRoleChange(rankMeta.id, val)}
+                      options={rankRoleSelectOptions}
+                      placeholder={`Pilih Role ${rankMeta.label}...`}
+                    />
+                  </div>
+                )}
+
+                <input
+                  id={`bs-rank-role-${rankMeta.id}`}
+                  list={availableRoles.length > 0 ? 'discord-role-list' : undefined}
+                  className="field-line mono"
+                  style={{ fontSize: '0.78rem', padding: '7px 4px' }}
+                  value={currentVal}
+                  onChange={(e) => handleRankRoleChange(rankMeta.id, e.target.value)}
+                  placeholder={`Role ID ${rankMeta.label}`}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 9. Adventurer Guild Registration via Discord Message Reaction */}
+      <div style={{ padding: '24px 0', borderTop: '1px solid var(--rule-hairline)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Sparkles size={13} /> Discord Reaction Onboarding
+            </span>
+            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Daftar Adventurer Guild via Reaction Chat</h3>
+            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
+              Citizen dapat mendaftar ke Adventurer Guild hanya dengan menekan <strong>Reaction</strong> pada pesan
+              tertentu di Discord. Pilih channel lalu klik kirim pesan otomatis atau tempel Message ID yang sudah ada.
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+            <ToggleSwitch
+              checked={Boolean(cfg.reactionRegisterEnabled)}
+              onChange={(val) => setCfg({ ...cfg, reactionRegisterEnabled: val })}
+              label="Aktifkan Daftar via Reaction"
+            />
+            <button
+              type="button"
+              className="action-primary"
+              style={{ padding: '8px 14px', fontSize: '0.78rem' }}
+              onClick={async () => {
+                setDraftPatch((prev) => {
+                  const next = { ...prev };
+                  delete next.guildRegistrationMessageId;
+                  return next;
+                });
+                await triggerBotAction('DEPLOY_GUILD_REGISTER_MESSAGE', {
+                  channelId: cfg.channels?.guildRegistration || '',
+                  title: cfg.reactionRegisterTitle || '',
+                  description: cfg.reactionRegisterDescription || '',
+                  emoji: cfg.guildRegistrationEmoji || 'check',
+                });
+              }}
+            >
+              <Send size={13} />
+              <span>Kirim Pesan Pendaftaran ke Channel</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="inline-form-grid" style={{ marginTop: '14px' }}>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-ch-guildreg">Channel Chat Pendaftaran</label>
+            {availableChannels.length > 0 && (
+              <div style={{ marginBottom: '6px' }}>
+                <CustomSelect
+                  value={cfg.channels?.guildRegistration || ''}
+                  onChange={(val) => handleChannelChange('guildRegistration', val)}
+                  options={textChannelSelectOptions}
+                  placeholder="Pilih Channel Pendaftaran..."
+                />
+              </div>
+            )}
+            <input
+              id="bs-ch-guildreg"
+              list={availableChannels.length > 0 ? 'discord-channel-list' : undefined}
+              className="field-line mono"
+              value={cfg.channels?.guildRegistration || ''}
+              onChange={(e) => handleChannelChange('guildRegistration', e.target.value)}
+              placeholder="Channel ID untuk pesan reaction"
+            />
+          </div>
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-rx-msgid">Message ID Target Reaction</label>
+            <input
+              id="bs-rx-msgid"
+              className="field-line mono"
+              value={cfg.guildRegistrationMessageId || ''}
+              onChange={(e) => setCfg({ ...cfg, guildRegistrationMessageId: e.target.value })}
+              placeholder="Otomatis terisi saat klik Kirim Pesan, atau tempel ID pesan"
+            />
+            <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
+              {cfg.guildRegistrationMessageId
+                ? `Memantau Message ID: ${cfg.guildRegistrationMessageId}`
+                : 'Belum ada Message ID aktif — klik "Kirim Pesan Pendaftaran ke Channel" setelah memilih channel.'}
+            </span>
+          </div>
+        </div>
+
+        <div className="inline-form-grid" style={{ paddingTop: '8px' }}>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-rx-emoji-preset">Preset Emoji Pemicu Reaction</label>
+            <CustomSelect
+              id="bs-rx-emoji-preset"
+              value={
+                reactionPresetOptions.some((o) => o.value === (cfg.guildRegistrationEmoji || 'check'))
+                  ? cfg.guildRegistrationEmoji || 'check'
+                  : 'check'
+              }
+              onChange={(val) => setCfg({ ...cfg, guildRegistrationEmoji: val })}
+              options={reactionPresetOptions}
+            />
+          </div>
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-rx-emoji-custom">Atau Custom Emoji / Emoji ID</label>
+            <input
+              id="bs-rx-emoji-custom"
+              className="field-line mono"
+              value={cfg.guildRegistrationEmoji || ''}
+              onChange={(e) => setCfg({ ...cfg, guildRegistrationEmoji: e.target.value })}
+              placeholder="check, shield, atau <:nama:1234567890>"
+            />
+          </div>
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-rx-flow">Alur Saat User Klik Reaction</label>
+            <CustomSelect
+              id="bs-rx-flow"
+              value={cfg.reactionRegisterFlow || 'interactive'}
+              onChange={(val) => setCfg({ ...cfg, reactionRegisterFlow: val })}
+              options={[
+                {
+                  value: 'interactive',
+                  label: 'Pilih Ras & Class Interaktif (Rekomendasi)',
+                  hint: 'Kirim menu pilihan Ras & Class (DM atau tombol privat di channel)',
+                },
+                {
+                  value: 'instant',
+                  label: 'Daftar Langsung Otomatis (Instant Rank F)',
+                  hint: 'Langsung sahkan pakai Ras & Class default di bawah tanpa menu tambahan',
+                },
+              ]}
+            />
+          </div>
+        </div>
+
+        <div className="inline-form-grid" style={{ paddingTop: '8px' }}>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-rx-race">Ras Default (Pre-select / Mode Instant)</label>
+            <CustomSelect
+              id="bs-rx-race"
+              value={cfg.reactionDefaultRace || 'Human'}
+              onChange={(val) => setCfg({ ...cfg, reactionDefaultRace: val })}
+              options={GUILD_RACES.map((r) => ({ value: r.id, label: r.label, hint: r.trait }))}
+            />
+          </div>
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-rx-class">Class Default (Pre-select / Mode Instant)</label>
+            <CustomSelect
+              id="bs-rx-class"
+              value={cfg.reactionDefaultClass || 'Swordman'}
+              onChange={(val) => setCfg({ ...cfg, reactionDefaultClass: val })}
+              options={GUILD_CLASSES.map((c) => ({ value: c.id, label: c.label, hint: c.trait }))}
+            />
+          </div>
+
+          <div className="field-stack" style={{ justifyContent: 'center' }}>
+            <ToggleSwitch
+              compact
+              checked={Boolean(cfg.reactionRegisterAnyEmoji)}
+              onChange={(val) => setCfg({ ...cfg, reactionRegisterAnyEmoji: val })}
+              label="Izinkan Reaction Emoji Apa Saja"
+              hint="Jika aktif, emoji apapun pada Message ID target memicu pendaftaran"
+            />
+          </div>
+        </div>
+
+        <div className="inline-form-grid" style={{ paddingTop: '8px' }}>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-rx-title">Judul Embed Pesan Pendaftaran</label>
+            <input
+              id="bs-rx-title"
+              className="field-line"
+              value={cfg.reactionRegisterTitle || ''}
+              onChange={(e) => setCfg({ ...cfg, reactionRegisterTitle: e.target.value })}
+              placeholder="Pendaftaran Amphoreus Adventurer Guild"
+            />
+          </div>
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-rx-desc">Deskripsi Pesan Pendaftaran</label>
+            <input
+              id="bs-rx-desc"
+              className="field-line"
+              value={cfg.reactionRegisterDescription || ''}
+              onChange={(e) => setCfg({ ...cfg, reactionRegisterDescription: e.target.value })}
+              placeholder="Berikan reaction pada pesan ini untuk mendaftar..."
+            />
+          </div>
         </div>
       </div>
 

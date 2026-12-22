@@ -168,6 +168,33 @@ export const INITIAL_BOT_CONFIG = {
   // Auto-role for human newcomers
   autoRoleMemberId: '',
 
+  // Auto-role per Adventurer Guild Rank (F -> SSS)
+  rankRoleSyncEnabled: true,
+  rankRoleExclusive: true,
+  rankRoles: {
+    F: '',
+    E: '',
+    D: '',
+    C: '',
+    B: '',
+    A: '',
+    S: '',
+    SS: '',
+    SSS: '',
+  },
+
+  // Adventurer Guild Registration via Discord Message Reaction
+  reactionRegisterEnabled: false,
+  reactionRegisterFlow: 'interactive',
+  reactionRegisterAnyEmoji: false,
+  guildRegistrationMessageId: '',
+  guildRegistrationEmoji: 'check',
+  reactionDefaultRace: 'Human',
+  reactionDefaultClass: 'Swordman',
+  reactionRegisterTitle: 'Pendaftaran Amphoreus Adventurer Guild',
+  reactionRegisterDescription:
+    'Berikan reaction pada pesan ini untuk mendaftar ke Amphoreus Adventurer Guild, memilih Ras & Class, dan mendapatkan Role Rank awal secara otomatis.',
+
   channels: {
     announcements: '',
     events: '',
@@ -178,6 +205,7 @@ export const INITIAL_BOT_CONFIG = {
     boostHighlight: '',
     levelUp: '',
     tierUp: '',
+    guildRegistration: '',
     botLogs: '',
   },
   roles: {

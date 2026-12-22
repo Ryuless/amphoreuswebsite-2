@@ -34,6 +34,7 @@ import {
   subscribeCollection,
   subscribeWhereCollection,
   subscribeDoc,
+  triggerImmediateSync,
 } from '../services/mongoClient';
 import {
   buildDiscordOAuthUrl,
@@ -589,6 +590,7 @@ export function AmphoreusProvider({ children }) {
             ...docData,
             channels: { ...prev.channels, ...(docData.channels || {}) },
             roles: { ...prev.roles, ...(docData.roles || {}) },
+            rankRoles: { ...(prev.rankRoles || {}), ...(docData.rankRoles || {}) },
           }));
         },
         handleErr
@@ -2236,6 +2238,14 @@ export function AmphoreusProvider({ children }) {
         })
       );
 
+      if (databaseEnabled && /^\d{17,22}$/.test(String(resolvedUser.discordId || ''))) {
+        queueBotOutbox('SYNC_RANK_ROLE', {
+          discordId: resolvedUser.discordId,
+          rankId: already?.guildRank || 'F',
+          reason: 'Website Guild Registration',
+        }).catch(() => {});
+      }
+
       notify(`Pendaftaran selesai! Ras ${guildRace} · Class ${guildClass} · Rank F (+${starterCoins} Coins, +25 Rep).`, 'success');
       return true;
     },
@@ -2391,22 +2401,24 @@ export function AmphoreusProvider({ children }) {
       const nextRankMeta = getGuildRankMeta(finalRank);
       const prevRankIdx = GUILD_RANK_LADDER.findIndex((r) => r.id === prevRankMeta.id);
       const nextRankIdx = GUILD_RANK_LADDER.findIndex((r) => r.id === nextRankMeta.id);
-      if (
-        databaseEnabled &&
-        botConfigRef.current?.tierUpNotifyEnabled !== false &&
-        nextRankIdx > prevRankIdx &&
-        /^\d{17,22}$/.test(String(discordId || ''))
-      ) {
-        queueBotOutbox('TIER_UP_NOTIFY', {
+      if (databaseEnabled && /^\d{17,22}$/.test(String(discordId || ''))) {
+        queueBotOutbox('SYNC_RANK_ROLE', {
           discordId,
-          username: adv.username || memberRec?.username || '',
-          displayName: adv.displayName,
-          avatar: adv.avatar,
-          tierKind: 'Adventurer Guild Rank',
-          oldTier: `${prevRankMeta.label} (${prevRankMeta.tierName})`,
-          newTier: `${nextRankMeta.label} (${nextRankMeta.tierName})`,
-          note: approvedReq.reviewNote,
+          rankId: finalRank,
+          reason: `Website Rank Verified by ${verifierName}`,
         }).catch(() => {});
+        if (botConfigRef.current?.tierUpNotifyEnabled !== false && nextRankIdx > prevRankIdx) {
+          queueBotOutbox('TIER_UP_NOTIFY', {
+            discordId,
+            username: adv.username || memberRec?.username || '',
+            displayName: adv.displayName,
+            avatar: adv.avatar,
+            tierKind: 'Adventurer Guild Rank',
+            oldTier: `${prevRankMeta.label} (${prevRankMeta.tierName})`,
+            newTier: `${nextRankMeta.label} (${nextRankMeta.tierName})`,
+            note: approvedReq.reviewNote,
+          }).catch(() => {});
+        }
       }
 
       setActivityStats((prev) =>
@@ -3831,6 +3843,7 @@ export function AmphoreusProvider({ children }) {
         ...patch,
         channels: { ...(latest.channels || {}), ...(patch.channels || {}) },
         roles: { ...(latest.roles || {}), ...(patch.roles || {}) },
+        rankRoles: { ...(latest.rankRoles || {}), ...(patch.rankRoles || {}) },
         updatedBy: actorName,
         updatedAt: nowIso,
       };
@@ -3843,6 +3856,7 @@ export function AmphoreusProvider({ children }) {
           ...patch,
           ...(patch.channels ? { channels: nextConfig.channels } : {}),
           ...(patch.roles ? { roles: nextConfig.roles } : {}),
+          ...(patch.rankRoles ? { rankRoles: nextConfig.rankRoles } : {}),
           updatedBy: actorName,
           updatedAt: nowIso,
         };
@@ -3886,6 +3900,14 @@ export function AmphoreusProvider({ children }) {
           requestedByDiscordId: resolvedUser?.discordId || '',
         });
         setDatabaseError(null);
+        if (
+          ['SYNC_GUILD', 'DEPLOY_GUILD_REGISTER_MESSAGE', 'CONNECT_GUILD', 'DISCONNECT_GUILD', 'SYNC_ALL_RANK_ROLES'].includes(
+            actionType
+          )
+        ) {
+          setTimeout(() => triggerImmediateSync('system'), 2000);
+          setTimeout(() => triggerImmediateSync('system'), 4500);
+        }
         notify(`Dispatched ${actionType} to Discord Bot.`, 'success');
         return true;
       } catch (err) {

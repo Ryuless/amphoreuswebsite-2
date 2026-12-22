@@ -415,6 +415,7 @@ function getSyncCacheTtlMs(item) {
   const col = String(item?.collection || '');
   if (!col || col === 'chatMessages' || col === 'chatThreads' || col === 'botOutbox') return 0;
   if (col === 'system' && item?.docId === 'dbMetrics') return 0;
+  if (col === 'system' && item?.docId === 'botConfig') return 3_000;
   if (col === 'system' && (item?.docId === 'botStatus' || item?.docId === 'activityStats')) return 8_000;
   if (col === 'leaderboard' || col === 'adventurers' || col === 'friendships') return 12_000;
   return 30_000;

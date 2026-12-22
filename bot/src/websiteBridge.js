@@ -19,6 +19,9 @@ import {
   updateBotConfig,
 } from './botConfigStore.js';
 import { syncGuildProfiles, syncMemberByDiscordId } from './profileSync.js';
+import { syncAllAdventurerRankRoles, syncMemberRankRole } from './rankRoleSync.js';
+import { ensureUserGuildRegistered } from './guildRegistry.js';
+import { deployGuildRegistrationMessage } from './guildReactionRegister.js';
 import {
   flushActivityStats,
   getRecentlyActiveMemberIds,
@@ -622,8 +625,23 @@ export function startWebsiteBridge(client) {
       });
 
       // Auto-role for human newcomers (never auto-assign member role to bots)
-      if (!isBot && cfg.autoRoleMemberId) {
-        await member.roles.add(cfg.autoRoleMemberId).catch(() => {});
+      if (!isBot) {
+        if (cfg.autoRoleMemberId) {
+          await member.roles.add(cfg.autoRoleMemberId).catch(() => {});
+        }
+        const { registered, adventurer } = await ensureUserGuildRegistered(member.id).catch(() => ({
+          registered: false,
+          adventurer: null,
+        }));
+        if (registered && adventurer?.guildRank) {
+          await syncMemberRankRole(client, {
+            discordId: member.id,
+            member,
+            guild: member.guild,
+            rankId: adventurer.guildRank,
+            reason: 'Rejoin Adventurer Rank Restore',
+          }).catch(() => {});
+        }
       }
 
       if (!cfg.welcomeMessageEnabled) return;
@@ -844,13 +862,65 @@ export function startWebsiteBridge(client) {
 
             if (type === 'SYNC_GUILD') {
               const res = await syncGuildProfiles(client);
+              const rankRes = await syncAllAdventurerRankRoles(client).catch(() => ({ updated: 0 }));
               await publishStatusHeartbeat(client);
               await publishBotLog(
                 client,
                 'Website Admin Synced Guild',
-                `Triggered by **${payload?.requestedBy || 'Admin'}**. Synced ${res.syncedMembers} members & ${res.syncedGods} GODs.`
+                `Triggered by **${payload?.requestedBy || 'Admin'}**. Synced ${res.syncedMembers} members, ${res.syncedGods} GODs, and ${rankRes.updated || 0} rank roles.`
               );
               await change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() });
+              continue;
+            }
+
+            if (type === 'SYNC_RANK_ROLE') {
+              const syncRes = await syncMemberRankRole(client, {
+                discordId: payload?.discordId || '',
+                rankId: payload?.rankId || 'F',
+                reason: payload?.reason || 'Website Rank Sync',
+              });
+              await change.doc.ref.delete().catch(() =>
+                change.doc.ref.update({
+                  status: syncRes.ok ? 'dispatched' : 'skipped',
+                  dispatchedAt: new Date().toISOString(),
+                })
+              );
+              continue;
+            }
+
+            if (type === 'SYNC_ALL_RANK_ROLES') {
+              const rankRes = await syncAllAdventurerRankRoles(client);
+              await publishBotLog(
+                client,
+                'Bulk Rank Role Sync Completed',
+                `Triggered by **${payload?.requestedBy || 'Admin'}**. Checked **${rankRes.total}** adventurers: **${rankRes.updated}** updated, **${rankRes.skipped}** already synced/unconfigured, **${rankRes.failed}** failed.`
+              );
+              await change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() });
+              continue;
+            }
+
+            if (type === 'DEPLOY_GUILD_REGISTER_MESSAGE') {
+              const deployRes = await deployGuildRegistrationMessage(client, {
+                channelId: payload?.channelId || '',
+                title: payload?.title || '',
+                description: payload?.description || '',
+                emoji: payload?.emoji || '',
+                requestedBy: payload?.requestedBy || 'Admin',
+              });
+              if (deployRes.ok) {
+                await publishBotLog(
+                  client,
+                  'Reaction Guild Registration Message Deployed',
+                  `Triggered by **${payload?.requestedBy || 'Admin'}** in <#${deployRes.channelId}> (Message ID: \`${deployRes.messageId}\`).`
+                );
+                await change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() });
+              } else {
+                await change.doc.ref.update({
+                  status: 'failed',
+                  error: deployRes.error || 'Deploy message failed',
+                  dispatchedAt: new Date().toISOString(),
+                });
+              }
               continue;
             }
 
