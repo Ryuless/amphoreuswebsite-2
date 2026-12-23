@@ -2252,7 +2252,8 @@ export async function handleSlashCommand(interaction) {
       const cur = snap.exists ? snap.data() : {};
       const curChat = cur.chatXp ?? Math.round((cur.xp || 0) * 0.56);
       const curVoice = cur.voiceXp ?? Math.max(0, (cur.xp || 0) - curChat);
-      const curTotal = cur.xp ?? curChat + curVoice;
+      const curGame = Math.max(0, Number(cur.gameXp) || 0);
+      const curTotal = cur.xp ?? curChat + curVoice + curGame;
       prevLevel = cur.level || computeLevelFromXp(curTotal);
 
       const nextChat =
@@ -2268,7 +2269,7 @@ export async function handleSlashCommand(interaction) {
             ? Math.max(0, curVoice + Math.round(amount / 2))
             : curVoice;
 
-      nextXp = nextChat + nextVoice;
+      nextXp = nextChat + nextVoice + curGame;
       nextLevel = computeLevelFromXp(nextXp);
       tx.set(
         ref,

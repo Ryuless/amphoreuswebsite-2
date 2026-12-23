@@ -126,12 +126,13 @@ async function awardMemberStats(
 
     const prevChat = existing.chatXp ?? Math.round((existing.xp || 0) * 0.56);
     const prevVoice = existing.voiceXp ?? Math.max(0, (existing.xp || 0) - prevChat);
-    const prevTotal = existing.xp ?? prevChat + prevVoice;
+    const prevGame = Math.max(0, Number(existing.gameXp) || 0);
+    const prevTotal = existing.xp ?? prevChat + prevVoice + prevGame;
 
     prevLevel = existing.level || computeLevelFromXp(prevTotal);
     const nextChat = Math.max(0, prevChat + chatXpDelta);
     const nextVoice = Math.max(0, prevVoice + voiceXpDelta);
-    nextXp = nextChat + nextVoice;
+    nextXp = nextChat + nextVoice + prevGame;
     nextLevel = computeLevelFromXp(nextXp);
     guildRank = existing.guildRank || 'F';
 

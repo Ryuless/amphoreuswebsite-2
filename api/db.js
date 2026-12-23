@@ -18,6 +18,9 @@ const ALLOWED_COLLECTIONS = new Set([
   'chatMessages',
   'botOutbox',
   'system',
+  'rpgPlayers',
+  'rpgAuctions',
+  'rpgWorld',
 ]);
 
 const JAK_DATE_FMT = new Intl.DateTimeFormat('en-CA', {

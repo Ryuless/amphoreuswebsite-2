@@ -1,6 +1,6 @@
 # Panduan Setup & Deployment — Amphoreus Universe
 
-Dokumen ini menjelaskan langkah lengkap menyiapkan **Website Komunitas (`src/` + `api/db.js`)** dan **Amphoreus Oracle Discord Bot (`bot/`)** di lingkungan lokal maupun production (**Vercel** + **Bot Hosting**).
+Dokumen ini menjelaskan langkah lengkap menyiapkan **Website Komunitas (`src/` + `api/db.js`)**, **Amphoreus Oracle Bot (`bot/`)**, dan **Amphoreus Isekai Chronicles Bot Game (`game-bot/`)** di lingkungan lokal maupun production (**Vercel** + **Bot Hosting**).
 
 > **Catatan Keamanan Penting:**
 > Jangan pernah menulis, menempelkan, atau meng-commit token Discord, password database, connection string MongoDB asli, atau Atlas API keys ke dalam dokumentasi maupun repository Git. Selalu simpan kredensial hanya di file `.env` lokal (yang sudah masuk `.gitignore`) atau di menu **Environment Variables** milik platform hosting Anda.
@@ -25,8 +25,13 @@ Jalankan instalasi untuk **Website** (root repository) dan **Discord Bot** (`bot
 # 1. Dependensi Website & Serverless API (dari root folder)
 npm install
 
-# 2. Dependensi Discord Bot
+# 2. Dependensi Discord Bot Utama
 cd bot
+npm install
+cd ..
+
+# 3. Dependensi Bot Game #2 (MMO-RPG Fantasy Isekai)
+cd game-bot
 npm install
 cd ..
 ```
@@ -136,6 +141,23 @@ MONGODB_DB_NAME=amphoreus
 
 > Catatan pembacaan env oleh `bot/src/db.js`: Selain membaca environment variables dari panel hosting, bot juga otomatis mencari file `.env`, `.env.local`, `.env.production`, `bot.env`, `config.env`, `mongo.env`, maupun `env.txt` pada direktori kerja aktif dan folder `bot/`.
 
+### C. `game-bot/.env` (Bot #2 — MMO-RPG Fantasy Isekai)
+Salin dari [`game-bot/.env.example`](./game-bot/.env.example). **Gunakan aplikasi bot Discord yang berbeda dari Bot Utama (`bot/`), namun arahkan `MONGODB_URI` dan `MONGODB_DB_NAME` ke database MongoDB yang SAMA:**
+
+```env
+# Kredensial Bot Game #2 (isi GAME_BOT_TOKEN atau DISCORD_TOKEN)
+GAME_BOT_TOKEN=<your_game_bot_token>
+GAME_BOT_CLIENT_ID=<your_game_bot_client_id>
+DISCORD_GUILD_ID=<your_discord_guild_id>
+
+# URL publik website untuk link & thumbnail embed Discord
+WEBSITE_URL=http://localhost:5173
+
+# Koneksi MongoDB Atlas (harus menunjuk ke cluster & DB yang sama: amphoreus)
+MONGODB_URI=mongodb+srv://<username>:<password>@<cluster-host>/
+MONGODB_DB_NAME=amphoreus
+```
+
 ---
 
 ## 6. Menjalankan di Lingkungan Lokal
@@ -147,14 +169,16 @@ npm run dev
 - Website berjalan di `http://localhost:5173`.
 - Plugin dev pada [`vite.config.js`](./vite.config.js) otomatis memasang handler [`api/db.js`](./api/db.js) pada rute `/api/db` dan memuat variabel environment server (`MONGODB_URI`, `MONGODB_DB_NAME`, dan `ATLAS_*`) dari root `.env`.
 
-### Menjalankan Discord Bot
+### Menjalankan Discord Bot Utama (`bot/`) & Bot Game #2 (`game-bot/`)
 ```bash
+# Terminal 1: Jalankan Bot Utama
 cd bot
+npm run deploy   # Opsional: registrasi 25 command bot utama
+npm start
 
-# Registrasi 25 slash commands ke server Discord (opsional karena bot juga auto-sync saat clientReady)
-npm run deploy
-
-# Menjalankan bot
+# Terminal 2: Jalankan Bot Game #2 (folder terpisah)
+cd game-bot
+npm run deploy   # Opsional: registrasi 18 command RPG (auto-sync saat start)
 npm start
 ```
 
@@ -188,14 +212,13 @@ Setelah website dan bot sama-sama online dan terhubung ke MongoDB:
    - *(Opsional)* `ATLAS_PUBLIC_KEY`, `ATLAS_PRIVATE_KEY`, `ATLAS_PROJECT_ID`
 4. Pastikan URL domain Vercel sudah terdaftar di **Discord Developer Portal -> OAuth2 -> Redirects**, lalu lakukan **Redeploy** agar variabel `VITE_*` ter-inject ke bundle produksi.
 
-### B. Deploy Discord Bot (Contoh: bot-hosting.net / Pterodactyl)
-1. Panel hosting umumnya menjalankan `node /home/container/index.js`. Karena itu, pastikan isi folder `bot/` diletakkan langsung di root `/home/container/`:
-   - `bot/index.js` -> `/home/container/index.js` *(entry point yang memuat `./src/index.js`)*
-   - `bot/package.json` & `bot/package-lock.json`
-   - `bot/src/` *(seluruh modul bot)*
-   - `bot/assets/` *(aset gambar bot)*
-2. Set nilai rahasia melalui tab **Startup / Environment Variables** di panel hosting atau unggah file `.env` / `env.txt` langsung ke `/home/container/` (minimal berisi `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID`, `WEBSITE_URL`, `MONGODB_URI`, dan `MONGODB_DB_NAME`).
-3. Jalankan instalasi package di panel hosting lalu **Start / Restart** server bot.
+### B. Deploy Bot Utama (`bot/`) & Bot Game (`game-bot/`) ke Hosting Terpisah
+Setiap bot (`bot/` dan `game-bot/`) dijalankan pada instance container terpisah (misalnya 2 server terpisah di **bot-hosting.net** / Pterodactyl):
+1. Panel hosting umumnya menjalankan `node /home/container/index.js`. Untuk **Bot Utama**, letakkan isi folder `bot/` langsung ke root `/home/container/` server ke-1 (`bot/index.js`, `bot/package.json`, `bot/src/`, `bot/assets/`). Untuk **Bot Game #2**, letakkan isi folder `game-bot/` langsung ke root `/home/container/` server ke-2 (`game-bot/index.js`, `game-bot/package.json`, `game-bot/src/`, `game-bot/assets/`).
+2. Set nilai rahasia masing-masing melalui tab **Startup / Environment Variables** atau unggah `.env` / `env.txt` ke `/home/container/`:
+   - Bot #1 (`bot/`): `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID`, `WEBSITE_URL`, `MONGODB_URI`, `MONGODB_DB_NAME`.
+   - Bot #2 (`game-bot/`): `GAME_BOT_TOKEN` (atau `DISCORD_TOKEN`), `GAME_BOT_CLIENT_ID` (atau `DISCORD_CLIENT_ID`), `DISCORD_GUILD_ID`, `WEBSITE_URL`, `MONGODB_URI`, `MONGODB_DB_NAME`.
+3. Jalankan instalasi package (`npm install`) di masing-masing panel hosting lalu **Start / Restart** kedua bot.
 
 ---
 
@@ -209,8 +232,9 @@ npm run lint
 # Uji production build Vite (dist/)
 npm run build
 
-# Cek sintaks file entry bot
+# Cek sintaks seluruh file bot utama & bot game
 node --check bot/src/index.js
+node --check game-bot/src/index.js
 ```
 
 ### Kendala Umum & Solusinya

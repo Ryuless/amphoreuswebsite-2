@@ -19,11 +19,18 @@
 |   Amphoreus Oracle Bot (Node)     | <----------------------------------------> |     MongoDB Atlas     |
 |  bot/index.js -> bot/src/         |                                            |  Database: amphoreus  |
 +-----------------------------------+                                            +-----------------------+
+                                                                                             ^
+                                                                                             |
++-----------------------------------+      Unified Coins, EXP & Guild Data      +-----------+-----------+
+|  Amphoreus Isekai RPG Bot (Node)  | <---------------------------------------->|  Shared Collections   |
+|  game-bot/index.js -> game-bot/src|                                           |  rpgPlayers / Auctions|
++-----------------------------------+                                           +-----------------------+
 ```
 
 - **Website Komunitas (`src/`)**: Dibangun dengan React 19, Vite 8, dan `lucide-react` menggunakan History API routing (`/guild`, `/leaderboard`, `/wiki`, dll.) tanpa hash `/#/...`, mendukung tema otomatis Light/Dark mengikuti perangkat, serta drawer pengaturan & live chat.
-- **API Gateway (`api/db.js`)**: Endpoint serverless tunggal di `/api/db` (otomatis terpasang juga saat `npm run dev` via `vite.config.js`) dengan whitelist 16 koleksi, cache baca terkelola, pelacakan Read/Write/Latency web, serta metrik opsional MongoDB Atlas Admin API v2.
-- **Amphoreus Oracle Bot (`bot/`)**: Bot Discord modular ESM (`"type": "module"`) yang membaca & menyinkronkan profil Discord, status online/DND/idle/invisible, channel/kategori, voice session, XP Engine, role Rank Guild (`F`–`SSS`), notifikasi level/tier, serta antrean `botOutbox` secara realtime melalui MongoDB Change Streams.
+- **API Gateway (`api/db.js`)**: Endpoint serverless tunggal di `/api/db` (otomatis terpasang juga saat `npm run dev` via `vite.config.js`) dengan whitelist 19 koleksi, cache baca terkelola, pelacakan Read/Write/Latency web, serta metrik opsional MongoDB Atlas Admin API v2.
+- **Amphoreus Oracle Bot — Bot Utama (`bot/`)**: Bot Discord modular ESM (`"type": "module"`) yang membaca & menyinkronkan profil Discord, status online/DND/idle/invisible, channel/kategori, voice session, XP Engine (`chatXp` + `voiceXp`), role Rank Guild (`F`–`SSS`), notifikasi level/tier, serta antrean `botOutbox` secara realtime.
+- **Amphoreus Isekai Chronicles — Bot Game #2 (`game-bot/`)**: Bot MMO-RPG Fantasy Isekai terpisah penuh dari folder `bot/` yang memanfaatkan data **Ras, Class, Tier, Rank, Coins, dan EXP** warga secara realtime ke `leaderboard` & `adventurers`, sambil menghadirkan **Quest Isekai eksklusif** dan **Stat Tempur Ras/Class terpisah** dari bot utama.
 
 ---
 
@@ -39,9 +46,14 @@
 - **GOD Admin Dashboard**: Panel manajemen data realtime, pengaturan **Setting Bot** (channel dispatch, cakupan deteksi XP per channel/kategori, mapping role Rank `F`–`SSS`, pengaturan reaction register, template pesan dengan 40+ variabel dinamis), dan **MongoDB Monitor**.
 
 ### Amphoreus Oracle Discord Bot (`bot/`)
-- **XP Engine & Activity Scope**: Menghitung Chat XP (dengan cooldown anti-spam) dan Voice XP per menit di voice channel; deteksi dapat dibatasi ke daftar Channel ID atau Category ID tertentu lewat Admin Dashboard.
+- **XP Engine & Activity Scope**: Menghitung Chat XP (dengan cooldown anti-spam) dan Voice XP per menit di voice channel sambil menjaga `gameXp` dari bot game tetap utuh; deteksi dapat dibatasi ke daftar Channel ID atau Category ID tertentu lewat Admin Dashboard.
 - **Guild Reaction Registration & Rank Auto-Role**: Kirim pesan pendaftaran reaction dari Setting Bot; member menekan reaction -> menjalani wizard pop-up **Ras -> Class -> Verifikasi -> ID Card (beserta kirim DM)** -> jumlah reaction dikembalikan ke `1`, serta role Discord Rank `F`–`SSS` tersinkronisasi otomatis.
 - **Notifikasi Otomatis & Dispatch**: Pengiriman embed terpisah untuk *Welcome*, *Goodbye*, *Server Boost*, *Naik Level*, *Naik Tier*, *Live Chat DM*, serta dispatch dari website (`Event`, `Agenda`, `Annocement`, `Galery`).
+
+### Amphoreus Isekai Chronicles Discord Bot (`game-bot/`)
+- **Sinkronisasi Identitas, Keuangan & EXP Terpadu**: Menggunakan data terdaftar `Ras`, `Class`, `Tier`, `Rank`, `Coins`, dan `EXP`/`Level` secara langsung tanpa akun terpisah. Segala pendapatan Coins & `gameXp` dari berburu, Dungeon, Gacha, Lelang, dan Job langsung tersinkron ke saldo & leaderboard utama.
+- **Stat Tempur & Quest Isekai Terpisah**: Bonus tempur Ras (`Human`, `Elf`, `Dwaft`, `Demon`, `Angel`) dan Class (`Swordman`, `Archery`, `Mage`, `Alchemist`, `Blacksmith`) dirancang khusus untuk battle RPG (ATK, MATK, DEF, SPD, CRIT, Evasion, Lifesteal, Forge/Alchemy perks), dan memiliki papan Quest Harian/Mingguan/Bulanan tersendiri (`/rpg-quest`).
+- **Fitur MMO-RPG Lengkap (18 Slash Commands + Tombol Interaktif)**: Peta 6 Wilayah + Cuaca Dinamis + Resource Gather (`/map`), Monster Liar Turn-Based (`/hunt`), Menara Dungeon Floor System + Floor Guardian Boss (`/dungeon`), World Boss Global (`/worldboss`), Colosseum PvP Turn-Based (`/duel`), Active & Passive Skills (`/skills`), Inventory & Gear (`/inventory`), Bazaar Diskon Tier/NPC (`/shop`), Royal Forge Enhance +1..+15 & Craft (`/forge`), Meja Alkimia (`/brew`), 6 Profesi & Mastery (`/job`), NPC Affinity Lv.1..10 (`/npc`), Gacha Banner dengan Pity (`/gacha`), dan Balai Lelang Pemain dengan Escrow & Refund otomatis (`/auction`).
 
 ---
 
@@ -131,6 +143,32 @@ amphoreuswebsite-2/
 │       │   └── index.js        # Definisi & handler 25 slash commands
 │       └── ui/
 │           └── amphoreusEmbeds.js # Builder embed terstandarisasi & ikon bot
+├── game-bot/                   # Bot #2 MMO-RPG Fantasy Isekai (folder terpisah)
+│   ├── index.js                # Entry point hosting (/home/container/index.js)
+│   ├── package.json            # Dependensi & script bot game
+│   ├── .env.example            # Template environment bot game (tanpa rahasia)
+│   ├── assets/                 # Aset logo bot game
+│   └── src/
+│       ├── index.js            # Boot client Discord bot #2, auto-sync command & sweeper
+│       ├── db.js               # Multi-env loader, koneksi MongoDB & shared botConfig
+│       ├── userBridge.js       # Jembatan wallet Coins, gameXp/EXP & guild gating
+│       ├── statsEngine.js      # Mesin kalkulasi stat tempur Ras/Class/Tier/Rank/Gear
+│       ├── worldData.js        # 6 wilayah dunia, cuaca dinamis & 20+ monster liar
+│       ├── rpgCatalog.js       # Katalog item, resep craft/brew, skill, banner & job
+│       ├── skillsEngine.js     # Upgrade SP & pasang slot Active/Passive skills
+│       ├── questEngine.js      # Quest Harian, Mingguan & Bulanan khusus game-bot
+│       ├── npcData.js          # 5 NPC kerajaan dengan dialog, gift & Affinity Lv.1-10
+│       ├── economyEngine.js    # Shop, Bazaar, Enhance +1..+15, Craft, Brew, Gather, Job
+│       ├── auctionEngine.js    # Balai lelang pemain (Bid/Buyout/Escrow/Auto-Refund)
+│       ├── gachaEngine.js      # Mesin Gacha Banner & pelacakan Pity Epic/Legendary+
+│       ├── worldBossEngine.js  # Raid World Boss global & papan kontribusi damage
+│       ├── dungeonEngine.js    # Menara Dungeon Tower of Amphoreus & Floor Boss
+│       ├── combatEngine.js     # Mesin Turn-Based Battle (Hunt/Dungeon/WorldBoss/PvP)
+│       ├── deploy-commands.js  # Script registrasi 18 slash commands bot game
+│       ├── commands/
+│       │   └── index.js        # Definisi & handler 18 slash commands + autocomplete
+│       └── ui/
+│           └── rpgEmbeds.js    # Builder embed RPG terstandarisasi
 ├── public/                     # Aset statis publik (logo website, favicon, ikon bot)
 ├── src/
 │   ├── App.jsx                 # Shell aplikasi & routing halaman
@@ -152,10 +190,11 @@ amphoreuswebsite-2/
 
 ## Koleksi MongoDB (`amphoreus`)
 
-API server (`/api/db`) hanya mengizinkan akses ke 16 koleksi resmi berikut:
+API server (`/api/db`) hanya mengizinkan akses ke 19 koleksi resmi berikut:
 - `staff`, `leaderboard`, `adventurers`, `titles`, `quests`, `reputationLogs`
 - `events`, `agenda`, `announcements`, `gallery`, `gamesConnections`
 - `friendships`, `chatThreads`, `chatMessages`, `botOutbox`, `system`
+- `rpgPlayers`, `rpgAuctions`, `rpgWorld` *(data profil tempur, lelang pemain & World Boss untuk `game-bot/`)*
 
 ---
 
@@ -163,4 +202,4 @@ API server (`/api/db`) hanya mengizinkan akses ke 16 koleksi resmi berikut:
 
 - **Jangan pernah menyimpan atau meng-commit** nilai nyata untuk `MONGODB_URI`, `DISCORD_TOKEN`, `DISCORD_CLIENT_SECRET`, `ATLAS_PRIVATE_KEY`, atau file `.env` / `bot.env` / `env.txt`.
 - Variabel server sensitif (`MONGODB_URI`, `ATLAS_PUBLIC_KEY`, `ATLAS_PRIVATE_KEY`) **tidak boleh** diberi prefix `VITE_` agar tidak ikut ter-bundle ke kode browser klien.
-- Seluruh contoh konfigurasi pada repositori ini menggunakan placeholder kosong di [`.env.example`](./.env.example) dan [`bot/.env.example`](./bot/.env.example).
+- Seluruh contoh konfigurasi pada repositori ini menggunakan placeholder kosong di [`.env.example`](./.env.example), [`bot/.env.example`](./bot/.env.example), dan [`game-bot/.env.example`](./game-bot/.env.example).

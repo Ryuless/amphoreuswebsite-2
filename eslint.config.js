@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'bot/node_modules']),
+  globalIgnores(['dist', 'bot/node_modules', 'game-bot/node_modules']),
   {
     files: ['src/**/*.{js,jsx}'],
     extends: [
@@ -19,7 +19,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['bot/**/*.js'],
+    files: ['bot/**/*.js', 'game-bot/**/*.js'],
     extends: [js.configs.recommended],
     languageOptions: {
       globals: globals.node,

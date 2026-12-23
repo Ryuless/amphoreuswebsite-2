@@ -518,6 +518,9 @@ export default function LeaderboardPage() {
                           ['Chat Points', `${(selectedCitizen.chatXp || 0).toLocaleString()} XP`],
                           ['Total Messages', (selectedCitizen.messages || 0).toLocaleString()],
                           ['Voice Points', `${(selectedCitizen.voiceXp || 0).toLocaleString()} XP`],
+                          ...((selectedCitizen.gameXp || 0) > 0
+                            ? [['Isekai RPG XP', `${(selectedCitizen.gameXp || 0).toLocaleString()} XP`]]
+                            : []),
                           ['Voice Lounge Time', `${Math.floor((selectedCitizen.voiceMinutes || 0) / 60)}h ${(selectedCitizen.voiceMinutes || 0) % 60}m`],
                           ['Amphoreus Coins', `${(selectedCitizen.coins ?? 250).toLocaleString()} Coins`],
                           [
