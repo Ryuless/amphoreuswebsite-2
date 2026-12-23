@@ -40,7 +40,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -101,7 +101,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
@@ -1907,32 +1907,50 @@
 }
 
 /* ---------- Slide-Over Inspection Drawers & Modals ---------- */
+html:has(.scrim-center, .scrim-backdrop, [aria-modal="true"], .loading-scene-veil:not(.is-exiting)),
+html:has(.scrim-center, .scrim-backdrop, [aria-modal="true"], .loading-scene-veil:not(.is-exiting)) body,
+html.modal-scroll-locked,
+body.modal-scroll-locked {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
 .scrim-backdrop {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100dvh;
   z-index: 95;
   background: rgba(15, 13, 11, 0.56);
   backdrop-filter: blur(6px);
   display: flex;
   justify-content: flex-end;
+  overscroll-behavior: none;
 }
 
 .scrim-center {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
   z-index: 95;
   background: rgba(15, 13, 11, 0.65);
   backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .side-drawer {
   width: min(520px, 100vw);
-  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border-radius: 20px 0 0 20px;
   background: var(--surface-drawer);
   color: var(--ink-primary);
@@ -1943,8 +1961,11 @@
 
 .center-sheet {
   width: min(680px, 100%);
-  max-height: 88vh;
+  max-height: calc(100dvh - 40px);
+  margin: auto;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border-radius: 18px;
   background: var(--surface-drawer);
   color: var(--ink-primary);
@@ -1955,8 +1976,11 @@
 
 .lightbox-frame {
   width: min(1080px, 100%);
-  max-height: 92vh;
+  max-height: calc(100dvh - 40px);
+  margin: auto;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border-radius: 18px;
   background: var(--surface-ink);
   color: var(--ink-on-dark);
@@ -2520,6 +2544,8 @@
   z-index: 88;
   max-height: 260px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 6px;
   border-radius: 14px;
   background: var(--surface-popover);
@@ -3772,6 +3798,8 @@ html[data-theme='dark'] .rep-badge {
   background: var(--surface-base);
   color: var(--ink-primary);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   transition: opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -5057,6 +5085,8 @@ html[data-motion='reduced'] .reveal-block {
 .live-chat-thread-list {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   margin-top: 10px;
   display: flex;
   flex-direction: column;
@@ -5180,6 +5210,8 @@ html[data-motion='reduced'] .reveal-block {
 .live-chat-messages {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -5885,7 +5917,12 @@ html[data-theme='dark'] .live-chat-check.is-read {
   .center-sheet {
     padding: 20px 16px;
     border-radius: 16px;
-    max-height: 90vh;
+    max-height: calc(100dvh - 24px);
+  }
+
+  .lightbox-frame {
+    padding: 18px 14px;
+    max-height: calc(100dvh - 24px);
   }
 
   .toast-notice {

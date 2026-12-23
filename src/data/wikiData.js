@@ -139,10 +139,11 @@ export const WIKI_WEBSITE_MODULES = [
     access: 'Terdaftar Guild',
     iconKey: 'Gamepad2',
     summary:
-      'Direktori UID lintas game untuk mencari rekan mabar atau guild antar warga Amphoreus melalui pop-up registrasi UID yang rapi.',
+      'Direktori identitas game lintas genre dengan form dinamis sesuai data resmi tiap game: RPG & Co-op, Competitive, hingga Minecraft.',
     highlights: [
-      'Mendukung status LFP (Looking For Party), LFG (Looking For Guild), maupun Solo Play.',
-      'Untuk game kompetitif (Valorant, MLBB, Honor of Kings), tersedia pilihan preferensi bermain Competitive atau Fun.',
+      'Game RPG (Honkai: Star Rail, Genshin Impact, Wuthering Waves, Zenless Zone Zero, Arknights: Endfield, Silver Palace) mencatat UID, Server Region resmi game tersebut, Highlighted Char, Co-op Notes, serta status LFP/LFG/Solo Play.',
+      'Game Competitive (Mobile Legends, Valorant, Honor of Kings, League of Legends, CS2, Apex, Dota 2, PUBG Mobile, Overwatch 2, dll.) mencatat ID, In-Game Username, Server Region, High Rank resmi, Mode Game, gaya bermain Competitive/Fun, dan Party Notes.',
+      'Minecraft mencatat Username / Gamertag#ID, Edition (Java/Bedrock/Crossplay), Server IP / Realm, Versi & Mode World, serta Co-op Notes.',
     ],
   },
   {

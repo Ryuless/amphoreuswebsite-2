@@ -1,29 +1,33 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Gamepad2, Lock, MessageCircle, Plus, Search, Swords, Trash2, User, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
+import {
+  CORE_GAMES,
+  GAME_CATEGORIES,
+  isCompetitiveCategory,
+  resolveGameMeta,
+} from '../data/gameCatalog';
 import { canViewTargetProfile } from '../utils/friendHelpers';
 import CustomSelect from '../components/CustomSelect';
+import ModalPortal from '../components/ModalPortal';
 import TierBadge, { GodBadge } from '../components/TierBadge';
 import ToggleSwitch from '../components/ToggleSwitch';
 import { UserStatusDot, UserStatusPill } from '../components/UserStatusDot';
 
-const GAMES = [
+const CORE_FILTER_TABS = [
   'All',
   'Honkai: Star Rail',
   'Genshin Impact',
   'Wuthering Waves',
-  'Valorant',
-  'Mobile Legends (MLBB)',
-  'Honor of Kings (HoK)',
   'Zenless Zone Zero',
-  'Minecraft SMP',
-];
-
-const COMPETITIVE_GAMES = new Set([
-  'Valorant',
+  'Arknights: Endfield',
+  'Silver Palace',
   'Mobile Legends (MLBB)',
+  'Valorant',
   'Honor of Kings (HoK)',
-]);
+  'League of Legends',
+  'Minecraft',
+];
 
 const STATUS_FILTERS = [
   { id: 'all', label: 'All Status' },
@@ -42,6 +46,97 @@ function getConnectionStatuses(item) {
     lfp,
     lfg,
     solo: solo || (!lfp && !lfg),
+  };
+}
+
+function buildFormDefaults(gameId = 'Honkai: Star Rail') {
+  const meta = resolveGameMeta(gameId);
+  if (meta.category === GAME_CATEGORIES.MINECRAFT) {
+    return {
+      gameSelection: 'Minecraft',
+      customGameName: '',
+      uid: '',
+      serverRegion: 'Java Edition',
+      inGameUsername: '',
+      highRank: '',
+      gameMode: meta.modes?.[0] || 'Survival SMP',
+      highlightedChar: '',
+      serverIp: '',
+      minecraftEdition: meta.editions?.[0]?.value || 'Java Edition',
+      minecraftVersion: '1.21.4',
+      lookingForParty: true,
+      lookingForGuild: false,
+      soloPlay: false,
+      playPreference: '',
+      note: '',
+    };
+  }
+  if (meta.category === GAME_CATEGORIES.COMPETITIVE) {
+    return {
+      gameSelection: meta.isCustom ? '__custom_competitive__' : meta.id,
+      customGameName: '',
+      uid: '',
+      serverRegion: meta.servers?.[0]?.value || 'Asia / SEA',
+      inGameUsername: '',
+      highRank: meta.ranks?.[0]?.value || 'Unranked',
+      gameMode: meta.modes?.[0] || 'Ranked',
+      highlightedChar: '',
+      serverIp: '',
+      minecraftEdition: '',
+      minecraftVersion: '',
+      lookingForParty: true,
+      lookingForGuild: false,
+      soloPlay: false,
+      playPreference: 'Competitive',
+      note: '',
+    };
+  }
+  return {
+    gameSelection: meta.id,
+    customGameName: '',
+    uid: '',
+    serverRegion: meta.servers?.[0]?.value || 'Asia',
+    inGameUsername: '',
+    highRank: '',
+    gameMode: '',
+    highlightedChar: '',
+    serverIp: '',
+    minecraftEdition: '',
+    minecraftVersion: '',
+    lookingForParty: true,
+    lookingForGuild: false,
+    soloPlay: false,
+    playPreference: '',
+    note: '',
+  };
+}
+
+function getCategoryBadgeLabel(category) {
+  if (category === GAME_CATEGORIES.COMPETITIVE) return 'Competitive Squad';
+  if (category === GAME_CATEGORIES.MINECRAFT) return 'Minecraft Sandbox';
+  return 'RPG & Co-op';
+}
+
+function renderDetailSummary(item) {
+  const meta = resolveGameMeta(item.game);
+  if (meta.category === GAME_CATEGORIES.COMPETITIVE) {
+    const ign = item.inGameUsername;
+    const rank = item.highRank;
+    const mode = item.gameMode;
+    const headline = [ign ? `IGN: ${ign}` : '', rank, mode].filter(Boolean).join(' · ') || item.roleOrMain || 'Competitive Player';
+    return { headline, note: item.note };
+  }
+  if (meta.category === GAME_CATEGORIES.MINECRAFT) {
+    const edition = item.minecraftEdition || item.serverRegion || 'Java Edition';
+    const ver = item.minecraftVersion ? `v${item.minecraftVersion}` : '';
+    const mode = item.gameMode || '';
+    const headline = [edition, ver, mode].filter(Boolean).join(' · ') || item.roleOrMain || 'Survival SMP';
+    return { headline, note: item.note };
+  }
+  const char = item.highlightedChar || item.roleOrMain;
+  return {
+    headline: char ? `Showcase: ${char}` : 'Co-op Open Squad',
+    note: item.note,
   };
 }
 
@@ -67,21 +162,37 @@ export default function GamesConnectionPage() {
   const [copiedId, setCopiedId] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [inspectPlayer, setInspectPlayer] = useState(null);
+  const [form, setForm] = useState(() => buildFormDefaults('Honkai: Star Rail'));
 
-  const [form, setForm] = useState({
-    game: 'Honkai: Star Rail',
-    uid: '',
-    serverRegion: 'Asia',
-    roleOrMain: '',
-    lookingForParty: true,
-    lookingForGuild: false,
-    soloPlay: false,
-    playPreference: 'Competitive',
-    note: '',
-  });
+  const selectedMeta = useMemo(() => resolveGameMeta(form.gameSelection), [form.gameSelection]);
+  const selectedCategory = selectedMeta.category;
+  const showCompetitiveFilter = gameFilter === 'All' || isCompetitiveCategory(gameFilter);
 
-  const isSelectedGameCompetitive = COMPETITIVE_GAMES.has(form.game);
-  const showCompetitiveFilter = gameFilter === 'All' || COMPETITIVE_GAMES.has(gameFilter);
+  const filterTabs = useMemo(() => {
+    const dynamicExtras = [];
+    const seenLower = new Set(CORE_FILTER_TABS.map((t) => t.toLowerCase()));
+    seenLower.add('minecraft smp');
+    for (const item of gamesConnections) {
+      const name = String(item.game || '').trim();
+      if (!name) continue;
+      const lower = name.toLowerCase();
+      if (!seenLower.has(lower)) {
+        seenLower.add(lower);
+        dynamicExtras.push(name);
+      }
+    }
+    return [...CORE_FILTER_TABS, ...dynamicExtras];
+  }, [gamesConnections]);
+
+  const gameSelectOptions = useMemo(
+    () =>
+      CORE_GAMES.map((g) => ({
+        value: g.id,
+        label: g.label,
+        hint: getCategoryBadgeLabel(g.category),
+      })),
+    []
+  );
 
   useEffect(() => {
     if (!showForm && !inspectPlayer) return undefined;
@@ -98,7 +209,12 @@ export default function GamesConnectionPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return gamesConnections.filter((item) => {
-      const gOk = gameFilter === 'All' || item.game === gameFilter;
+      const itemGameLower = String(item.game || '').toLowerCase();
+      const gOk =
+        gameFilter === 'All' ||
+        (gameFilter === 'Minecraft'
+          ? itemGameLower === 'minecraft' || itemGameLower === 'minecraft smp'
+          : item.game === gameFilter);
       const st = getConnectionStatuses(item);
       const statusOk =
         statusFilter === 'all' ||
@@ -116,11 +232,24 @@ export default function GamesConnectionPage() {
         !isMine &&
         ((priv.hideGameUids && !isFriend) ||
           !canViewTargetProfile({ targetPrivacy: priv, isOwnProfile: isMine, isFriend }));
-      const qOk =
-        !q ||
-        item.username.toLowerCase().includes(q) ||
-        (!uidHidden && item.uid.toLowerCase().includes(q)) ||
-        (item.roleOrMain || '').toLowerCase().includes(q);
+
+      const searchableText = [
+        item.username,
+        item.game,
+        item.serverRegion,
+        item.inGameUsername,
+        item.highRank,
+        item.gameMode,
+        item.highlightedChar,
+        item.roleOrMain,
+        item.note,
+        ...(uidHidden ? [] : [item.uid, item.serverIp]),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      const qOk = !q || searchableText.includes(q);
       return gOk && statusOk && modeOk && qOk;
     });
   }, [gamesConnections, gameFilter, statusFilter, playModeFilter, showCompetitiveFilter, search, currentUser, getUserPrivacy, getFriendRelation]);
@@ -130,40 +259,66 @@ export default function GamesConnectionPage() {
     return gamesConnections.filter((g) => g.discordId === inspectPlayer.discordId);
   }, [gamesConnections, inspectPlayer]);
 
-  const copyUid = async (e, id, uid) => {
+  const copyText = async (e, key, text, label = 'UID') => {
     e.stopPropagation();
     try {
-      await navigator.clipboard.writeText(uid);
-      setCopiedId(id);
-      notify(`Copied UID ${uid}`, 'success');
+      await navigator.clipboard.writeText(text);
+      setCopiedId(key);
+      notify(`Copied ${label} ${text}`, 'success');
       setTimeout(() => setCopiedId(null), 1800);
     } catch {
       notify('Copy failed. Please copy manually.', 'error');
     }
   };
 
-  const resetForm = () => {
-    setForm({
-      game: 'Honkai: Star Rail',
-      uid: '',
-      serverRegion: 'Asia',
-      roleOrMain: '',
-      lookingForParty: true,
-      lookingForGuild: false,
-      soloPlay: false,
-      playPreference: 'Competitive',
-      note: '',
+  const handleGameChange = (nextGameId) => {
+    setForm((prev) => {
+      const next = buildFormDefaults(nextGameId);
+      return {
+        ...next,
+        lookingForParty: prev.lookingForParty,
+        lookingForGuild: prev.lookingForGuild,
+        soloPlay: prev.soloPlay,
+      };
     });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.uid.trim()) return;
+    const cleanUid = form.uid.trim();
+    if (!cleanUid) {
+      notify('Isi ID / UID / Username game terlebih dahulu.', 'error');
+      return;
+    }
+    if (selectedMeta.isCustom && !form.customGameName.trim()) {
+      notify('Isi nama game competitive terlebih dahulu.', 'error');
+      return;
+    }
+
+    const resolvedGame = selectedMeta.isCustom ? form.customGameName.trim() : selectedMeta.id;
+    const isComp = selectedCategory === GAME_CATEGORIES.COMPETITIVE;
+    const isMc = selectedCategory === GAME_CATEGORIES.MINECRAFT;
+
     await upsertGameConnection({
-      ...form,
-      playPreference: isSelectedGameCompetitive ? form.playPreference || 'Competitive' : '',
+      category: selectedCategory,
+      game: resolvedGame,
+      uid: cleanUid,
+      serverRegion: isMc ? form.minecraftEdition : form.serverRegion.trim() || 'Asia',
+      inGameUsername: isComp ? form.inGameUsername.trim() : '',
+      highRank: isComp ? form.highRank.trim() : '',
+      gameMode: isComp || isMc ? form.gameMode.trim() : '',
+      highlightedChar: selectedCategory === GAME_CATEGORIES.RPG ? form.highlightedChar.trim() : '',
+      serverIp: isMc ? form.serverIp.trim() : '',
+      minecraftEdition: isMc ? form.minecraftEdition : '',
+      minecraftVersion: isMc ? form.minecraftVersion.trim() : '',
+      lookingForParty: form.lookingForParty,
+      lookingForGuild: form.lookingForGuild,
+      soloPlay: form.soloPlay,
+      playPreference: isComp ? form.playPreference || 'Competitive' : '',
+      note: form.note.trim(),
     });
-    resetForm();
+
+    setForm(buildFormDefaults('Honkai: Star Rail'));
     setShowForm(false);
   };
 
@@ -177,9 +332,9 @@ export default function GamesConnectionPage() {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'flex-start' }}>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-              Click any citizen row to inspect all game handles linked to their Discord profile, or register your own
-              UID with LFP (Looking For Party), LFG (Looking For Guild), Solo Play, and Competitive/Fun mode via popup or{' '}
-              <code>/games link</code> in Discord.
+              Klik baris citizen untuk melihat seluruh profil game mereka, atau daftarkan UID / Riot ID / Server IP
+              Anda dengan opsi server &amp; rank konkret in-game, LFP (Looking For Party), LFG (Looking For Guild),
+              Solo Play, dan mode Competitive/Fun via pop-up atau <code>/games link</code> di Discord.
             </p>
             <button
               type="button"
@@ -203,7 +358,7 @@ export default function GamesConnectionPage() {
         <div className="wrap">
           <div className="filter-strip-games">
             <div className="tab-row" role="tablist" aria-label="Filter game">
-              {GAMES.map((g) => (
+              {filterTabs.map((g) => (
                 <button
                   key={g}
                   type="button"
@@ -212,7 +367,7 @@ export default function GamesConnectionPage() {
                   className={`tab-btn ${gameFilter === g ? 'active' : ''}`}
                   onClick={() => {
                     setGameFilter(g);
-                    if (g !== 'All' && !COMPETITIVE_GAMES.has(g)) {
+                    if (g !== 'All' && !isCompetitiveCategory(g)) {
                       setPlayModeFilter('All');
                     }
                   }}
@@ -269,7 +424,7 @@ export default function GamesConnectionPage() {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search UID or player..."
+                placeholder="Search UID, IGN, Rank, Char..."
               />
             </div>
           </div>
@@ -279,9 +434,9 @@ export default function GamesConnectionPage() {
               <thead>
                 <tr>
                   <th>Citizen</th>
-                  <th>Game & Region</th>
-                  <th>UID / Tag</th>
-                  <th>Build & Note</th>
+                  <th>Game &amp; Region</th>
+                  <th>ID / UID / Handle</th>
+                  <th>Char, Rank &amp; Notes</th>
                   <th>Status</th>
                   <th>Action</th>
                 </tr>
@@ -305,8 +460,11 @@ export default function GamesConnectionPage() {
                       ((priv.hideGameUids && !isFriend) ||
                         !canViewTargetProfile({ targetPrivacy: priv, isOwnProfile: isMine, isFriend }));
                     const st = getConnectionStatuses(item);
-                    const isCompGame = COMPETITIVE_GAMES.has(item.game);
+                    const isCompGame = isCompetitiveCategory(item.game);
+                    const isMcGame = resolveGameMeta(item.game).category === GAME_CATEGORIES.MINECRAFT;
                     const rowStatus = getMemberStatus(item.discordId);
+                    const detail = renderDetailSummary(item);
+
                     return (
                       <tr key={item.id} className="clickable-row" onClick={() => setInspectPlayer(item)}>
                         <td>
@@ -329,17 +487,29 @@ export default function GamesConnectionPage() {
                         <td>
                           <div style={{ fontWeight: 600 }}>{item.game}</div>
                           <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                            {item.serverRegion}
+                            {item.serverRegion || item.minecraftEdition || 'Global'}
                           </div>
                         </td>
-                        <td className="mono" style={{ color: uidProtected ? 'var(--ink-muted)' : 'var(--accent-cobalt)', fontWeight: 600 }}>
-                          {uidProtected ? 'Terlindungi Privasi' : item.uid}
+                        <td>
+                          <div className="mono" style={{ color: uidProtected ? 'var(--ink-muted)' : 'var(--accent-cobalt)', fontWeight: 600 }}>
+                            {uidProtected ? 'Terlindungi Privasi' : item.uid}
+                          </div>
+                          {isMcGame && item.serverIp && !uidProtected && (
+                            <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-secondary)', marginTop: '2px' }}>
+                              IP: {item.serverIp}
+                            </div>
+                          )}
+                          {isCompGame && item.inGameUsername && (
+                            <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-secondary)', marginTop: '2px' }}>
+                              IGN: {item.inGameUsername}
+                            </div>
+                          )}
                         </td>
                         <td>
-                          <div>{item.roleOrMain || 'Open Squad'}</div>
-                          {item.note && (
+                          <div style={{ fontWeight: 500 }}>{detail.headline}</div>
+                          {detail.note && (
                             <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
-                              {item.note}
+                              {detail.note}
                             </div>
                           )}
                         </td>
@@ -419,7 +589,7 @@ export default function GamesConnectionPage() {
                                 type="button"
                                 className="action-outline"
                                 style={{ padding: '5px 8px', fontSize: '0.76rem' }}
-                                onClick={(e) => copyUid(e, item.id, item.uid)}
+                                onClick={(e) => copyText(e, item.id, item.uid, isMcGame ? 'Username' : 'ID')}
                               >
                                 {copiedId === item.id ? <Check size={13} /> : <Copy size={13} />}
                                 <span>{copiedId === item.id ? 'Copied' : 'Copy'}</span>
@@ -466,8 +636,11 @@ export default function GamesConnectionPage() {
                   ((priv.hideGameUids && !isFriend) ||
                     !canViewTargetProfile({ targetPrivacy: priv, isOwnProfile: isMine, isFriend }));
                 const st = getConnectionStatuses(item);
-                const isCompGame = COMPETITIVE_GAMES.has(item.game);
+                const isCompGame = isCompetitiveCategory(item.game);
+                const isMcGame = resolveGameMeta(item.game).category === GAME_CATEGORIES.MINECRAFT;
                 const rowStatus = getMemberStatus(item.discordId);
+                const detail = renderDetailSummary(item);
+
                 return (
                   <article
                     key={`game-mob-${item.id}`}
@@ -490,7 +663,7 @@ export default function GamesConnectionPage() {
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontWeight: 600, fontSize: '0.94rem' }}>@{item.username}</div>
                         <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', marginTop: '2px' }}>
-                          {item.game} · <span className="mono">{item.serverRegion}</span>
+                          {item.game} · <span className="mono">{item.serverRegion || item.minecraftEdition || 'Global'}</span>
                         </div>
                       </div>
                       <div onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
@@ -503,7 +676,7 @@ export default function GamesConnectionPage() {
                           <button
                             type="button"
                             className="friend-action-btn"
-                            onClick={(e) => copyUid(e, item.id, item.uid)}
+                            onClick={(e) => copyText(e, item.id, item.uid, isMcGame ? 'Username' : 'ID')}
                           >
                             {copiedId === item.id ? <Check size={12} /> : <Copy size={12} />}
                             <span>{copiedId === item.id ? 'Copied' : item.uid}</span>
@@ -545,12 +718,11 @@ export default function GamesConnectionPage() {
                       )}
                     </div>
 
-                    {(item.roleOrMain || item.note) && (
-                      <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                        {item.roleOrMain || 'Open Squad'}
-                        {item.note ? ` · ${item.note}` : ''}
-                      </div>
-                    )}
+                    <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                      {detail.headline}
+                      {isMcGame && item.serverIp && !uidProtected ? ` · IP: ${item.serverIp}` : ''}
+                      {detail.note ? ` · ${detail.note}` : ''}
+                    </div>
                   </article>
                 );
               })
@@ -561,22 +733,23 @@ export default function GamesConnectionPage() {
 
       {/* Register Game UID Popup Modal */}
       {showForm && (
-        <div
-          className="scrim-center"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Register Game UID"
-          onClick={() => setShowForm(false)}
-        >
+        <ModalPortal>
           <div
-            className="center-sheet"
-            style={{ width: 'min(740px, 100%)' }}
-            onClick={(e) => e.stopPropagation()}
+            className="scrim-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Register Game UID"
+            onClick={() => setShowForm(false)}
           >
+            <div
+              className="center-sheet"
+              style={{ width: 'min(760px, 100%)' }}
+              onClick={(e) => e.stopPropagation()}
+            >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px' }}>
               <div>
-                <span className="kicker">Cross-Realm UID Registry</span>
-                <h2 style={{ fontSize: '2.1rem', lineHeight: 1.05, marginTop: '4px' }}>Register Game UID</h2>
+                <span className="kicker">Cross-Realm Registry · {getCategoryBadgeLabel(selectedCategory)}</span>
+                <h2 style={{ fontSize: '2rem', lineHeight: 1.05, marginTop: '4px' }}>Register Game Identity</h2>
               </div>
               <button
                 type="button"
@@ -591,60 +764,217 @@ export default function GamesConnectionPage() {
             <form onSubmit={handleSubmit} style={{ marginTop: '22px' }}>
               <div className="inline-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
                 <div className="field-stack">
-                  <label className="field-label" htmlFor="gc-game">Game</label>
+                  <label className="field-label" htmlFor="gc-game">Pilih Game</label>
                   <CustomSelect
                     id="gc-game"
-                    value={form.game}
-                    onChange={(val) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        game: val,
-                        playPreference: COMPETITIVE_GAMES.has(val) ? prev.playPreference || 'Competitive' : '',
-                      }))
-                    }
-                    options={GAMES.filter((g) => g !== 'All')}
+                    value={form.gameSelection}
+                    onChange={handleGameChange}
+                    options={gameSelectOptions}
                   />
                 </div>
-                <div className="field-stack">
-                  <label className="field-label" htmlFor="gc-uid">UID / Handle</label>
-                  <input
-                    id="gc-uid"
-                    required
-                    className="field-line"
-                    value={form.uid}
-                    onChange={(e) => setForm({ ...form, uid: e.target.value })}
-                    placeholder="800419283 or TAG#ID"
-                  />
-                </div>
-                <div className="field-stack">
-                  <label className="field-label" htmlFor="gc-region">Server Region</label>
-                  <input
-                    id="gc-region"
-                    className="field-line"
-                    value={form.serverRegion}
-                    onChange={(e) => setForm({ ...form, serverRegion: e.target.value })}
-                  />
-                </div>
-                <div className="field-stack">
-                  <label className="field-label" htmlFor="gc-main">Main / Role</label>
-                  <input
-                    id="gc-main"
-                    className="field-line"
-                    value={form.roleOrMain}
-                    onChange={(e) => setForm({ ...form, roleOrMain: e.target.value })}
-                    placeholder="E2 Aglaea Support"
-                  />
-                </div>
+
+                {selectedMeta.isCustom && (
+                  <div className="field-stack">
+                    <label className="field-label" htmlFor="gc-custom-name">Nama Game Competitive</label>
+                    <input
+                      id="gc-custom-name"
+                      required
+                      className="field-line"
+                      value={form.customGameName}
+                      onChange={(e) => setForm({ ...form, customGameName: e.target.value })}
+                      placeholder="Mis. Rocket League / Fortnite / Rainbow Six"
+                    />
+                  </div>
+                )}
+
+                {/* RPG / CO-OP FIELDS */}
+                {selectedCategory === GAME_CATEGORIES.RPG && (
+                  <>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-uid">{selectedMeta.idLabel || 'UID'}</label>
+                      <input
+                        id="gc-uid"
+                        required
+                        className="field-line"
+                        value={form.uid}
+                        onChange={(e) => setForm({ ...form, uid: e.target.value })}
+                        placeholder={selectedMeta.idPlaceholder || 'Masukkan UID in-game'}
+                      />
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-region">Server Region ({selectedMeta.label})</label>
+                      <CustomSelect
+                        id="gc-region"
+                        value={form.serverRegion}
+                        onChange={(val) => setForm({ ...form, serverRegion: val })}
+                        options={selectedMeta.servers || []}
+                      />
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-char">Highlighted Char</label>
+                      <input
+                        id="gc-char"
+                        className="field-line"
+                        value={form.highlightedChar}
+                        onChange={(e) => setForm({ ...form, highlightedChar: e.target.value })}
+                        placeholder={selectedMeta.charPlaceholder || 'Karakter showcase di profil'}
+                      />
+                    </div>
+                  </>
+                )}
+
+                {/* COMPETITIVE GAMES FIELDS */}
+                {selectedCategory === GAME_CATEGORIES.COMPETITIVE && (
+                  <>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-uid">{selectedMeta.idLabel || 'ID Akun'}</label>
+                      <input
+                        id="gc-uid"
+                        required
+                        className="field-line"
+                        value={form.uid}
+                        onChange={(e) => setForm({ ...form, uid: e.target.value })}
+                        placeholder={selectedMeta.idPlaceholder || 'ID / Riot ID / Player UID'}
+                      />
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-ign">In-Game Username</label>
+                      <input
+                        id="gc-ign"
+                        required
+                        className="field-line"
+                        value={form.inGameUsername}
+                        onChange={(e) => setForm({ ...form, inGameUsername: e.target.value })}
+                        placeholder={selectedMeta.ignPlaceholder || 'Nickname yang tampil di dalam game'}
+                      />
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-region">Server Region</label>
+                      {selectedMeta.isCustom ? (
+                        <input
+                          id="gc-region"
+                          required
+                          className="field-line"
+                          value={form.serverRegion}
+                          onChange={(e) => setForm({ ...form, serverRegion: e.target.value })}
+                          placeholder="Asia / SEA / Singapore / Global"
+                        />
+                      ) : (
+                        <CustomSelect
+                          id="gc-region"
+                          value={form.serverRegion}
+                          onChange={(val) => setForm({ ...form, serverRegion: val })}
+                          options={selectedMeta.servers || []}
+                        />
+                      )}
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-rank">High Rank</label>
+                      {selectedMeta.isCustom ? (
+                        <input
+                          id="gc-rank"
+                          className="field-line"
+                          value={form.highRank}
+                          onChange={(e) => setForm({ ...form, highRank: e.target.value })}
+                          placeholder="Peak / High Rank tertinggi Anda"
+                        />
+                      ) : (
+                        <CustomSelect
+                          id="gc-rank"
+                          value={form.highRank}
+                          onChange={(val) => setForm({ ...form, highRank: val })}
+                          options={selectedMeta.ranks || []}
+                        />
+                      )}
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-mode">Mode Game</label>
+                      {selectedMeta.isCustom ? (
+                        <input
+                          id="gc-mode"
+                          className="field-line"
+                          value={form.gameMode}
+                          onChange={(e) => setForm({ ...form, gameMode: e.target.value })}
+                          placeholder="Ranked / Casual / Premier"
+                        />
+                      ) : (
+                        <CustomSelect
+                          id="gc-mode"
+                          value={form.gameMode}
+                          onChange={(val) => setForm({ ...form, gameMode: val })}
+                          options={selectedMeta.modes || []}
+                        />
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {/* MINECRAFT SANDBOX FIELDS */}
+                {selectedCategory === GAME_CATEGORIES.MINECRAFT && (
+                  <>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-uid">{selectedMeta.idLabel}</label>
+                      <input
+                        id="gc-uid"
+                        required
+                        className="field-line"
+                        value={form.uid}
+                        onChange={(e) => setForm({ ...form, uid: e.target.value })}
+                        placeholder={selectedMeta.idPlaceholder}
+                      />
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-mc-edition">Edition</label>
+                      <CustomSelect
+                        id="gc-mc-edition"
+                        value={form.minecraftEdition}
+                        onChange={(val) => setForm({ ...form, minecraftEdition: val, serverRegion: val })}
+                        options={selectedMeta.editions || []}
+                      />
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-mc-ip">Server IP / Realm Address</label>
+                      <input
+                        id="gc-mc-ip"
+                        className="field-line"
+                        value={form.serverIp}
+                        onChange={(e) => setForm({ ...form, serverIp: e.target.value })}
+                        placeholder="play.amphoreus.net:25565 atau Realms"
+                      />
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-mc-mode">Mode World</label>
+                      <CustomSelect
+                        id="gc-mc-mode"
+                        value={form.gameMode}
+                        onChange={(val) => setForm({ ...form, gameMode: val })}
+                        options={selectedMeta.modes || []}
+                      />
+                    </div>
+                    <div className="field-stack">
+                      <label className="field-label" htmlFor="gc-mc-ver">Versi Minecraft</label>
+                      <input
+                        id="gc-mc-ver"
+                        className="field-line"
+                        value={form.minecraftVersion}
+                        onChange={(e) => setForm({ ...form, minecraftVersion: e.target.value })}
+                        placeholder="1.21.4 / 1.20.1 Forge / Latest Bedrock"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="field-stack" style={{ marginTop: '14px' }}>
-                <label className="field-label" htmlFor="gc-note">Co-op / Squad Note</label>
+                <label className="field-label" htmlFor="gc-note">
+                  {selectedCategory === GAME_CATEGORIES.COMPETITIVE ? 'Party Notes' : 'Co-op Notes'}
+                </label>
                 <input
                   id="gc-note"
                   className="field-line"
                   value={form.note}
                   onChange={(e) => setForm({ ...form, note: e.target.value })}
-                  placeholder="Weekly boss carries, rank push, or chill coop"
+                  placeholder={selectedMeta.notePlaceholder || 'Catatan mabar, role, atau jam online'}
                 />
               </div>
 
@@ -692,10 +1022,10 @@ export default function GamesConnectionPage() {
                 </div>
               </div>
 
-              {/* Competitive vs Fun Selector — Only shown for Competitive Games */}
-              {isSelectedGameCompetitive && (
+              {/* Competitive vs Fun Selector — Shown for Competitive Games */}
+              {selectedCategory === GAME_CATEGORIES.COMPETITIVE && (
                 <div style={{ marginTop: '20px' }}>
-                  <span className="field-label">Mode Game Competitive ({form.game})</span>
+                  <span className="field-label">Gaya Bermain ({selectedMeta.isCustom ? form.customGameName || 'Competitive' : selectedMeta.label})</span>
                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '10px' }}>
                     {[
                       { id: 'Competitive', label: 'Competitive (Push Rank)', icon: Swords, accent: 'var(--accent-terracotta)' },
@@ -741,12 +1071,14 @@ export default function GamesConnectionPage() {
               </div>
             </form>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       )}
 
       {inspectPlayer && (
-        <div className="scrim-backdrop" role="dialog" aria-modal="true" onClick={() => setInspectPlayer(null)}>
-          <aside className="side-drawer" onClick={(e) => e.stopPropagation()}>
+        <ModalPortal>
+          <div className="scrim-backdrop" role="dialog" aria-modal="true" onClick={() => setInspectPlayer(null)}>
+            <aside className="side-drawer" onClick={(e) => e.stopPropagation()}>
             {(() => {
               const drawerStatus = getMemberStatus(inspectPlayer.discordId);
               return (
@@ -790,17 +1122,23 @@ export default function GamesConnectionPage() {
                   ((drawerPriv.hideGameUids && !drawerIsFriend) ||
                     !canViewTargetProfile({ targetPrivacy: drawerPriv, isOwnProfile: isDrawerMine, isFriend: drawerIsFriend }));
                 const st = getConnectionStatuses(g);
+                const gMeta = resolveGameMeta(g.game);
+                const isCompGame = gMeta.category === GAME_CATEGORIES.COMPETITIVE;
+                const isMcGame = gMeta.category === GAME_CATEGORIES.MINECRAFT;
+                const detail = renderDetailSummary(g);
                 const statusLabels = [
                   st.lfp ? 'LFP (Looking For Party)' : null,
                   st.lfg ? 'LFG (Looking For Guild)' : null,
                   st.solo ? 'Solo Play' : null,
-                  COMPETITIVE_GAMES.has(g.game) && g.playPreference ? `Mode: ${g.playPreference}` : null,
+                  isCompGame && g.playPreference ? `Style: ${g.playPreference}` : null,
                 ].filter(Boolean);
                 return (
                   <div key={g.id} className="stream-row">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                       <strong style={{ fontSize: '1.05rem' }}>{g.game}</strong>
-                      <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>{g.serverRegion}</span>
+                      <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                        {g.serverRegion || g.minecraftEdition || 'Global'}
+                      </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px' }}>
                       <span className="mono" style={{ fontSize: '1rem', color: drawerUidProtected ? 'var(--ink-muted)' : 'var(--accent-cobalt)', fontWeight: 600 }}>
@@ -816,26 +1154,40 @@ export default function GamesConnectionPage() {
                           type="button"
                           className="action-outline"
                           style={{ padding: '4px 8px', fontSize: '0.76rem' }}
-                          onClick={(e) => copyUid(e, g.id, g.uid)}
+                          onClick={(e) => copyText(e, g.id, g.uid, isMcGame ? 'Username' : 'ID')}
                         >
                           {copiedId === g.id ? <Check size={13} /> : <Copy size={13} />}
-                          <span>{copiedId === g.id ? 'Copied' : 'Copy UID'}</span>
+                          <span>{copiedId === g.id ? 'Copied' : 'Copy'}</span>
                         </button>
                       )}
                     </div>
+                    {isMcGame && g.serverIp && !drawerUidProtected && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px' }}>
+                        <span className="mono" style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
+                          Server IP: {g.serverIp}
+                        </span>
+                        <button
+                          type="button"
+                          className="action-outline"
+                          style={{ padding: '3px 8px', fontSize: '0.72rem' }}
+                          onClick={(e) => copyText(e, `${g.id}-ip`, g.serverIp, 'Server IP')}
+                        >
+                          {copiedId === `${g.id}-ip` ? <Check size={12} /> : <Copy size={12} />}
+                          <span>{copiedId === `${g.id}-ip` ? 'Copied' : 'Copy IP'}</span>
+                        </button>
+                      </div>
+                    )}
                     {statusLabels.length > 0 && (
                       <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-laurel)', marginTop: '8px' }}>
                         {statusLabels.join(' · ')}
                       </div>
                     )}
-                    {g.roleOrMain && (
-                      <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: '6px' }}>
-                        Role: {g.roleOrMain}
-                      </p>
-                    )}
-                    {g.note && (
+                    <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: '6px' }}>
+                      {detail.headline}
+                    </p>
+                    {detail.note && (
                       <p style={{ fontSize: '0.84rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
-                        {g.note}
+                        {detail.note}
                       </p>
                     )}
                   </div>
@@ -873,8 +1225,9 @@ export default function GamesConnectionPage() {
                 </button>
               )}
             </div>
-          </aside>
-        </div>
+            </aside>
+          </div>
+        </ModalPortal>
       )}
     </div>
   );

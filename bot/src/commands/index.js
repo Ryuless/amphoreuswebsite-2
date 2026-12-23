@@ -321,11 +321,11 @@ export const commandDefinitions = [
 
   new SlashCommandBuilder()
     .setName('games')
-    .setDescription('Tautkan UID game (LFP/LFG/Solo/Competitive) atau cari teman mabar.')
+    .setDescription('Tautkan identitas game (RPG, Competitive, Minecraft) atau cari teman mabar.')
     .addSubcommand((sub) =>
       sub
         .setName('link')
-        .setDescription('Tautkan UID game Anda ke halaman Games Connection website.')
+        .setDescription('Tautkan akun game Anda ke halaman Games Connection website.')
         .addStringOption((o) =>
           o
             .setName('game')
@@ -335,35 +335,53 @@ export const commandDefinitions = [
               { name: 'Honkai: Star Rail', value: 'Honkai: Star Rail' },
               { name: 'Genshin Impact', value: 'Genshin Impact' },
               { name: 'Wuthering Waves', value: 'Wuthering Waves' },
-              { name: 'Valorant', value: 'Valorant' },
-              { name: 'Mobile Legends (MLBB)', value: 'Mobile Legends (MLBB)' },
-              { name: 'Honor of Kings (HoK)', value: 'Honor of Kings (HoK)' },
               { name: 'Zenless Zone Zero', value: 'Zenless Zone Zero' },
-              { name: 'Minecraft SMP', value: 'Minecraft SMP' }
+              { name: 'Arknights: Endfield', value: 'Arknights: Endfield' },
+              { name: 'Silver Palace', value: 'Silver Palace' },
+              { name: 'Mobile Legends (MLBB)', value: 'Mobile Legends (MLBB)' },
+              { name: 'Valorant', value: 'Valorant' },
+              { name: 'Honor of Kings (HoK)', value: 'Honor of Kings (HoK)' },
+              { name: 'League of Legends', value: 'League of Legends' },
+              { name: 'PUBG Mobile', value: 'PUBG Mobile' },
+              { name: 'Counter-Strike 2', value: 'Counter-Strike 2' },
+              { name: 'Apex Legends', value: 'Apex Legends' },
+              { name: 'Dota 2', value: 'Dota 2' },
+              { name: 'Overwatch 2', value: 'Overwatch 2' },
+              { name: 'Game Competitive Lainnya', value: '__custom_competitive__' },
+              { name: 'Minecraft', value: 'Minecraft' }
             )
         )
-        .addStringOption((o) => o.setName('uid').setDescription('UID / In-Game Tag Anda').setRequired(true))
-        .addStringOption((o) => o.setName('region').setDescription('Server / Region (mis. Asia, SEA)').setRequired(true))
-        .addStringOption((o) => o.setName('main').setDescription('Karakter atau role utama').setRequired(false))
+        .addStringOption((o) =>
+          o.setName('uid').setDescription('UID (RPG) / ID Akun (Competitive) / Username atau Gamertag#ID (Minecraft)').setRequired(true)
+        )
+        .addStringOption((o) =>
+          o.setName('region').setDescription('Server Region resmi game (mis. Asia, SEA, TW, HK, MO, AP - Singapore) / Edition Minecraft').setRequired(true)
+        )
+        .addStringOption((o) => o.setName('main').setDescription('Highlighted Char (RPG) atau Versi (Minecraft)').setRequired(false))
+        .addStringOption((o) => o.setName('ign').setDescription('In-Game Username / Nickname (khusus game competitive)').setRequired(false))
+        .addStringOption((o) => o.setName('rank').setDescription('High Rank tertinggi (mis. Mythical Glory, Ascendant, Emerald)').setRequired(false))
+        .addStringOption((o) => o.setName('game_mode').setDescription('Mode game in-game (Ranked, Classic, Premier, Solo/Duo, Survival SMP)').setRequired(false))
+        .addStringOption((o) => o.setName('server_ip').setDescription('Server IP / Realm Address (khusus Minecraft)').setRequired(false))
+        .addStringOption((o) => o.setName('custom_game').setDescription('Isi jika memilih Game Competitive Lainnya').setRequired(false))
         .addBooleanOption((o) => o.setName('lfp').setDescription('Tandai sebagai LFP (Looking For Party)').setRequired(false))
         .addBooleanOption((o) => o.setName('lfg').setDescription('Tandai sebagai LFG (Looking For Guild)').setRequired(false))
         .addBooleanOption((o) => o.setName('solo').setDescription('Tandai sebagai Solo Play').setRequired(false))
         .addStringOption((o) =>
           o
             .setName('mode')
-            .setDescription('Khusus game competitive: pilih Competitive atau Fun')
+            .setDescription('Khusus game competitive: gaya bermain Competitive atau Fun')
             .setRequired(false)
             .addChoices(
               { name: 'Competitive', value: 'Competitive' },
               { name: 'Fun', value: 'Fun' }
             )
         )
-        .addStringOption((o) => o.setName('note').setDescription('Catatan mabar atau jam main').setRequired(false))
+        .addStringOption((o) => o.setName('note').setDescription('Co-op Notes / Party Notes').setRequired(false))
     )
     .addSubcommand((sub) =>
       sub
         .setName('list')
-        .setDescription('Cari daftar pemain & UID game yang terhubung di server.')
+        .setDescription('Cari daftar pemain & akun game yang terhubung di server.')
         .addStringOption((o) => o.setName('game').setDescription('Filter nama game tertentu (opsional)').setRequired(false))
     ),
 
@@ -1949,22 +1967,47 @@ export async function handleSlashCommand(interaction) {
     const row = buildWebLinkRow([{ label: 'Buka Games Connection', pagePath: 'games-connection' }]);
 
     if (sub === 'link') {
-      const game = interaction.options.getString('game', true);
+      const selectedGame = interaction.options.getString('game', true);
+      const customGame = String(interaction.options.getString('custom_game') || '').trim();
+      const game = selectedGame === '__custom_competitive__' ? customGame || 'Competitive Game' : selectedGame;
       const uid = interaction.options.getString('uid', true);
+      const region = interaction.options.getString('region', true);
+      const mainOpt = String(interaction.options.getString('main') || '').trim();
+      const ign = String(interaction.options.getString('ign') || '').trim();
+      const rank = String(interaction.options.getString('rank') || '').trim();
+      const gameMode = String(interaction.options.getString('game_mode') || '').trim();
+      const serverIp = String(interaction.options.getString('server_ip') || '').trim();
       const docId = `${interaction.user.id}-${game.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-      const competitiveSet = new Set(['Valorant', 'Mobile Legends (MLBB)', 'Honor of Kings (HoK)']);
+
+      const rpgSet = new Set([
+        'Honkai: Star Rail',
+        'Genshin Impact',
+        'Wuthering Waves',
+        'Zenless Zone Zero',
+        'Arknights: Endfield',
+        'Silver Palace',
+      ]);
+      const isMc = game.toLowerCase().startsWith('minecraft');
+      const category = isMc ? 'minecraft' : rpgSet.has(game) ? 'rpg' : 'competitive';
+      const isComp = category === 'competitive';
+
       const soloInput = interaction.options.getBoolean('solo') ?? false;
       const lfpOpt = interaction.options.getBoolean('lfp');
       const lfgOpt = interaction.options.getBoolean('lfg');
       const soloPlay = soloInput;
       const lookingForParty = soloPlay ? false : lfpOpt ?? !lfgOpt;
       const lookingForGuild = soloPlay ? false : Boolean(lfgOpt);
-      const playPreference = competitiveSet.has(game)
-        ? interaction.options.getString('mode') || 'Competitive'
-        : '';
+      const playPreference = isComp ? interaction.options.getString('mode') || 'Competitive' : '';
       const godIdentity = interaction.member
         ? resolveMemberGodIdentity(interaction.member, cfg.roles)
         : { tier: 'Mortal', hasGodRole: false };
+
+      const roleSummary =
+        category === 'rpg'
+          ? mainOpt
+          : category === 'minecraft'
+            ? [region, mainOpt ? `v${mainOpt}` : '', gameMode].filter(Boolean).join(' · ')
+            : [ign, rank, gameMode].filter(Boolean).join(' · ') || mainOpt;
 
       const payload = {
         id: docId,
@@ -1973,10 +2016,18 @@ export async function handleSlashCommand(interaction) {
         avatar: getMemberAvatarUrl(interaction.member, interaction.user),
         tier: godIdentity.tier,
         hasGodRole: godIdentity.hasGodRole,
+        category,
         game,
         uid,
-        serverRegion: interaction.options.getString('region', true),
-        roleOrMain: interaction.options.getString('main') || '',
+        serverRegion: region,
+        inGameUsername: isComp ? ign : '',
+        highRank: isComp ? rank : '',
+        gameMode: isComp || isMc ? gameMode : '',
+        highlightedChar: category === 'rpg' ? mainOpt : '',
+        serverIp: isMc ? serverIp : '',
+        minecraftEdition: isMc ? region : '',
+        minecraftVersion: isMc ? mainOpt : '',
+        roleOrMain: roleSummary,
         lookingForParty,
         lookingForGuild,
         soloPlay,
@@ -1991,21 +2042,34 @@ export async function handleSlashCommand(interaction) {
         lookingForParty ? 'LFP (Looking For Party)' : null,
         lookingForGuild ? 'LFG (Looking For Guild)' : null,
         soloPlay ? 'Solo Play' : null,
-        playPreference ? `Mode: ${playPreference}` : null,
+        playPreference ? `Gaya: ${playPreference}` : null,
       ]
         .filter(Boolean)
         .join(' · ');
+
+      const detailFieldName =
+        category === 'rpg'
+          ? '▸ UID & Highlighted Char'
+          : category === 'minecraft'
+            ? '▸ Username & Server IP'
+            : '▸ ID, IGN & High Rank';
+      const detailFieldVal =
+        category === 'rpg'
+          ? `\`${uid}\` · ${mainOpt || 'Open Squad'}`
+          : category === 'minecraft'
+            ? `\`${uid}\` · ${serverIp || 'Private / Friends'}${gameMode ? ` (${gameMode})` : ''}`
+            : `\`${uid}\`${ign ? ` · **${ign}**` : ''}${rank ? ` · \`${rank}\`` : ''}${gameMode ? ` (${gameMode})` : ''}`;
 
       await db.collection('gamesConnections').doc(docId).set(payload, { merge: true });
       await interaction.editReply({
         embeds: [
           buildSuccessEmbed({
             section: 'Games Connection',
-            title: `UID ${game} Berhasil Ditautkan`,
+            title: `Identitas ${game} Berhasil Ditautkan`,
             description: 'Profil game Anda kini tampil secara realtime di direktori Games Connection website.',
             fields: [
-              { name: '▸ Game & Region', value: `**${game}** (\`${payload.serverRegion}\`)`, inline: true },
-              { name: '▸ UID & Main/Role', value: `\`${uid}\` · ${payload.roleOrMain || 'Umum'}`, inline: true },
+              { name: '▸ Game & Server/Edition', value: `**${game}** (\`${region}\`)`, inline: true },
+              { name: detailFieldName, value: detailFieldVal, inline: true },
               { name: '▸ Status Bermain', value: statusText || 'Active Player', inline: false },
             ],
             pagePath: 'games-connection',
@@ -2031,8 +2095,8 @@ export async function handleSlashCommand(interaction) {
               color: EMBED_COLORS.COBALT,
               title: 'Direktori UID Kosong',
               description: gameFilter
-                ? `Belum ada UID game terdaftar yang cocok dengan filter \`${gameFilter}\`.`
-                : 'Belum ada pemain yang menautkan UID game. Gunakan `/games link` untuk mendaftar.',
+                ? `Belum ada akun game terdaftar yang cocok dengan filter \`${gameFilter}\`.`
+                : 'Belum ada pemain yang menautkan akun game. Gunakan `/games link` untuk mendaftar.',
               pagePath: 'games-connection',
             }),
           ],
@@ -2051,7 +2115,15 @@ export async function handleSlashCommand(interaction) {
           ]
             .filter(Boolean)
             .join(' · ');
-          return `◆ **@${r.username}** — **${r.game}**\n• UID: \`${r.uid}\` (${r.serverRegion}) ┃ \`${flags || 'Player'}\``;
+          const extra = [
+            r.inGameUsername ? `IGN: ${r.inGameUsername}` : null,
+            r.highRank ? `Rank: ${r.highRank}` : null,
+            r.highlightedChar ? `Char: ${r.highlightedChar}` : null,
+            r.serverIp ? `IP: ${r.serverIp}` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          return `◆ **@${r.username}** — **${r.game}**\n• ID/UID: \`${r.uid}\` (${r.serverRegion || r.minecraftEdition || 'Global'})${extra ? ` ┃ ${extra}` : ''} ┃ \`${flags || 'Player'}\``;
         })
         .join('\n\n');
 

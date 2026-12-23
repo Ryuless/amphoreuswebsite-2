@@ -1,6 +1,8 @@
 import './styles/layout.css';
+import { useEffect } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { AmphoreusProvider, useAmphoreus } from './context/AmphoreusContext';
+import { installModalScrollLock } from './utils/modalScrollLock';
 import HeaderShell from './components/HeaderShell';
 import FooterShell from './components/FooterShell';
 import DiscordAuthModal from './components/DiscordAuthModal';
@@ -34,6 +36,8 @@ function AmphoreusShell() {
     clearDatabaseError,
   } = useAmphoreus();
   const safePage = isGuildRegistered ? activePage : 'home';
+
+  useEffect(() => installModalScrollLock(), []);
 
   const renderPage = () => {
     switch (safePage) {

@@ -3,6 +3,7 @@ import { Check, Clock, Lock, MessageCircle, MessageSquare, Mic, Radio, Search, T
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { canViewTargetProfile } from '../utils/friendHelpers';
 import { RadialProgress, Reveal } from '../components/MotionPrimitives';
+import ModalPortal from '../components/ModalPortal';
 import PaginationBar from '../components/PaginationBar';
 import ReputationBadge from '../components/ReputationBadge';
 import TierBadge, { GodBadge } from '../components/TierBadge';
@@ -420,8 +421,9 @@ export default function LeaderboardPage() {
 
       {/* Citizen Chronicle Inspection Drawer */}
       {selectedCitizen && selectedStanding && (
-        <div className="scrim-backdrop" role="dialog" aria-modal="true" onClick={() => setSelectedCitizen(null)}>
-          <aside className="side-drawer" onClick={(e) => e.stopPropagation()}>
+        <ModalPortal>
+          <div className="scrim-backdrop" role="dialog" aria-modal="true" onClick={() => setSelectedCitizen(null)}>
+            <aside className="side-drawer" onClick={(e) => e.stopPropagation()}>
             {(() => {
               const drawerStatus = getMemberStatus(selectedCitizen.discordId);
               return (
@@ -673,8 +675,9 @@ export default function LeaderboardPage() {
                 </>
               );
             })()}
-          </aside>
-        </div>
+            </aside>
+          </div>
+        </ModalPortal>
       )}
     </div>
   );

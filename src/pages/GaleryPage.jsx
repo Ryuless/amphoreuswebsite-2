@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Columns3, Heart, LayoutGrid, Plus, Search, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import CustomSelect from '../components/CustomSelect';
+import ModalPortal from '../components/ModalPortal';
 import { FilmstripTrack, Reveal } from '../components/MotionPrimitives';
 import TierBadge from '../components/TierBadge';
 
@@ -268,8 +269,9 @@ export default function GaleryPage() {
       </section>
 
       {selectedPlate && (
-        <div className="scrim-center" role="dialog" aria-modal="true" onClick={() => setSelectedId(null)}>
-          <div className="lightbox-frame" onClick={(e) => e.stopPropagation()}>
+        <ModalPortal>
+          <div className="scrim-center" role="dialog" aria-modal="true" onClick={() => setSelectedId(null)}>
+            <div className="lightbox-frame" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', gap: '16px' }}>
               <div>
                 <span className="mono" style={{ fontSize: '0.74rem', color: '#deb162' }}>
@@ -326,23 +328,25 @@ export default function GaleryPage() {
                 <TierBadge tier={selectedPlate.artistTier} showRank />
               </div>
             </div>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {showSubmit && (
-        <div
-          className="scrim-center"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Publish New Galery Plate"
-          onClick={() => setShowSubmit(false)}
-        >
+        <ModalPortal>
           <div
-            className="center-sheet"
-            style={{ width: 'min(720px, 100%)' }}
-            onClick={(e) => e.stopPropagation()}
+            className="scrim-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Publish New Galery Plate"
+            onClick={() => setShowSubmit(false)}
           >
+            <div
+              className="center-sheet"
+              style={{ width: 'min(720px, 100%)' }}
+              onClick={(e) => e.stopPropagation()}
+            >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px' }}>
               <div>
                 <span className="kicker">Exhibition Archive</span>
@@ -413,8 +417,9 @@ export default function GaleryPage() {
                 </button>
               </div>
             </form>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

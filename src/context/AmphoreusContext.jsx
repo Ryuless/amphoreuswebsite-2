@@ -1279,6 +1279,22 @@ export function AmphoreusProvider({ children }) {
       const isSolo = Boolean(payload.soloPlay);
       const isLfp = !isSolo && Boolean(payload.lookingForParty);
       const isLfg = !isSolo && Boolean(payload.lookingForGuild ?? payload.lookingForGroup);
+      const cleanGame = String(payload.game || '').trim();
+      const cleanUid = String(payload.uid || '').trim();
+      const cleanRegion = String(payload.serverRegion || '').trim();
+      const cleanIgn = String(payload.inGameUsername || '').trim();
+      const cleanRank = String(payload.highRank || '').trim();
+      const cleanMode = String(payload.gameMode || '').trim();
+      const cleanChar = String(payload.highlightedChar || '').trim();
+      const cleanServerIp = String(payload.serverIp || '').trim();
+      const cleanEdition = String(payload.minecraftEdition || '').trim();
+      const cleanVersion = String(payload.minecraftVersion || '').trim();
+      const summaryRole =
+        String(payload.roleOrMain || '').trim() ||
+        cleanChar ||
+        [cleanIgn, cleanRank, cleanMode].filter(Boolean).join(' · ') ||
+        [cleanEdition, cleanVersion ? `v${cleanVersion}` : '', cleanMode].filter(Boolean).join(' · ');
+
       const record = {
         id,
         discordId: resolvedUser.discordId,
@@ -1286,16 +1302,24 @@ export function AmphoreusProvider({ children }) {
         avatar: resolvedUser.avatar,
         tier: resolvedUser.tier || 'Mortal',
         hasGodRole: Boolean(resolvedUser.hasGodRole),
-        game: payload.game,
-        uid: payload.uid,
-        serverRegion: payload.serverRegion,
-        roleOrMain: payload.roleOrMain,
+        category: payload.category || '',
+        game: cleanGame,
+        uid: cleanUid,
+        serverRegion: cleanRegion || cleanEdition,
+        inGameUsername: cleanIgn,
+        highRank: cleanRank,
+        gameMode: cleanMode,
+        highlightedChar: cleanChar,
+        serverIp: cleanServerIp,
+        minecraftEdition: cleanEdition,
+        minecraftVersion: cleanVersion,
+        roleOrMain: summaryRole,
         lookingForParty: isLfp,
         lookingForGuild: isLfg,
         soloPlay: isSolo,
         lookingForGroup: isLfg,
         playPreference: payload.playPreference || '',
-        note: payload.note || '',
+        note: String(payload.note || '').trim(),
         updatedAt: new Date().toISOString(),
       };
 

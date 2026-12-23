@@ -977,7 +977,10 @@ export default function ProfilePage() {
                     <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '14px 0' }}>
                       <div>
                         <div style={{ fontWeight: 600 }}>{g.game}</div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>{g.serverRegion} | {g.roleOrMain || 'Player'}</div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
+                          {g.serverRegion || g.minecraftEdition || 'Global'}
+                          {g.highRank ? ` · ${g.highRank}` : g.highlightedChar ? ` · ${g.highlightedChar}` : g.roleOrMain ? ` · ${g.roleOrMain}` : ''}
+                        </div>
                       </div>
                       <span className="mono" style={{ color: canViewGameUids ? 'var(--accent-cobalt)' : 'var(--ink-muted)', fontWeight: 600 }}>
                         {canViewGameUids ? g.uid : 'Terlindungi Privasi'}
