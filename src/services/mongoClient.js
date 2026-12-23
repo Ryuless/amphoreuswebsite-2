@@ -1,12 +1,12 @@
 const DB_API_ENDPOINT = '/api/db';
 const DB_WRITE_TIMEOUT_MS = 14000;
 const CHAT_POLL_MS = 2500;
-const LIVE_POLL_MS = 12000;
-const COMMUNITY_POLL_MS = 20000;
+const LIVE_POLL_MS = 4000;
+const COMMUNITY_POLL_MS = 12000;
 const BOT_CONFIG_POLL_MS = 30000;
 const BOT_CONFIG_FAST_POLL_MS = 4000;
 const STATIC_POLL_MS = 60000;
-const MIN_SCHEDULER_TICK_MS = 1200;
+const MIN_SCHEDULER_TICK_MS = 1000;
 
 let fastBotConfigPolling = false;
 
@@ -219,7 +219,10 @@ function ensureVisibilityHook() {
       const now = Date.now();
       for (const sub of activeSubscriptions.values()) {
         const col = sub.query?.collection;
-        if ((col === 'chatMessages' || col === 'chatThreads') && now - sub.lastFetchedAt >= CHAT_POLL_MS) {
+        const docId = sub.query?.docId;
+        const isHotChat = col === 'chatMessages' || col === 'chatThreads';
+        const isHotStats = col === 'system' && (docId === 'activityStats' || docId === 'botStatus');
+        if ((isHotChat || isHotStats) && now - sub.lastFetchedAt >= CHAT_POLL_MS) {
           sub.dirty = true;
         }
       }

@@ -2,21 +2,46 @@ import { db, FieldValue } from './db.js';
 import { isChannelAllowedForActivity, resolveChannelWithParent } from './botConfigStore.js';
 
 const MAX_FEED_ITEMS = 8;
-const FLUSH_DELAY_MS = 8000;
+const FLUSH_DELAY_MS = 2000;
+const JAKARTA_TZ = 'Asia/Jakarta';
+const JAKARTA_PARTS_FMT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: JAKARTA_TZ,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
+
+function getJakartaParts(date = new Date()) {
+  const safeDate = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  const parts = {};
+  for (const { type, value } of JAKARTA_PARTS_FMT.formatToParts(safeDate)) {
+    if (type !== 'literal') parts[type] = value;
+  }
+  const rawHour = String(parts.hour || '00').padStart(2, '0');
+  return {
+    year: parts.year || '1970',
+    month: parts.month || '01',
+    day: parts.day || '01',
+    hour: rawHour === '24' ? '00' : rawHour,
+  };
+}
 
 export function getDayKey(date = new Date()) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  const { year, month, day } = getJakartaParts(date);
+  return `${year}-${month}-${day}`;
 }
 
 export function getHourKey(date = new Date()) {
-  return String(date.getHours()).padStart(2, '0');
+  return getJakartaParts(date).hour;
 }
 
 export function getIsoWeekKey(date = new Date()) {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const { year, month, day } = getJakartaParts(date);
+  const d = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
   const dayNum = d.getUTCDay() || 7;
   d.setUTCDate(d.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
@@ -206,15 +231,13 @@ export function trackChatActivity({ channelId, channelName, actor, tier, xpGain 
     });
   }
 
-  if (xpGain > 0 || Math.random() < 0.25) {
-    pushActivityPulse({
-      type: 'chat',
-      actor: actor || 'Citizen',
-      tier: tier || 'Mortal',
-      detail: `${channelName ? `#${channelName.replace(/^#/, '')}` : '#chat'} mengirim pesan`,
-      metric: xpGain > 0 ? `+${xpGain} XP` : 'Chat',
-    });
-  }
+  pushActivityPulse({
+    type: 'chat',
+    actor: actor || 'Citizen',
+    tier: tier || 'Mortal',
+    detail: `${channelName ? `#${channelName.replace(/^#/, '')}` : '#chat'} mengirim pesan`,
+    metric: xpGain > 0 ? `+${xpGain} XP` : 'Chat',
+  });
 
   scheduleFlush();
 }

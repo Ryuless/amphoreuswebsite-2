@@ -1,6 +1,6 @@
 # Amphoreus Universe — Community Portal & Oracle Discord Bot
 
-Platform komunitas terpadu **Amphoreus Universe** yang menghubungkan **Website Komunitas (React + Vite)**, **Serverless API Gateway (`/api/db`)**, dan **Amphoreus Oracle Discord Bot (`discord.js` v14)** melalui satu basis data **MongoDB Atlas** yang tersinkronisasi secara realtime.
+    Platform komunitas terpadu **Amphoreus Universe** yang menghubungkan **Website Komunitas (React + Vite)**, **Serverless API Gateway (`/api/db`)**, dan **Amphoreus Oracle Discord Bot (`discord.js` v14)** melalui satu basis data **MongoDB Atlas** yang tersinkronisasi secara realtime.
 
 > Untuk panduan instalasi langkah demi langkah, konfigurasi `.env`, dan deployment ke Vercel serta bot hosting, lihat [**SETUP.md**](./SETUP.md).
 

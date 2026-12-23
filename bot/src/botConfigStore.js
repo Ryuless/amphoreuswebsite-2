@@ -230,6 +230,20 @@ export async function resolveChannelWithParent(guild, stateChannel = null, chann
       // Channel might already have been deleted (e.g., TempVoice teardown)
     }
   }
+  // Hydrate parent channel for threads so category scope rules match reliably.
+  if (guild && ch?.parentId && !ch.parent && typeof ch.isThread === 'function' && ch.isThread()) {
+    const cachedParent = guild.channels.cache.get(ch.parentId);
+    const parentCh = cachedParent || (await guild.channels.fetch(ch.parentId).catch(() => null));
+    if (parentCh) {
+      return {
+        id: ch.id,
+        name: ch.name,
+        guild,
+        parentId: ch.parentId,
+        parent: parentCh,
+      };
+    }
+  }
   return ch || null;
 }
 
@@ -242,7 +256,8 @@ export function isChannelAllowedForActivity(channel, activityType = 'chat') {
   if (targets.length === 0) return false;
 
   const parentId = String(channel.parentId || channel.parent?.id || '').trim();
-  const grandParentId = String(channel.parent?.parentId || '').trim();
+  const cachedParent = parentId ? channel.guild?.channels?.cache?.get(parentId) : null;
+  const grandParentId = String(channel.parent?.parentId || cachedParent?.parentId || '').trim();
   const channelId = String(channel.id || '').trim();
   const candidateIds = new Set([channelId, parentId, grandParentId].filter(Boolean));
 

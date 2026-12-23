@@ -1,24 +1,81 @@
 const DAY_NAMES_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const MONTH_NAMES_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const JAKARTA_TZ = 'Asia/Jakarta';
+const JAKARTA_PARTS_FMT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: JAKARTA_TZ,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
+
+function getJakartaParts(date = new Date()) {
+  const safeDate = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  const parts = {};
+  for (const { type, value } of JAKARTA_PARTS_FMT.formatToParts(safeDate)) {
+    if (type !== 'literal') parts[type] = value;
+  }
+  const rawHour = String(parts.hour || '00').padStart(2, '0');
+  return {
+    year: parts.year || '1970',
+    month: parts.month || '01',
+    day: parts.day || '01',
+    hour: rawHour === '24' ? '00' : rawHour,
+    minute: parts.minute || '00',
+    second: parts.second || '00',
+  };
+}
 
 export function getDayKey(date = new Date()) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  const { year, month, day } = getJakartaParts(date);
+  return `${year}-${month}-${day}`;
 }
 
 export function getHourKey(date = new Date()) {
-  return String(date.getHours()).padStart(2, '0');
+  return getJakartaParts(date).hour;
+}
+
+export function getJakartaHourNumber(date = new Date()) {
+  return Number(getHourKey(date)) || 0;
+}
+
+export function formatWibClock(isoStr) {
+  if (!isoStr) return '--:--:-- WIB';
+  const dt = new Date(isoStr);
+  if (Number.isNaN(dt.getTime())) return '--:--:-- WIB';
+  const { hour, minute, second } = getJakartaParts(dt);
+  return `${hour}:${minute}:${second} WIB`;
+}
+
+export function shiftDayKey(dayKey, offsetDays) {
+  const [y, m, d] = String(dayKey || '').split('-').map(Number);
+  if (!y || !m || !d) return dayKey;
+  const dt = new Date(Date.UTC(y, m - 1, d + offsetDays));
+  return dt.toISOString().slice(0, 10);
 }
 
 export function getIsoWeekKey(date = new Date()) {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const { year, month, day } = getJakartaParts(date);
+  const d = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
   const dayNum = d.getUTCDay() || 7;
   d.setUTCDate(d.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   const weekNo = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
   return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function getIsoWeekKeyFromDayKey(dayKey) {
+  const [y, m, d] = String(dayKey || '').split('-').map(Number);
+  if (!y || !m || !d) return getIsoWeekKey(new Date());
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const dayNum = dt.getUTCDay() || 7;
+  dt.setUTCDate(dt.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((dt - yearStart) / 86400000 + 1) / 7);
+  return `${dt.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
 export function shiftDateDays(date, offsetDays) {
@@ -86,35 +143,36 @@ export function buildInitialActivityStats(now = new Date()) {
 export function selectRealtimeAnalytics(activityStats, leaderboard = [], timeframe = 'daily') {
   const now = new Date();
   const todayKey = getDayKey(now);
-  const yesterdayKey = getDayKey(shiftDateDays(now, -1));
+  const currentHourWib = getJakartaHourNumber(now);
+  const yesterdayKey = shiftDayKey(todayKey, -1);
   const currentWeekKey = getIsoWeekKey(now);
-  const prevWeekKey = getIsoWeekKey(shiftDateDays(now, -7));
+  const prevWeekKey = getIsoWeekKeyFromDayKey(shiftDayKey(todayKey, -7));
 
   const dailyMap = activityStats?.daily || {};
   const weeklyMap = activityStats?.weekly || {};
   const hourlyMap = activityStats?.hourlyByDate?.[todayKey] || {};
 
-  // Build 24-hour series for Today
+  // Build 24-hour series for Today in canonical WIB (Asia/Jakarta)
   const hourlySeries = [];
   for (let h = 0; h < 24; h += 1) {
     const hk = String(h).padStart(2, '0');
     const rec = hourlyMap[hk] || {};
     hourlySeries.push({
       key: hk,
-      label: `${hk}:00`,
+      label: `${hk}:00 WIB`,
       shortLabel: h % 3 === 0 ? `${hk}` : '',
       chatMessages: Number(rec.chatMessages) || 0,
       voiceMinutes: Number(rec.voiceMinutes) || 0,
       xpEarned: Number(rec.xpEarned) || 0,
-      isFuture: h > now.getHours(),
+      isFuture: h > currentHourWib,
+      isCurrent: h === currentHourWib,
     });
   }
 
   // Build 7-day rolling series ending Today
   const daily7Series = [];
   for (let offset = 6; offset >= 0; offset -= 1) {
-    const d = shiftDateDays(now, -offset);
-    const dk = getDayKey(d);
+    const dk = shiftDayKey(todayKey, -offset);
     const rec = dailyMap[dk] || {};
     const fmt = formatShortDateLabel(dk);
     daily7Series.push({
@@ -134,7 +192,7 @@ export function selectRealtimeAnalytics(activityStats, leaderboard = [], timefra
   // Build 8-week chronological series
   const weeklySeries = [];
   for (let wOffset = 7; wOffset >= 0; wOffset -= 1) {
-    const wk = getIsoWeekKey(shiftDateDays(now, -wOffset * 7));
+    const wk = getIsoWeekKeyFromDayKey(shiftDayKey(todayKey, -wOffset * 7));
     const rec = weeklyMap[wk] || {};
     const wShort = wk.split('-')[1] || wk;
     weeklySeries.push({

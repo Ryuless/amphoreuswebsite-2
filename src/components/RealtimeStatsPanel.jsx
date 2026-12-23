@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { getTierMeta } from '../data/seedData';
-import { formatVoiceDuration, selectRealtimeAnalytics } from '../utils/activityStatsHelpers';
+import { formatVoiceDuration, formatWibClock, getJakartaHourNumber, selectRealtimeAnalytics } from '../utils/activityStatsHelpers';
 import { AnimatedNumber } from './MotionPrimitives';
 import TierBadge from './TierBadge';
 
@@ -374,7 +374,7 @@ export default function RealtimeStatsPanel() {
   const chartModeLabel = isWeekly
     ? '8 MINGGU TERAKHIR'
     : dailyGranularity === 'hourly'
-      ? `PER JAM (${analytics.todayKey})`
+      ? `PER JAM (${analytics.todayKey} · WIB)`
       : '7 HARI TERAKHIR';
 
   const compareSuffix = isWeekly ? 'vs minggu lalu' : 'vs kemarin';
@@ -463,7 +463,7 @@ export default function RealtimeStatsPanel() {
             <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
               {isWeekly
                 ? `~${Math.round(analytics.chatTotal / 7).toLocaleString()} / hari`
-                : `~${Math.max(1, Math.round(analytics.chatTotal / Math.max(1, new Date().getHours() + 1))).toLocaleString()} / jam`}
+                : `~${Math.max(1, Math.round(analytics.chatTotal / Math.max(1, getJakartaHourNumber() + 1))).toLocaleString()} / jam`}
             </span>
           </div>
         </div>
@@ -702,7 +702,7 @@ export default function RealtimeStatsPanel() {
             </div>
             <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
               {activityStats?.updatedAt
-                ? `Sync ${new Date(activityStats.updatedAt).toLocaleTimeString()}`
+                ? `Sync ${formatWibClock(activityStats.updatedAt)}`
                 : 'Listening'}
             </span>
           </div>
@@ -735,7 +735,7 @@ export default function RealtimeStatsPanel() {
                       {ev.metric}
                     </div>
                     <div className="mono" style={{ fontSize: '0.68rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
-                      {ev.timestamp ? new Date(ev.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''}
+                      {ev.timestamp ? formatWibClock(ev.timestamp) : ''}
                     </div>
                   </div>
                 </div>

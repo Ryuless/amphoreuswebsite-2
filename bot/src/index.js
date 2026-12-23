@@ -4,6 +4,7 @@ import { closeMongoDb, connectMongoDb, db, FieldValue } from './db.js';
 import { commandDefinitions, handleSlashCommand } from './commands/index.js';
 import { preloadBotConfig, setOnBotConfigUpdate, startBotConfigListener } from './botConfigStore.js';
 import { reconcileActiveVoiceSessions, registerXpEngine } from './xpEngine.js';
+import { flushActivityStats } from './activityTracker.js';
 import { registerProfileSyncListeners, syncGuildProfiles } from './profileSync.js';
 import { buildEventEmbed, buildEventRsvpRow, startWebsiteBridge } from './websiteBridge.js';
 import {
@@ -272,15 +273,19 @@ async function startBot() {
   }
 }
 
-process.on('SIGINT', async () => {
+async function shutdownBot() {
   if (stopConfig) stopConfig();
   if (stopBridge) stopBridge();
   if (stopProfileSync) stopProfileSync();
   if (stopGuildRegistry) stopGuildRegistry();
+  await flushActivityStats().catch(() => {});
   if (activeClient) activeClient.destroy();
   await closeMongoDb();
   process.exit(0);
-});
+}
+
+process.on('SIGINT', shutdownBot);
+process.on('SIGTERM', shutdownBot);
 
 startBot().catch((err) => {
   console.error('[Amphoreus Oracle] Fatal startup error:', err);
