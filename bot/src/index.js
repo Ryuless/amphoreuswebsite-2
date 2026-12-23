@@ -12,6 +12,7 @@ import {
   buildNoticeEmbed,
   buildWebLinkRow,
   createAmphoreusEmbed,
+  registerEmbedBrandClient,
 } from './ui/amphoreusEmbeds.js';
 import {
   ensureUserGuildRegistered,
@@ -95,7 +96,11 @@ function createConfiguredClient(intents) {
     await syncAllGuildSlashCommands(client);
 
     await preloadBotConfig();
-    setOnBotConfigUpdate(() => reconcileActiveVoiceSessions(client));
+    registerEmbedBrandClient(client);
+    setOnBotConfigUpdate(() => {
+      registerEmbedBrandClient(client);
+      return reconcileActiveVoiceSessions(client);
+    });
     stopConfig = startBotConfigListener(client);
     stopBridge = startWebsiteBridge(client);
     stopProfileSync = registerProfileSyncListeners(client);

@@ -24,9 +24,106 @@ export function filterPublicUrl(rawUrl) {
   return isPublicDiscordUrl(rawUrl) ? String(rawUrl) : null;
 }
 
+export const DISCORD_LOGO_PATH = '/amphoreus-bot-icon.png';
+
+let runtimeEmbedClient = null;
+const hostedLogoState = {
+  url: '',
+  ok: false,
+  checkedAt: 0,
+  inFlight: null,
+};
+
+function getBotAvatarFallbackUrl() {
+  const raw = runtimeEmbedClient?.user?.displayAvatarURL?.({
+    extension: 'png',
+    size: 512,
+  });
+  return isPublicDiscordUrl(raw) ? String(raw) : null;
+}
+
+/**
+ * Probes whether the hosted Discord embed icon returns an actual image (rejects SPA text/html fallbacks).
+ */
+function probeHostedLogo(targetUrl) {
+  if (!targetUrl) return Promise.resolve(false);
+  if (hostedLogoState.inFlight && hostedLogoState.url === targetUrl) {
+    return hostedLogoState.inFlight;
+  }
+
+  hostedLogoState.url = targetUrl;
+  hostedLogoState.checkedAt = Date.now();
+  const pending = fetch(targetUrl, {
+    method: 'HEAD',
+    signal: AbortSignal.timeout(4000),
+  })
+    .then((res) => {
+      const contentType = String(res?.headers?.get('content-type') || '').toLowerCase();
+      const isImage = Boolean(res?.ok && contentType.startsWith('image/'));
+      if (hostedLogoState.url === targetUrl) {
+        hostedLogoState.ok = isImage;
+        hostedLogoState.checkedAt = Date.now();
+      }
+      return isImage;
+    })
+    .catch(() => {
+      if (hostedLogoState.url === targetUrl) {
+        hostedLogoState.ok = false;
+        hostedLogoState.checkedAt = Date.now();
+      }
+      return false;
+    })
+    .finally(() => {
+      if (hostedLogoState.inFlight === pending) {
+        hostedLogoState.inFlight = null;
+      }
+    });
+
+  hostedLogoState.inFlight = pending;
+  return pending;
+}
+
+/**
+ * Registers the active Discord client so embed icons fall back cleanly to its CDN avatar before Vercel deploys.
+ */
+export function registerEmbedBrandClient(client) {
+  runtimeEmbedClient = client || null;
+  const publicUrl = getPublicSiteUrl();
+  if (publicUrl) {
+    return probeHostedLogo(`${publicUrl}${DISCORD_LOGO_PATH}`);
+  }
+  return Promise.resolve(false);
+}
+
 export function getPublicLogoUrl() {
   const publicUrl = getPublicSiteUrl();
-  return publicUrl ? `${publicUrl}/amphoreus-logo.png` : null;
+  const hostedUrl = publicUrl ? `${publicUrl}${DISCORD_LOGO_PATH}` : null;
+  const avatarFallback = getBotAvatarFallbackUrl();
+
+  if (!hostedUrl) {
+    return avatarFallback;
+  }
+
+  if (hostedLogoState.url !== hostedUrl) {
+    hostedLogoState.url = hostedUrl;
+    hostedLogoState.ok = false;
+    hostedLogoState.checkedAt = 0;
+  }
+
+  if (hostedLogoState.ok || !runtimeEmbedClient) {
+    return hostedUrl;
+  }
+
+  // Re-probe at most once per minute until the static PNG is reachable on Vercel.
+  if (!hostedLogoState.inFlight && Date.now() - hostedLogoState.checkedAt > 60_000) {
+    void probeHostedLogo(hostedUrl);
+  }
+
+  if (avatarFallback) {
+    return avatarFallback;
+  }
+
+  return hostedLogoState.checkedAt === 0 ? hostedUrl : null;
 }
 
 export function formatTierCrest(tier = 'Mortal', hasGodRole = false) {
@@ -90,17 +187,16 @@ export function formatLevelProgress(xp = 0, level = 1) {
 
 export function applyEmbedSiteMeta(embed, footerText, { pagePath = '', withThumbnail = false } = {}) {
   const publicUrl = getPublicSiteUrl();
-  const logoUrl = publicUrl ? `${publicUrl}/amphoreus-logo.png` : null;
+  const logoUrl = getPublicLogoUrl();
 
-  if (publicUrl) {
-    if (pagePath !== null) {
-      const cleanPath = String(pagePath || '').replace(/^\/+|\/+$/g, '');
-      const target = cleanPath ? `${publicUrl}/${cleanPath}` : publicUrl;
-      embed.setURL(target);
-    }
-    if (withThumbnail && logoUrl) {
-      embed.setThumbnail(logoUrl);
-    }
+  if (publicUrl && pagePath !== null) {
+    const cleanPath = String(pagePath || '').replace(/^\/+|\/+$/g, '');
+    const target = cleanPath ? `${publicUrl}/${cleanPath}` : publicUrl;
+    embed.setURL(target);
+  }
+
+  if (withThumbnail && logoUrl) {
+    embed.setThumbnail(logoUrl);
   }
 
   if (footerText) {
