@@ -1,59 +1,224 @@
-# Amphoreus Universe — Website & Discord Bot Setup Guide
+# Panduan Setup & Deployment — Amphoreus Universe
 
-This repository contains **two tightly synchronized parts** sharing one **MongoDB Atlas** database (`amphoreus`):
-1. **Community Website (`src/` + `api/db.js`)** — React + Vite editorial portal paired with a Vercel Serverless MongoDB API (`/api/db`), Discord Login, GOD Admin Dashboard, Realtime Leaderboard, Galery, Games Connection, Staff (GOD Hierarchy), Event, Agenda, Annocement, Adventurer Guild, Live Chat, and Wiki.
-2. **Amphoreus Oracle Discord Bot (`bot/`)** — Discord.js v14 + official `mongodb` Node driver with Change Streams that tracks live XP/voice activity, serves slash commands, and bridges events/announcements/agenda/galery in real time.
+Dokumen ini menjelaskan langkah lengkap menyiapkan **Website Komunitas (`src/` + `api/db.js`)** dan **Amphoreus Oracle Discord Bot (`bot/`)** di lingkungan lokal maupun production (**Vercel** + **Bot Hosting**).
 
----
-
-## 1. GOD Hierarchy (Staff Ranks)
-From highest to lowest:
-1. **Primodial** — Apex Sovereign (full Admin Dashboard + `/server-connect`)
-2. **Titan** — Pillar Wardens
-3. **Olimpus** — Sanctum Curators
-4. **Demigod** — Heralds & Marshals
+> **Catatan Keamanan Penting:**
+> Jangan pernah menulis, menempelkan, atau meng-commit token Discord, password database, connection string MongoDB asli, atau Atlas API keys ke dalam dokumentasi maupun repository Git. Selalu simpan kredensial hanya di file `.env` lokal (yang sudah masuk `.gitignore`) atau di menu **Environment Variables** milik platform hosting Anda.
 
 ---
 
-## 2. MongoDB Atlas Setup (Shared by Website & Bot)
-1. Open [MongoDB Atlas](https://cloud.mongodb.com/) and create a cluster (e.g. `amphoreus`).
-2. Under **Security -> Network Access**, allow IP access (`0.0.0.0/0` for Vercel Serverless & bot hosting).
-3. Under **Security -> Database Access**, create a database user with Read/Write permissions and copy the connection string (`MONGODB_URI`).
-4. **For the Website (Local & Vercel)**:
-   - Copy `.env.example` to `.env` in the repository root and fill `MONGODB_URI` & `MONGODB_DB_NAME=amphoreus`.
-   - Set the exact same `MONGODB_URI` and `MONGODB_DB_NAME=amphoreus` in **Vercel Project Settings -> Environment Variables**.
-5. **For the Discord Bot**:
-   - Copy `bot/.env.example` to `bot/.env` (or configure env vars in your bot host) with `MONGODB_URI` & `MONGODB_DB_NAME=amphoreus`.
+## 1. Prasyarat
+
+- **Node.js** versi 20 LTS atau lebih baru beserta **npm**
+- Akun **MongoDB Atlas** (Free Tier M0 sudah dapat digunakan)
+- Aplikasi Discord di **Discord Developer Portal**
+- Akun **Vercel** (untuk hosting website + serverless function `/api/db`)
+- Layanan hosting Node.js Discord bot seperti **bot-hosting.net** / panel Pterodactyl (untuk menjalankan bot 24/7)
 
 ---
 
-## 3. Discord Developer Portal Setup
-1. Create an application at [Discord Developer Portal](https://discord.com/developers/applications).
-2. **OAuth2 (Website Login)**:
-   - Add Redirect URI (e.g. `http://localhost:5173`).
-   - Copy your Client ID into root `.env` as `VITE_DISCORD_CLIENT_ID`.
-3. **Bot (Oracle Bot)**:
-   - Enable **Server Members Intent**, **Presence Intent**, and **Message Content Intent**.
-   - Copy Bot Token into `bot/.env` as `DISCORD_TOKEN`, Client ID as `DISCORD_CLIENT_ID`, and Server ID as `DISCORD_GUILD_ID`.
-   - Optionally fill `CHANNEL_ANNOUNCEMENTS`, `CHANNEL_EVENTS`, `CHANNEL_AGENDA`, `CHANNEL_GALLERY`, and `ROLE_PRIMODIAL_ID` / `ROLE_TITAN_ID` / `ROLE_OLIMPUS_ID` / `ROLE_DEMIGOD_ID` (or name your Discord roles `Primodial`, `Titan`, `Olimpus`, `Demigod`).
+## 2. Instalasi Dependensi
 
----
+Jalankan instalasi untuk **Website** (root repository) dan **Discord Bot** (`bot/`):
 
-## 4. Running Locally
-
-### Website
 ```bash
+# 1. Dependensi Website & Serverless API (dari root folder)
 npm install
-npm run dev
-```
-> Note: `vite.config.js` automatically mounts `api/db.js` at `/api/db` during local development and reads `MONGODB_URI` from `.env`. Set `VITE_DB_MODE=preview` only if you intentionally want an offline browser demo.
 
-### Discord Bot
-```bash
+# 2. Dependensi Discord Bot
 cd bot
 npm install
+cd ..
+```
+
+---
+
+## 3. Setup MongoDB Atlas (Database Bersama Website & Bot)
+
+1. Masuk ke **MongoDB Atlas** dan buat sebuah cluster (misalnya nama database target: `amphoreus`).
+2. Buka **Security -> Database Access**:
+   - Buat database user dengan role **Read and write to any database** (atau akses khusus ke database target).
+   - Catat username dan password di pengelola rahasia Anda (jangan dibagikan).
+3. Buka **Security -> Network Access**:
+   - Tambahkan IP akses yang diizinkan (untuk Vercel Serverless dan panel bot hosting dengan IP dinamis, umumnya menggunakan aturan akses jaringan sesuai kebijakan keamanan cluster Anda, misalnya `0.0.0.0/0` disertai kredensial database yang kuat).
+4. Salin connection string **Drivers (Node.js)** berformat:
+   ```text
+   mongodb+srv://<username>:<password>@<cluster-host>/?retryWrites=true&w=majority
+   ```
+5. *(Opsional)* Jika ingin menampilkan **Atlas Cloud Admin Metrics** di halaman Admin Dashboard -> MongoDB Monitor, buat API Key di **Organization / Project Access Manager -> API Keys** lalu siapkan nilainya untuk variable server `ATLAS_PUBLIC_KEY` dan `ATLAS_PRIVATE_KEY` (opsional `ATLAS_PROJECT_ID` dan `ATLAS_CLUSTER_NAME`).
+
+---
+
+## 4. Setup Discord Developer Portal
+
+1. Buka [Discord Developer Portal](https://discord.com/developers/applications) dan buat aplikasi baru.
+2. **Bagian OAuth2 (Login Website)**:
+   - Masuk ke menu **OAuth2 -> General**.
+   - Pada **Redirects**, tambahkan URL pengembangan lokal dan URL Vercel Anda, misalnya:
+     - `http://localhost:5173`
+     - `https://<domain-vercel-anda>.vercel.app`
+   - Salin **Client ID** untuk diisi ke `VITE_DISCORD_CLIENT_ID`.
+3. **Bagian Bot (Oracle Bot)**:
+   - Masuk ke menu **Bot** dan aktifkan ketiga **Privileged Gateway Intents** berikut:
+     - **Presence Intent** *(wajib untuk status user & jumlah member online realtime)*
+     - **Server Members Intent** *(wajib untuk daftar member, avatar, role GOD, & auto-role Rank)*
+     - **Message Content Intent** *(wajib untuk XP Engine & deteksi mention bot)*
+   - Reset/salin **Bot Token** untuk diisi ke environment bot (`DISCORD_TOKEN`), lalu jaga kerahasiaannya.
+   - Ambil **Public Key** dan **Client ID** aplikasi jika diperlukan pada konfigurasi bot hosting.
+4. **Undang Bot ke Server Discord**:
+   - Buka **OAuth2 -> URL Generator**, centang scope `bot` dan `applications.commands`, lalu pilih permission yang dibutuhkan (seperti mengelola role di bawah posisi role tertinggi bot, mengelola reaction/pesan, membaca riwayat pesan, dan melihat channel).
+   - **Penting untuk fitur Auto-Role Rank & GOD**: pastikan posisi **Role milik Bot** di Discord *Server Settings -> Roles* diletakkan **lebih tinggi** daripada seluruh role Rank (`F`–`SSS`) yang akan diberikan/dilepas bot.
+
+---
+
+## 5. Konfigurasi Environment Variables
+
+Salin file contoh menjadi `.env` di masing-masing lokasi. **Jangan isi dengan data asli di file `.env.example`.**
+
+### A. Root `.env` (Website & `/api/db`)
+Salin dari [`.env.example`](./.env.example):
+
+```env
+# Koneksi MongoDB Server-Side (digunakan api/db.js)
+MONGODB_URI=mongodb+srv://<username>:<password>@<cluster-host>/
+MONGODB_DB_NAME=amphoreus
+
+# Opsional: MongoDB Atlas Admin API v2 (khusus server-side, JANGAN pakai prefix VITE_)
+ATLAS_PUBLIC_KEY=<your_atlas_public_key>
+ATLAS_PRIVATE_KEY=<your_atlas_private_key>
+ATLAS_PROJECT_ID=<your_atlas_project_id>
+
+# Discord OAuth2 (SPA Client)
+VITE_DISCORD_CLIENT_ID=<your_discord_client_id>
+VITE_DISCORD_REDIRECT_URI=http://localhost:5173
+VITE_DISCORD_GUILD_ID=<your_discord_guild_id>
+VITE_DISCORD_INVITE_URL=https://discord.gg/<your_invite_code>
+
+# Aktifkan HANYA jika ingin menjalankan demo UI offline tanpa MongoDB
+# VITE_DB_MODE=preview
+```
+
+### B. `bot/.env` (Discord Bot)
+Salin dari [`bot/.env.example`](./bot/.env.example):
+
+```env
+# Kredensial Aplikasi Bot Discord
+DISCORD_TOKEN=<your_discord_bot_token>
+DISCORD_CLIENT_ID=<your_discord_client_id>
+DISCORD_PUBLIC_KEY=<your_discord_public_key>
+DISCORD_GUILD_ID=<your_discord_guild_id>
+
+# URL publik website untuk link & thumbnail embed Discord
+WEBSITE_URL=http://localhost:5173
+
+# Opsional: ID Channel default (dapat diatur live lewat Website Admin Dashboard -> Setting Bot)
+CHANNEL_ANNOUNCEMENTS=
+CHANNEL_EVENTS=
+CHANNEL_AGENDA=
+CHANNEL_GALLERY=
+CHANNEL_WELCOME=
+CHANNEL_GOODBYE=
+CHANNEL_BOOST_HIGHLIGHT=
+CHANNEL_LEVEL_UP=
+CHANNEL_TIER_UP=
+CHANNEL_BOT_LOGS=
+
+# Opsional: ID Role Hierarki Dewan GOD (atau cocokkan nama role Primodial/Titan/Olimpus/Demigod)
+ROLE_PRIMODIAL_ID=
+ROLE_TITAN_ID=
+ROLE_OLIMPUS_ID=
+ROLE_DEMIGOD_ID=
+
+# Koneksi MongoDB Atlas (harus sama dengan database website)
+MONGODB_URI=mongodb+srv://<username>:<password>@<cluster-host>/
+MONGODB_DB_NAME=amphoreus
+```
+
+> Catatan pembacaan env oleh `bot/src/db.js`: Selain membaca environment variables dari panel hosting, bot juga otomatis mencari file `.env`, `.env.local`, `.env.production`, `bot.env`, `config.env`, `mongo.env`, maupun `env.txt` pada direktori kerja aktif dan folder `bot/`.
+
+---
+
+## 6. Menjalankan di Lingkungan Lokal
+
+### Menjalankan Website
+```bash
+npm run dev
+```
+- Website berjalan di `http://localhost:5173`.
+- Plugin dev pada [`vite.config.js`](./vite.config.js) otomatis memasang handler [`api/db.js`](./api/db.js) pada rute `/api/db` dan memuat variabel environment server (`MONGODB_URI`, `MONGODB_DB_NAME`, dan `ATLAS_*`) dari root `.env`.
+
+### Menjalankan Discord Bot
+```bash
+cd bot
+
+# Registrasi 25 slash commands ke server Discord (opsional karena bot juga auto-sync saat clientReady)
 npm run deploy
+
+# Menjalankan bot
 npm start
 ```
 
-> Tip: Once the bot is running, run `/server-connect` in your Discord server (as a Primodial/Titan GOD or server owner) to sync all member avatars, GOD roles, channels, and roles to MongoDB. Afterward, every bot setting (channels, GOD role IDs, XP multiplier, welcome/goodbye/boost/level/tier embeds, and custom status) can be adjusted live from the Website **Admin Dashboard -> Setting Bot**.
+---
+
+## 7. Aktivasi Pertama Kali di Server Discord
+
+Setelah website dan bot sama-sama online dan terhubung ke MongoDB:
+
+1. Masuk ke server Discord Anda sebagai pemilik server atau pemilik role `Primodial` / `Titan`.
+2. Jalankan slash command **`/server-connect`** untuk menghubungkan guild ke website sekaligus menyinkronkan avatar warga, daftar Dewan GOD, channel, kategori, dan role ke MongoDB.
+3. Buka website -> masuk via Discord -> buka halaman **Admin Dashboard -> Setting Bot** untuk mengatur:
+   - Channel dispatch (*Announcements*, *Events*, *Agenda*, *Gallery*, *Welcome*, *Goodbye*, *Boost Highlight*, *Level Up*, *Tier Up*, *Bot Logs*).
+   - **Activity Detection Scope** (opsional membatasi deteksi Chat & Voice XP ke Channel ID atau Category ID tertentu).
+   - **Auto-Role Adventurer Rank (`F`–`SSS`)** dan **Pesan Pendaftaran Reaction** (channel target, emoji preset, mode wizard pop-up vs instan).
+   - Variabel teks kustom dan *Custom Status* bot.
+
+---
+
+## 8. Panduan Deployment Production
+
+### A. Deploy Website ke Vercel
+1. Hubungkan repository ke project **Vercel** (Framework Preset: **Vite**).
+2. Konfigurasi build default:
+   - Build Command: `npm run build`
+   - Output Directory: `dist`
+   - File [`vercel.json`](./vercel.json) sudah mengatur rewrite SPA agar rute bersih (`/guild`, `/leaderboard`, `/wiki`, dll.) diarahkan ke `/index.html`, sementara `/api/db` tetap berjalan sebagai Serverless Function.
+3. Isi **Environment Variables** di dashboard Vercel (untuk Production/Preview):
+   - `MONGODB_URI`, `MONGODB_DB_NAME`
+   - `VITE_DISCORD_CLIENT_ID`, `VITE_DISCORD_REDIRECT_URI` (isi dengan domain `https://...` Vercel Anda), `VITE_DISCORD_GUILD_ID`, `VITE_DISCORD_INVITE_URL`
+   - *(Opsional)* `ATLAS_PUBLIC_KEY`, `ATLAS_PRIVATE_KEY`, `ATLAS_PROJECT_ID`
+4. Pastikan URL domain Vercel sudah terdaftar di **Discord Developer Portal -> OAuth2 -> Redirects**, lalu lakukan **Redeploy** agar variabel `VITE_*` ter-inject ke bundle produksi.
+
+### B. Deploy Discord Bot (Contoh: bot-hosting.net / Pterodactyl)
+1. Panel hosting umumnya menjalankan `node /home/container/index.js`. Karena itu, pastikan isi folder `bot/` diletakkan langsung di root `/home/container/`:
+   - `bot/index.js` -> `/home/container/index.js` *(entry point yang memuat `./src/index.js`)*
+   - `bot/package.json` & `bot/package-lock.json`
+   - `bot/src/` *(seluruh modul bot)*
+   - `bot/assets/` *(aset gambar bot)*
+2. Set nilai rahasia melalui tab **Startup / Environment Variables** di panel hosting atau unggah file `.env` / `env.txt` langsung ke `/home/container/` (minimal berisi `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID`, `WEBSITE_URL`, `MONGODB_URI`, dan `MONGODB_DB_NAME`).
+3. Jalankan instalasi package di panel hosting lalu **Start / Restart** server bot.
+
+---
+
+## 9. Verifikasi & Troubleshooting
+
+### Perintah Pemeriksaan Lokal
+```bash
+# Cek aturan linting frontend
+npm run lint
+
+# Uji production build Vite (dist/)
+npm run build
+
+# Cek sintaks file entry bot
+node --check bot/src/index.js
+```
+
+### Kendala Umum & Solusinya
+| Gejala / Error | Penyebab Umum | Cara Mengatasi |
+| :--- | :--- | :--- |
+| `Cannot find module '/home/container/index.js'` | Isi subfolder `bot/` belum diletakkan di root `/home/container/` | Pindahkan `bot/index.js`, `bot/package.json`, `bot/src/`, dan `bot/assets/` langsung ke root `/home/container/`. |
+| `Missing DISCORD_TOKEN` / `Missing MONGODB_URI` | File `.env` / `env.txt` belum diunggah ke root container atau panel env kosong | Isi token/URI di panel Environment Variables host atau unggah `.env` di `/home/container/.env`. |
+| Website tidak terhubung ke database saat deploy Vercel | `MONGODB_URI` belum diisi di Vercel atau IP Vercel diblokir MongoDB Atlas | Isi `MONGODB_URI` di Vercel Environment Variables, allow IP di MongoDB Atlas Network Access, lalu Redeploy. |
+| Role Rank `F`–`SSS` gagal diberikan bot | Posisi role Bot berada di bawah target role Rank atau tidak memiliki izin `Manage Roles` | Naikkan posisi role Bot di *Discord Server Settings -> Roles* di atas role Rank & aktifkan `Manage Roles`. |
+| OAuth2 Discord gagal redirect setelah login | `VITE_DISCORD_REDIRECT_URI` tidak sama persis dengan URL browser atau daftar Redirect Portal | Samakan persis URL pada `.env` / Vercel Env dan di Discord Developer Portal (termasuk `https://` & tanpa trailing slash berlebih). |
+| Atlas Cloud Admin Metrics berstatus `401 Unauthorized` | Key `ATLAS_PUBLIC_KEY` / `ATLAS_PRIVATE_KEY` belum memiliki role akses read metrics project di MongoDB Atlas | Pastikan API Key memiliki role *Project Read Only* / *Monitoring* pada project Atlas yang sama serta whitelist IP yang sesuai. |
