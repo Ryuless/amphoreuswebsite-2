@@ -57,6 +57,8 @@ export default function FooterShell() {
                 ['games-connection', 'Games Connection'],
                 ['leaderboard', 'Leaderboard'],
                 ['guild', 'Adventurer Guild'],
+                ['shop', 'Treasury Shop'],
+                ['transfer', 'Transfer Coins'],
               ].map(([id, label]) => {
                 const locked = !isGuildRegistered && id !== 'home';
                 return (

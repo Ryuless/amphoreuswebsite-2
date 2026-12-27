@@ -12,14 +12,22 @@ import {
   LogOut,
   MessageSquare,
   Mic,
+  Send,
   Shield,
+  Store,
   User,
   Users,
 } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { isGodTier } from '../data/seedData';
 import { USER_STATUS_META, normalizeUserPresenceStatus } from '../utils/friendHelpers';
-import { getAvatarFrameClass } from '../utils/coinShopHelpers';
+import {
+  getNameEffectClass,
+  getProfileBannerClass,
+  handleInteractiveBannerPointerMove,
+} from '../utils/coinShopHelpers';
+import BannerEffectLayer from './BannerEffectLayer';
+import CosmeticAvatar from './CosmeticAvatar';
 import { getReputationMeta } from '../utils/reputationHelpers';
 import TierBadge from './TierBadge';
 import TitleChip from './TitleChip';
@@ -146,12 +154,13 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
         aria-controls={popoverId}
         aria-label={`Menu akun ${currentUser.displayName}`}
       >
-        <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
-          <img src={currentUser.avatar} alt={currentUser.displayName} className={`avatar-circle ${getAvatarFrameClass(stats)}`} />
-          <span className="avatar-status-corner">
-            <UserStatusDot status={safeStatus} size="sm" />
-          </span>
-        </span>
+        <CosmeticAvatar
+          member={stats}
+          src={currentUser.avatar}
+          alt={currentUser.displayName}
+          size={28}
+          statusDot={<UserStatusDot status={safeStatus} size="sm" />}
+        />
         <span className="profile-trigger-name hide-tablet">
           {currentUser.displayName}
         </span>
@@ -187,21 +196,22 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
           aria-label="Panel Akun & Navigasi Cepat"
         >
           {/* 1. Open Identity Header */}
-          <div className="profile-dd-head">
-            <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
-              <img
-                src={currentUser.avatar}
-                alt={currentUser.displayName}
-                className={`avatar-circle profile-dd-avatar ${getAvatarFrameClass(stats)}`}
-              />
-              <span className="avatar-status-corner">
-                <UserStatusDot status={safeStatus} size="md" />
-              </span>
-            </span>
+          <div
+            className={`profile-dd-head ${getProfileBannerClass(stats)}`}
+            onMouseMove={handleInteractiveBannerPointerMove}
+          >
+            <BannerEffectLayer member={stats} surface="profile" compact />
+            <CosmeticAvatar
+              member={stats}
+              src={currentUser.avatar}
+              alt={currentUser.displayName}
+              size={38}
+              statusDot={<UserStatusDot status={safeStatus} size="md" />}
+            />
 
             <div className="profile-dd-identity">
               <div className="profile-dd-title-row">
-                <span className="profile-dd-name" title={currentUser.displayName}>
+                <span className={`profile-dd-name ${getNameEffectClass(stats)}`} title={currentUser.displayName}>
                   {currentUser.displayName}
                 </span>
                 <button
@@ -399,6 +409,44 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
                   <span className="profile-dd-link-meta is-alert mono">+{incomingFriendRequests.length}</span>
                 ) : (
                   <span className="profile-dd-link-meta mono">{myFriends.length}</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className={`profile-dd-link ${!isGuildRegistered ? 'is-muted' : ''}`}
+                onClick={() => {
+                  setOpen(false);
+                  navigate('shop');
+                }}
+              >
+                <span className="profile-dd-link-main">
+                  <Store size={14} color="var(--accent-bronze)" aria-hidden="true" />
+                  <span>Treasury Shop</span>
+                </span>
+                {!isGuildRegistered ? (
+                  <Lock size={11} className="profile-dd-link-meta" aria-label="Terkunci" />
+                ) : (
+                  <span className="profile-dd-link-meta mono" style={{ color: 'var(--accent-bronze)' }}>
+                    {(stats.coins ?? 250).toLocaleString()}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className={`profile-dd-link ${!isGuildRegistered ? 'is-muted' : ''}`}
+                onClick={() => {
+                  setOpen(false);
+                  navigate('transfer');
+                }}
+              >
+                <span className="profile-dd-link-main">
+                  <Send size={14} color="var(--accent-laurel)" aria-hidden="true" />
+                  <span>Transfer Coins</span>
+                </span>
+                {!isGuildRegistered && (
+                  <Lock size={11} className="profile-dd-link-meta" aria-label="Terkunci" />
                 )}
               </button>
 

@@ -4,7 +4,20 @@ import { useAmphoreus } from '../context/AmphoreusContext';
 import { isGodTier } from '../data/seedData';
 import { pickHighestTier } from '../utils/discordAuth';
 import { canViewTargetProfile, getAcceptedFriendIds, getMutualFriendIds, getSharedGamesList, searchCitizens } from '../utils/friendHelpers';
-import { AVATAR_FRAMES, MIN_COIN_TRANSFER, getActiveXpBoostStatus, getAvatarFrameClass } from '../utils/coinShopHelpers';
+import {
+  AVATAR_FRAMES,
+  COSMETIC_GROUPS,
+  LEADERBOARD_BANNERS,
+  MIN_COIN_TRANSFER,
+  NAME_EFFECTS,
+  PROFILE_BANNERS,
+  getActiveXpBoostStatus,
+  getNameEffectClass,
+  getProfileBannerClass,
+  handleInteractiveBannerPointerMove,
+} from '../utils/coinShopHelpers';
+import BannerEffectLayer from '../components/BannerEffectLayer';
+import CosmeticAvatar from '../components/CosmeticAvatar';
 import { computeGuildRank, evaluateReputationAccess } from '../utils/reputationHelpers';
 import { AnimatedNumber, FilmstripTrack, RadialProgress, Reveal } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
@@ -30,7 +43,7 @@ export default function ProfilePage() {
     titles,
     reputationLogs,
     equipMemberTitle,
-    equipAvatarFrame,
+    equipCosmetic,
     transferCoins,
     gamesConnections,
     events,
@@ -160,10 +173,11 @@ export default function ProfilePage() {
   const [giftCoinsAmount, setGiftCoinsAmount] = useState(50);
   const [giftCoinsNote, setGiftCoinsNote] = useState('');
   const [sendingGiftCoins, setSendingGiftCoins] = useState(false);
+  const [cosmeticTab, setCosmeticTab] = useState('frames');
   const [boostNowMs, setBoostNowMs] = useState(() => Date.now());
   const friendsHubRef = useRef(null);
 
-  const memberBoostStatus = getActiveXpBoostStatus(member?.xpBoostExpiresAt, boostNowMs);
+  const memberBoostStatus = getActiveXpBoostStatus(member?.xpBoostExpiresAt, boostNowMs, member?.xpBoostRate);
 
   useEffect(() => {
     if (!memberBoostStatus.active) return undefined;
@@ -419,30 +433,21 @@ export default function ProfilePage() {
   return (
     <div className="page-transition">
       {/* Profile Hero Masthead */}
-      <section className="masthead-band">
+      <section
+        className={`masthead-band ${getProfileBannerClass(member)}`}
+        onMouseMove={handleInteractiveBannerPointerMove}
+      >
+        <BannerEffectLayer member={member} surface="profile" />
         <div className="wrap">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '28px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '22px', flexWrap: 'wrap' }}>
-              <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
-                {member.avatar ? (
-                  <img
-                    src={member.avatar}
-                    alt={member.displayName}
-                    className={`avatar-circle ${getAvatarFrameClass(member)}`}
-                    style={{ width: '92px', height: '92px', borderWidth: '2px' }}
-                  />
-                ) : (
-                  <span
-                    className={`admin-operator-fallback ${getAvatarFrameClass(member)}`}
-                    style={{ width: '92px', height: '92px', fontSize: '2rem', borderWidth: '2px' }}
-                  >
-                    {member.displayName?.charAt(0).toUpperCase() || 'C'}
-                  </span>
-                )}
-                <span className="avatar-status-corner">
-                  <UserStatusDot status={memberStatus.status} size="lg" />
-                </span>
-              </span>
+              <CosmeticAvatar
+                member={member}
+                alt={member.displayName}
+                size={92}
+                borderWidth="2px"
+                statusDot={<UserStatusDot status={memberStatus.status} size="lg" />}
+              />
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                   <GodBadge hasGodRole={hasGodBadge} tier={effectiveTier} />
@@ -461,7 +466,7 @@ export default function ProfilePage() {
                     </span>
                   )}
                 </div>
-                <h1 className="page-title" style={{ marginTop: '6px' }}>{member.displayName}</h1>
+                <h1 className={`page-title ${getNameEffectClass(member)}`} style={{ marginTop: '6px' }}>{member.displayName}</h1>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '6px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
@@ -940,44 +945,80 @@ export default function ProfilePage() {
                   })}
                 </div>
               )}
-              {isOwnProfile && (
-                <div style={{ marginTop: '28px', paddingTop: '20px', borderTop: '1px solid var(--rule-hairline)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
-                    <div>
-                      <span className="kicker">Kosmetik Avatar Frame</span>
-                      <h3 style={{ fontSize: '1.35rem', marginTop: '3px' }}>Bingkai Profil Saya</h3>
-                    </div>
-                    <button type="button" className="action-subtle mono" style={{ fontSize: '0.74rem' }} onClick={() => navigate('guild')}>
-                      Beli Frame di Treasury
-                    </button>
-                  </div>
-                  {(member.unlockedFrames || []).length === 0 ? (
-                    <p style={{ color: 'var(--ink-muted)', fontSize: '0.84rem' }}>
-                      Belum memiliki Avatar Frame khusus. Beli menggunakan Coins di Adventurer Guild &rarr; Treasury Exchange.
-                    </p>
-                  ) : (
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className={`stats-pill-btn ${!member.equippedFrameId ? 'active' : ''}`}
-                        onClick={() => equipAvatarFrame('')}
-                      >
-                        Default
+              {isOwnProfile && (() => {
+                const groupMap = {
+                  frames: AVATAR_FRAMES,
+                  profile_banners: PROFILE_BANNERS,
+                  leaderboard_banners: LEADERBOARD_BANNERS,
+                  name_effects: NAME_EFFECTS,
+                };
+                const activeGroup =
+                  COSMETIC_GROUPS.find((g) => g.id === cosmeticTab) || COSMETIC_GROUPS[0];
+                const allInGroup = groupMap[activeGroup.id] || [];
+                const ownedIds = Array.isArray(member[activeGroup.unlockedField])
+                  ? member[activeGroup.unlockedField]
+                  : [];
+                const equippedCosId = member[activeGroup.equippedField] || '';
+                const unlockedItems = allInGroup.filter((it) => ownedIds.includes(it.id));
+
+                return (
+                  <div style={{ marginTop: '28px', paddingTop: '20px', borderTop: '1px solid var(--rule-hairline)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+                      <div>
+                        <span className="kicker">Kosmetik Profil &amp; Leaderboard</span>
+                        <h3 style={{ fontSize: '1.35rem', marginTop: '3px' }}>Koleksi Kosmetik Saya</h3>
+                      </div>
+                      <button type="button" className="action-subtle mono" style={{ fontSize: '0.74rem' }} onClick={() => navigate('shop')}>
+                        Beli Kosmetik di Treasury Shop
                       </button>
-                      {AVATAR_FRAMES.filter((f) => (member.unlockedFrames || []).includes(f.id)).map((f) => (
+                    </div>
+
+                    <div className="stats-pill-group" style={{ flexWrap: 'wrap', borderRadius: '14px', marginBottom: '14px' }}>
+                      {[
+                        ['frames', 'Border Profil'],
+                        ['profile_banners', 'Banner Profil'],
+                        ['leaderboard_banners', 'Banner Leaderboard'],
+                        ['name_effects', 'Efek Nama'],
+                      ].map(([id, label]) => (
                         <button
-                          key={f.id}
+                          key={id}
                           type="button"
-                          className={`stats-pill-btn ${member.equippedFrameId === f.id ? 'active' : ''}`}
-                          onClick={() => equipAvatarFrame(f.id)}
+                          className={`stats-pill-btn ${cosmeticTab === id ? 'active' : ''}`}
+                          onClick={() => setCosmeticTab(id)}
                         >
-                          {f.name}
+                          {label}
                         </button>
                       ))}
                     </div>
-                  )}
-                </div>
-              )}
+
+                    {unlockedItems.length === 0 ? (
+                      <p style={{ color: 'var(--ink-muted)', fontSize: '0.84rem' }}>
+                        {activeGroup.emptyText} Dapatkan di halaman Treasury Shop.
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className={`stats-pill-btn ${!equippedCosId ? 'active' : ''}`}
+                          onClick={() => equipCosmetic(activeGroup.kind, '')}
+                        >
+                          Default
+                        </button>
+                        {unlockedItems.map((it) => (
+                          <button
+                            key={it.id}
+                            type="button"
+                            className={`stats-pill-btn ${equippedCosId === it.id ? 'active' : ''}`}
+                            onClick={() => equipCosmetic(activeGroup.kind, it.id)}
+                          >
+                            {it.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </Reveal>
           </div>
 
@@ -1010,14 +1051,24 @@ export default function ProfilePage() {
                       <AnimatedNumber value={member.coins ?? 250} /> Coins
                     </span>
                     {isOwnProfile && (
-                      <button
-                        type="button"
-                        className="action-subtle mono"
-                        style={{ fontSize: '0.72rem' }}
-                        onClick={() => navigate('guild')}
-                      >
-                        Gunakan Coins &rarr;
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="action-subtle mono"
+                          style={{ fontSize: '0.72rem' }}
+                          onClick={() => navigate('shop')}
+                        >
+                          Treasury Shop &rarr;
+                        </button>
+                        <button
+                          type="button"
+                          className="action-subtle mono"
+                          style={{ fontSize: '0.72rem' }}
+                          onClick={() => navigate('transfer')}
+                        >
+                          Transfer &rarr;
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -1025,7 +1076,7 @@ export default function ProfilePage() {
                   <div className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
                     <span style={{ color: 'var(--ink-muted)' }}>Active XP Blessing</span>
                     <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent-laurel)' }}>
-                      +25% Discord XP · {memberBoostStatus.label}
+                      +{memberBoostStatus.pct}% Discord XP · {memberBoostStatus.label}
                     </span>
                   </div>
                 )}

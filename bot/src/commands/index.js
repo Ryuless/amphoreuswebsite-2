@@ -72,9 +72,16 @@ import {
   syncAdventurerCommandProgress,
 } from '../questEngine.js';
 import {
+  BOT_ALL_COSMETICS,
   BOT_AVATAR_FRAMES,
   BOT_COIN_SHOP_ITEMS,
+  BOT_COSMETIC_PACKAGES,
+  BOT_LEADERBOARD_BANNERS,
+  BOT_NAME_EFFECTS,
+  BOT_PROFILE_BANNERS,
+  evaluateBotPackagePricing,
   executeBotCoinShopPurchase,
+  resolveBotShopDiscountedPrice,
   transferBotCoins,
 } from '../coinShop.js';
 
@@ -111,6 +118,8 @@ const WEB_PAGES = [
   { name: 'Games Connection', value: 'games-connection' },
   { name: 'Leaderboard', value: 'leaderboard' },
   { name: 'Adventurer Guild', value: 'guild' },
+  { name: 'Treasury Shop', value: 'shop' },
+  { name: 'Transfer Coins', value: 'transfer' },
   { name: 'Staff (GOD)', value: 'staff' },
   { name: 'Event', value: 'event' },
   { name: 'Agenda', value: 'agenda' },
@@ -191,30 +200,20 @@ export const commandDefinitions = [
 
   new SlashCommandBuilder()
     .setName('shop')
-    .setDescription('Belanjakan Coins untuk EXP Scroll, +25% XP Blessing, Civic Offering, Frame & Title.')
+    .setDescription('Belanjakan Coins di Treasury: EXP Scroll, Spesialis, Blessing, Civic, Frame & Title.')
     .addSubcommand((sub) =>
-      sub.setName('catalog').setDescription('Lihat saldo Coins dan seluruh daftar barang Treasury Shop.')
+      sub.setName('catalog').setDescription('Lihat saldo Coins dan seluruh daftar barang Treasury Shop (5 item per list).')
     )
     .addSubcommand((sub) =>
       sub
         .setName('buy')
-        .setDescription('Tukar Coins untuk membeli Scroll EXP, XP Blessing 24j, Civic Offering, atau Frame.')
+        .setDescription('Tukar Coins untuk Scroll EXP, Blessing, Civic Offering, Kontrak, atau Avatar Frame.')
         .addStringOption((opt) =>
           opt
             .setName('item')
-            .setDescription('Pilih item Treasury yang ingin dibeli')
+            .setDescription('Cari nama atau ID item / Avatar Frame Treasury')
             .setRequired(true)
-            .addChoices(
-              { name: "Scholar's Study Scroll (+240 XP · 200 Coins)", value: 'scroll_small' },
-              { name: 'Vanguard Mastery Tome (+850 XP · 650 Coins)', value: 'scroll_medium' },
-              { name: 'Celestial Chronicle Tome (+2,500 XP · 1,800 Coins)', value: 'scroll_large' },
-              { name: "Oracle's Wisdom Blessing (+25% XP 24j · 1,000 Coins)", value: 'xp_boost_24h' },
-              { name: 'Sanctum Civic Offering (+60 Rep · 350 Coins)', value: 'civic_offering' },
-              { name: 'Frame: Bronze Laurel Rim (500 Coins)', value: 'frame_bronze' },
-              { name: 'Frame: Astrolabe Cobalt Arc (950 Coins)', value: 'frame_cobalt' },
-              { name: 'Frame: Chrysos Vanguard Halo (1,600 Coins)', value: 'frame_crimson' },
-              { name: 'Frame: Amphoreus Sovereign Aureole (3,000 Coins)', value: 'frame_sovereign' }
-            )
+            .setAutocomplete(true)
         )
     )
     .addSubcommand((sub) =>
@@ -711,6 +710,53 @@ async function saveDiscordContentMeta(collectionName, docId, { sentMsg = null, r
     .catch(() => {});
 }
 
+export async function handleShopAutocomplete(interaction) {
+  if (interaction.commandName !== 'shop') {
+    await interaction.respond([]);
+    return;
+  }
+  const focused = interaction.options.getFocused(true);
+  if (focused?.name !== 'item') {
+    await interaction.respond([]);
+    return;
+  }
+  const query = String(focused.value || '').trim().toLowerCase();
+  const activeDiscounts = getBotConfig()?.shopDiscounts;
+  const entries = [
+    ...BOT_COSMETIC_PACKAGES.map((p) => {
+      const priceInfo = resolveBotShopDiscountedPrice(p.cost, 'package', p.id, activeDiscounts);
+      return {
+        id: p.id,
+        search: `${p.id} ${p.name} package paket ${p.theme}`.toLowerCase(),
+        label: `[Package] ${p.name} · ${priceInfo.finalCost.toLocaleString()} Coins${priceInfo.hasDiscount ? ` (-${priceInfo.discountPct}%)` : ''}`,
+      };
+    }),
+    ...BOT_ALL_COSMETICS.map((c) => {
+      const priceInfo = resolveBotShopDiscountedPrice(c.cost, 'cosmetic', c.id, activeDiscounts);
+      return {
+        id: c.id,
+        search: `${c.id} ${c.name} ${c.groupTitle} ${c.cosmeticKind} ${c.theme}`.toLowerCase(),
+        label: `[${c.groupTitle}] ${c.name} · ${priceInfo.finalCost.toLocaleString()} Coins${priceInfo.hasDiscount ? ` (-${priceInfo.discountPct}%)` : ''}`,
+      };
+    }),
+    ...BOT_COIN_SHOP_ITEMS.map((i) => {
+      const priceInfo = resolveBotShopDiscountedPrice(i.cost, 'item', i.id, activeDiscounts);
+      return {
+        id: i.id,
+        search: `${i.id} ${i.name} ${i.summary} ${i.category}`.toLowerCase(),
+        label: `${i.name} · ${priceInfo.finalCost.toLocaleString()} Coins${priceInfo.hasDiscount ? ` (-${priceInfo.discountPct}%)` : ''}`,
+      };
+    }),
+  ];
+  const filtered = query ? entries.filter((e) => e.search.includes(query)) : entries;
+  await interaction.respond(
+    filtered.slice(0, 25).map((e) => ({
+      name: e.label.slice(0, 100),
+      value: e.id,
+    }))
+  );
+}
+
 export async function handleSlashCommand(interaction) {
   const { commandName } = interaction;
   const cfg = getBotConfig();
@@ -1194,7 +1240,10 @@ export async function handleSlashCommand(interaction) {
   if (commandName === 'shop') {
     const sub = interaction.options.getSubcommand(false) || 'catalog';
     await interaction.deferReply({ ephemeral: true });
-    const guildRow = buildWebLinkRow([{ label: 'Buka Treasury Website', pagePath: 'guild' }]);
+    const guildRow = buildWebLinkRow([
+      { label: 'Buka Treasury Shop', pagePath: 'shop' },
+      { label: 'Transfer Coins', pagePath: 'transfer' },
+    ]);
 
     if (sub === 'catalog') {
       const [lbSnap, titlesSnap] = await Promise.all([
@@ -1203,24 +1252,52 @@ export async function handleSlashCommand(interaction) {
       ]);
       const cur = lbSnap.exists ? lbSnap.data() : {};
       const balance = Math.max(0, Number(cur.coins ?? 250) || 0);
-      const ownedFrames = Array.isArray(cur.unlockedFrames) ? cur.unlockedFrames : [];
       const ownedTitles = Array.isArray(cur.unlockedTitles) ? cur.unlockedTitles : [];
 
       const boostExpMs = cur.xpBoostExpiresAt ? new Date(cur.xpBoostExpiresAt).getTime() : 0;
       const boostRemMs = Number.isFinite(boostExpMs) ? Math.max(0, boostExpMs - Date.now()) : 0;
+      const activeRate = Number(cur.xpBoostRate) > 1 ? Math.min(1.5, Number(cur.xpBoostRate)) : 1.2;
+      const activePct = Math.round((activeRate - 1) * 100);
       const boostText =
         boostRemMs > 0
-          ? `Aktif (+25% XP Discord · ${Math.floor(boostRemMs / 3600000)}j ${Math.ceil((boostRemMs % 3600000) / 60000)}m)`
+          ? `Aktif (+${activePct}% XP Discord · ${Math.floor(boostRemMs / 3600000)}j ${Math.ceil((boostRemMs % 3600000) / 60000)}m)`
           : 'Tidak Aktif';
 
-      const itemsText = BOT_COIN_SHOP_ITEMS.map(
-        (i) => `◆ **${i.name}** · \`${i.cost.toLocaleString()} Coins\`\n   ${i.summary}`
-      ).join('\n');
+      const activeDiscounts = getBotConfig()?.shopDiscounts;
+      const formatCategoryField = (categoryId) =>
+        BOT_COIN_SHOP_ITEMS.filter((i) => i.category === categoryId)
+          .map((i) => {
+            const p = resolveBotShopDiscountedPrice(i.cost, 'item', i.id, activeDiscounts);
+            const priceTxt = p.hasDiscount
+              ? `~~${p.baseCost.toLocaleString()}~~ **${p.finalCost.toLocaleString()} Coins** (-${p.discountPct}%)`
+              : `\`${p.finalCost.toLocaleString()} Coins\``;
+            return `◆ **${i.name}** · ${priceTxt} — ${i.summary}`;
+          })
+          .join('\n');
 
-      const framesText = BOT_AVATAR_FRAMES.map((f) => {
-        const tag = cur.equippedFrameId === f.id ? 'TERPASANG' : ownedFrames.includes(f.id) ? 'DIMILIKI' : `${f.cost.toLocaleString()} Coins`;
-        return `▸ **${f.name}** (\`${tag}\`)`;
+      const packagesText = BOT_COSMETIC_PACKAGES.map((pkg) => {
+        const ep = evaluateBotPackagePricing(pkg, cur, activeDiscounts);
+        if (ep.allOwned) return `▸ **${pkg.name}** (\`SUDAH LENGKAP\`)`;
+        return `▸ **${pkg.name}** · **${ep.finalCost.toLocaleString()} Coins**${ep.hasDiscount ? ` (-${ep.discountPct}%)` : ''} _(Terpisah ${ep.separateTotal.toLocaleString()})_`;
       }).join('\n');
+
+      const formatCosmeticField = (list, unlockedField, equippedField) => {
+        const ownedArr = Array.isArray(cur[unlockedField]) ? cur[unlockedField] : [];
+        return list
+          .map((c) => {
+            const p = resolveBotShopDiscountedPrice(c.cost, 'cosmetic', c.id, activeDiscounts);
+            const tag =
+              cur[equippedField] === c.id
+                ? 'TERPASANG'
+                : ownedArr.includes(c.id)
+                  ? 'DIMILIKI'
+                  : p.hasDiscount
+                    ? `${p.finalCost.toLocaleString()} (-${p.discountPct}%)`
+                    : `${p.finalCost.toLocaleString()} Coins`;
+            return `▸ **${c.name}** (\`${tag}\`)`;
+          })
+          .join('\n');
+      };
 
       const pricedTitles = titlesSnap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
@@ -1228,7 +1305,7 @@ export async function handleSlashCommand(interaction) {
       const titlesText =
         pricedTitles.length > 0
           ? pricedTitles
-              .slice(0, 8)
+              .slice(0, 5)
               .map((t) => {
                 const tag = ownedTitles.includes(t.id) ? 'DIMILIKI' : `${Number(t.coinPrice).toLocaleString()} Coins`;
                 return `▸ **${t.name}** (\`${t.rarity}\`) · \`${tag}\``;
@@ -1240,15 +1317,22 @@ export async function handleSlashCommand(interaction) {
         section: 'Amphoreus Treasury',
         color: EMBED_COLORS.GOLD,
         title: `Treasury Coin Exchange · Saldo: ${balance.toLocaleString()} Coins`,
-        description: `Gunakan \`/shop buy <item>\` atau \`/shop buy-title <title_name>\` untuk menukar Coins Anda.\n**XP Blessing Status:** \`${boostText}\``,
+        description: `Gunakan \`/shop buy <item>\` (mendukung pencarian Package, Kosmetik & Item) atau \`/shop buy-title <title_name>\`.\n**XP Blessing Status:** \`${boostText}\``,
         fields: [
-          { name: '▸ EXP Scroll, Blessing & Offering', value: itemsText, inline: false },
-          { name: '▸ Avatar Frames (Website)', value: framesText, inline: false },
+          { name: '▸ Kosmetik Package (Api · Galaksi · Soul)', value: packagesText, inline: false },
+          { name: '▸ Item List 1 · EXP Scrolls & Tomes (5)', value: formatCategoryField('xp'), inline: false },
+          { name: '▸ Item List 2 · Spesialis & Kontrak (5)', value: formatCategoryField('specialist'), inline: false },
+          { name: '▸ Item List 3 · Wisdom & XP Blessings (5)', value: formatCategoryField('blessing'), inline: false },
+          { name: '▸ Item List 4 · Reputasi & Civic Offerings (5)', value: formatCategoryField('reputation'), inline: false },
+          { name: '▸ Border Profil (10)', value: formatCosmeticField(BOT_AVATAR_FRAMES, 'unlockedFrames', 'equippedFrameId'), inline: false },
+          { name: '▸ Banner Profil (7)', value: formatCosmeticField(BOT_PROFILE_BANNERS, 'unlockedProfileBanners', 'equippedProfileBannerId'), inline: false },
+          { name: '▸ Banner Leaderboard (7)', value: formatCosmeticField(BOT_LEADERBOARD_BANNERS, 'unlockedLeaderboardBanners', 'equippedLeaderboardBannerId'), inline: false },
+          { name: '▸ Efek Nama (6)', value: formatCosmeticField(BOT_NAME_EFFECTS, 'unlockedNameEffects', 'equippedNameEffectId'), inline: false },
           { name: '▸ Title Marketplace', value: titlesText, inline: false },
         ],
         thumbnailUrl: getMemberAvatarUrl(interaction.member, interaction.user),
-        pagePath: 'guild',
-        footerText: 'Gunakan /transfer untuk mengirim Coins ke member lain',
+        pagePath: 'shop',
+        footerText: 'Semua kategori disusun 5 item per list di halaman Treasury Shop web',
       });
 
       await interaction.editReply({ embeds: [embed], ...(guildRow ? { components: [guildRow] } : {}) });
@@ -1273,6 +1357,8 @@ export async function handleSlashCommand(interaction) {
         msg = `Saldo Coins Anda (**${res.balance.toLocaleString()}**) belum cukup (butuh **${res.needed.toLocaleString()} Coins**).`;
       } else if (res?.reason === 'cooldown') {
         msg = `Item ini sedang cooldown (**${res.cooldownLabel}** lagi).`;
+      } else if (res?.reason === 'neg_rep_only') {
+        msg = `**${res.itemName}** hanya dapat digunakan oleh akun dengan Reputasi negatif (\`< 0\`).`;
       } else if (res?.reason === 'title_not_for_sale') {
         msg = `Title **${res.titleName}** tidak dijual bebas dan hanya dianugerahkan oleh Dewan GOD.`;
       } else if (res?.reason === 'rep_locked') {
@@ -1288,7 +1374,7 @@ export async function handleSlashCommand(interaction) {
             section: 'Treasury Shop',
             title: 'Pembelian Tidak Dapat Diproses',
             description: msg,
-            pagePath: 'guild',
+            pagePath: 'shop',
           }),
         ],
         ...(guildRow ? { components: [guildRow] } : {}),
@@ -1308,7 +1394,7 @@ export async function handleSlashCommand(interaction) {
             { name: '▸ Efek / Item', value: `\`${res.rewardLabel}\``, inline: true },
             { name: '▸ Sisa Saldo Coins', value: `**${res.balanceAfter.toLocaleString()} Coins**`, inline: true },
           ],
-          pagePath: 'guild',
+          pagePath: 'shop',
         }),
       ],
       ...(guildRow ? { components: [guildRow] } : {}),
@@ -1322,7 +1408,10 @@ export async function handleSlashCommand(interaction) {
     const targetUser = interaction.options.getUser('member', true);
     const amount = interaction.options.getInteger('amount', true);
     const note = interaction.options.getString('note') || '';
-    const guildRow = buildWebLinkRow([{ label: 'Buka Treasury Website', pagePath: 'guild' }]);
+    const guildRow = buildWebLinkRow([
+      { label: 'Buka Halaman Transfer', pagePath: 'transfer' },
+      { label: 'Treasury Shop', pagePath: 'shop' },
+    ]);
 
     const res = await transferBotCoins(interaction.user, targetUser, amount, note);
     if (!res?.ok) {
@@ -1355,7 +1444,7 @@ export async function handleSlashCommand(interaction) {
             { name: '▸ Sisa Saldo Pengirim', value: `\`${res.senderBalanceAfter.toLocaleString()} Coins\``, inline: true },
             { name: '▸ Saldo Penerima', value: `\`${res.targetBalanceAfter.toLocaleString()} Coins\``, inline: true },
           ],
-          pagePath: 'guild',
+          pagePath: 'transfer',
         }),
       ],
       ...(guildRow ? { components: [guildRow] } : {}),

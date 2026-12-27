@@ -121,6 +121,7 @@ async function awardMemberStats(
   let guildRank = 'F';
   let hasPriorRecord = false;
   let boostActiveNow = false;
+  let boostPctApplied = 20;
 
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(userRef);
@@ -133,8 +134,12 @@ async function awardMemberStats(
 
     const boostExpMs = existing.xpBoostExpiresAt ? new Date(existing.xpBoostExpiresAt).getTime() : 0;
     boostActiveNow = Number.isFinite(boostExpMs) && boostExpMs > Date.now();
-    const effChatDelta = boostActiveNow && chatXpDelta > 0 ? Math.round(chatXpDelta * BOT_XP_BOOST_MULT) : chatXpDelta;
-    const effVoiceDelta = boostActiveNow && voiceXpDelta > 0 ? Math.round(voiceXpDelta * BOT_XP_BOOST_MULT) : voiceXpDelta;
+    const rawRate = Number(existing.xpBoostRate);
+    const activeBoostMult =
+      Number.isFinite(rawRate) && rawRate > 1 ? Math.min(1.5, rawRate) : BOT_XP_BOOST_MULT;
+    boostPctApplied = Math.max(5, Math.round((activeBoostMult - 1) * 100));
+    const effChatDelta = boostActiveNow && chatXpDelta > 0 ? Math.round(chatXpDelta * activeBoostMult) : chatXpDelta;
+    const effVoiceDelta = boostActiveNow && voiceXpDelta > 0 ? Math.round(voiceXpDelta * activeBoostMult) : voiceXpDelta;
 
     prevLevel = existing.level || computeLevelFromXp(prevTotal);
     const nextChat = Math.max(0, prevChat + effChatDelta);
@@ -198,7 +203,7 @@ async function awardMemberStats(
       oldLevel: prevLevel,
       newLevel: nextLevel,
       totalXp: nextXp,
-      source: boostActiveNow ? `${source} (XP Boost +25%)` : source,
+      source: boostActiveNow ? `${source} (XP Boost +${boostPctApplied}%)` : source,
       sourceChannel,
       userStats,
     }).catch(() => {});

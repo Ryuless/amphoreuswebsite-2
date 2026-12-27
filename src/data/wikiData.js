@@ -116,9 +116,35 @@ export const WIKI_WEBSITE_MODULES = [
       'Pusat progres petualangan warga Amphoreus untuk melihat kartu identitas Ras & Class, tangga syarat promosi Rank F - SSS, papan Daily/Weekly/Sanctum/Dark Quest, serta klaim Coins & Reputasi.',
     highlights: [
       'Tampilan fitur otomatis mengikuti jalur reputasi user: user reputasi positif melihat Sanctum Stipend (cooldown 24 jam) & Sanctum Quests, sedangkan user bereputasi negatif melihat Black Market, Dark Contracts & ritual Atonement.',
-      'Treasury Exchange memungkinkan warga membelanjakan Coins untuk Scroll EXP instan, Wisdom Blessing (+25% XP Discord 24 jam), Sanctum Civic Offering (+60 Reputasi), Avatar Frame kosmetik, Title berbayar, serta transfer Coins ke warga lain.',
+      'Fitur belanja Coins dan pengiriman Coins antar warga kini memiliki halaman khusus masing-masing di Treasury Shop dan Transfer Coins.',
       'Bot Discord otomatis memberi tahu user saat Daily/Weekly Quest selesai tanpa auto-claim (default Manual); user bisa menyalakan Auto-Claim di Website Settings, Quest Board, atau /quest auto-claim agar hadiah & hitungan Quests Selesai langsung masuk ke syarat naik Rank.',
       'Pengajuan verifikasi promosi Rank ke Dewan GOD bisa dilakukan langsung begitu target Chat, Voice, Quest, dan EXP terpenuhi.',
+    ],
+  },
+  {
+    id: 'shop',
+    pageId: 'shop',
+    name: 'Treasury Shop',
+    access: 'Terdaftar Guild',
+    iconKey: 'Store',
+    summary:
+      'Halaman khusus penukaran Amphoreus Coins yang terstruktur 5 item per list: EXP Scrolls & Tomes, Specialized Scrolls (Chat/Voice/Streak/Kontrak), Discord XP Blessings (+10% hingga +35%), Civic Reputasi, Studio Pratinjau Interaktif + 25 kosmetik beranimasi (Border Profil, Banner Profil kursor-interaktif, Banner Leaderboard & Efek Nama), serta Title berbayar Coins.',
+    highlights: [
+      'Biaya per XP meningkat pada paket besar serta dibekali cooldown ketat agar progresi tetap adil dan tidak pay-to-win.',
+      'Terhubung penuh dengan slash command /shop catalog, /shop buy (autocomplete), dan /shop buy-title di Discord.',
+    ],
+  },
+  {
+    id: 'transfer',
+    pageId: 'transfer',
+    name: 'Transfer Coins',
+    access: 'Terdaftar Guild',
+    iconKey: 'Send',
+    summary:
+      'Halaman khusus pengiriman Coins antar warga Amphoreus lengkap dengan preset nominal cepat, pratinjau saldo penerima, direktori pencarian warga, serta log riwayat transfer live.',
+    highlights: [
+      'Minimal pengiriman 10 Coins per transaksi dengan catatan pesan opsional.',
+      'Terhubung dua arah dengan slash command /transfer di Discord dan tersimpan langsung ke MongoDB.',
     ],
   },
   {
@@ -334,7 +360,7 @@ export const WIKI_BOT_COMMANDS = [
     role: 'citizen',
     category: 'Utilitas & Telemetri',
     syntax: '/website [page]',
-    summary: 'Mengirimkan tombol tautan langsung menuju halaman tertentu di portal web Amphoreus (Home, Galery, Games Connection, Leaderboard, Guild, Staff, Event, Agenda, Annocement, Profile, Admin).',
+    summary: 'Mengirimkan tombol tautan langsung menuju halaman tertentu di portal web Amphoreus (Home, Galery, Games Connection, Leaderboard, Guild, Treasury Shop, Transfer Coins, Staff, Event, Agenda, Annocement, Profile, Admin).',
     subcommands: [],
   },
   {
@@ -394,10 +420,10 @@ export const WIKI_BOT_COMMANDS = [
     role: 'citizen',
     category: 'Guild & Progres',
     syntax: '/shop catalog | buy <item> | buy-title <title_name>',
-    summary: 'Treasury Coin Exchange di Discord: belanjakan Coins untuk membeli Scroll EXP, +25% Discord XP Blessing 24 jam, Civic Offering, Avatar Frame, dan Title.',
+    summary: 'Treasury Coin Exchange seimbang di Discord: 20 item utilitas, 25 kosmetik beranimasi (Border, Banner Profil, Banner Leaderboard, Efek Nama), dan Title Marketplace.',
     subcommands: [
       { cmd: '/shop catalog', role: 'citizen', desc: 'Lihat saldo Coins, status XP Boost, serta katalog lengkap Treasury.' },
-      { cmd: '/shop buy <item>', role: 'citizen', desc: 'Tukar Coins untuk Scroll EXP, Wisdom Blessing (+25% XP 24j), Civic Offering, atau Avatar Frame.' },
+      { cmd: '/shop buy <item>', role: 'citizen', desc: 'Cari dan beli item Treasury atau Avatar Frame via autocomplete.' },
       { cmd: '/shop buy-title <title_name>', role: 'citizen', desc: 'Beli Title kustom berbayar Coins yang dirilis Dewan GOD.' },
     ],
   },

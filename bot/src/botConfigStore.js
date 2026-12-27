@@ -91,6 +91,15 @@ const DEFAULT_CONFIG = {
 
   autoRoleMemberId: '',
 
+  shopDiscounts: {
+    mode: 'none',
+    globalAllPct: 0,
+    globalItemPct: 0,
+    globalCosmeticPct: 0,
+    globalPackagePct: 0,
+    overrides: {},
+  },
+
   channels: {
     announcements: process.env.CHANNEL_ANNOUNCEMENTS || '',
     events: process.env.CHANNEL_EVENTS || '',
@@ -148,6 +157,7 @@ export async function preloadBotConfig() {
         channels: { ...DEFAULT_CONFIG.channels, ...(data.channels || {}) },
         roles: mergeNonEmptyRoles(DEFAULT_CONFIG.roles, data.roles),
         rankRoles: mergeRankRoles(DEFAULT_CONFIG.rankRoles, data.rankRoles),
+        shopDiscounts: mergeShopDiscounts(DEFAULT_CONFIG.shopDiscounts, data.shopDiscounts),
         activityTargets: Array.isArray(data?.activityTargets) ? data.activityTargets : [],
       };
     }
@@ -155,6 +165,27 @@ export async function preloadBotConfig() {
     // Fallback to DEFAULT_CONFIG on transient read error
   }
   return runtimeConfig;
+}
+
+function mergeShopDiscounts(baseDiscounts, incoming = {}) {
+  const src = incoming && typeof incoming === 'object' ? incoming : {};
+  const validModes = new Set(['none', 'all_global', 'category_global']);
+  const clamp = (v) => Math.max(0, Math.min(90, Math.round(Number(v) || 0)));
+  const cleanOverrides = {};
+  for (const [k, v] of Object.entries(src.overrides || {})) {
+    if (k && v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v))) {
+      cleanOverrides[k] = clamp(v);
+    }
+  }
+  return {
+    ...baseDiscounts,
+    mode: validModes.has(src.mode) ? src.mode : baseDiscounts.mode,
+    globalAllPct: clamp(src.globalAllPct),
+    globalItemPct: clamp(src.globalItemPct),
+    globalCosmeticPct: clamp(src.globalCosmeticPct),
+    globalPackagePct: clamp(src.globalPackagePct),
+    overrides: cleanOverrides,
+  };
 }
 
 function mergeNonEmptyRoles(baseRoles, incomingRoles = {}) {
@@ -308,12 +339,16 @@ export async function updateBotConfig(patch) {
   const mergedRankRoles = safePatch.rankRoles
     ? mergeRankRoles(runtimeConfig.rankRoles, safePatch.rankRoles)
     : runtimeConfig.rankRoles;
+  const mergedShopDiscounts = safePatch.shopDiscounts
+    ? mergeShopDiscounts(runtimeConfig.shopDiscounts, safePatch.shopDiscounts)
+    : runtimeConfig.shopDiscounts;
   const next = {
     ...runtimeConfig,
     ...safePatch,
     channels: mergedChannels,
     roles: mergedRoles,
     rankRoles: mergedRankRoles,
+    shopDiscounts: mergedShopDiscounts,
     activityTargets: Array.isArray(safePatch.activityTargets)
       ? safePatch.activityTargets
       : Array.isArray(runtimeConfig.activityTargets)
@@ -329,6 +364,7 @@ export async function updateBotConfig(patch) {
     ...(safePatch.channels ? { channels: mergedChannels } : {}),
     ...(safePatch.roles ? { roles: mergedRoles } : {}),
     ...(safePatch.rankRoles ? { rankRoles: mergedRankRoles } : {}),
+    ...(safePatch.shopDiscounts ? { shopDiscounts: mergedShopDiscounts } : {}),
     updatedAt: next.updatedAt,
     _serverSyncedAt: FieldValue.serverTimestamp(),
   };
@@ -387,6 +423,7 @@ export function startBotConfigListener(client) {
         channels: { ...DEFAULT_CONFIG.channels, ...(data.channels || {}) },
         roles: mergeNonEmptyRoles(DEFAULT_CONFIG.roles, data.roles),
         rankRoles: mergeRankRoles(DEFAULT_CONFIG.rankRoles, data.rankRoles),
+        shopDiscounts: mergeShopDiscounts(DEFAULT_CONFIG.shopDiscounts, data.shopDiscounts),
         activityTargets: Array.isArray(data?.activityTargets) ? data.activityTargets : [],
       };
       applyPresence(runtimeConfig);

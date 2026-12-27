@@ -2,8 +2,15 @@ import { useMemo, useRef, useState } from 'react';
 import { Award, Check, Clock, Lock, MessageCircle, MessageSquare, Mic, Radio, Search, Trophy, User, UserCheck, UserPlus, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { canViewTargetProfile } from '../utils/friendHelpers';
-import { getAvatarFrameClass } from '../utils/coinShopHelpers';
+import {
+  getLeaderboardBannerClass,
+  getNameEffectClass,
+  getProfileBannerClass,
+  handleInteractiveBannerPointerMove,
+} from '../utils/coinShopHelpers';
 import { getLevelProgress } from '../utils/levelHelpers';
+import BannerEffectLayer from '../components/BannerEffectLayer';
+import CosmeticAvatar from '../components/CosmeticAvatar';
 import { RadialProgress, Reveal } from '../components/MotionPrimitives';
 import ModalPortal from '../components/ModalPortal';
 import PaginationBar from '../components/PaginationBar';
@@ -196,21 +203,21 @@ export default function LeaderboardPage() {
               const memberStatus = getMemberStatus(member.discordId);
               return (
               <Reveal key={`${mode}-${member.id}`} delay={idx * 65}>
-                <article className="standing-row" onClick={() => setSelectedCitizen(member)}>
+                <article
+                  className={`standing-row ${getLeaderboardBannerClass(member)}`}
+                  onClick={() => setSelectedCitizen(member)}
+                >
+                  <BannerEffectLayer member={member} surface="leaderboard" compact />
                   <span className="monument-numeral standing-rank">0{idx + 1}</span>
                   <div className="standing-identity">
-                    <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
-                      <img
-                        src={member.avatar}
-                        alt={member.displayName}
-                        className={`avatar-circle standing-avatar ${getAvatarFrameClass(member)}`}
-                      />
-                      <span className="avatar-status-corner">
-                        <UserStatusDot status={memberStatus.status} size="md" />
-                      </span>
-                    </span>
+                    <CosmeticAvatar
+                      member={member}
+                      alt={member.displayName}
+                      size={50}
+                      statusDot={<UserStatusDot status={memberStatus.status} size="md" />}
+                    />
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <h2 className="standing-name">{member.displayName}</h2>
+                      <h2 className={`standing-name ${getNameEffectClass(member)}`}>{member.displayName}</h2>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
                         <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
                           @{member.username}
@@ -299,25 +306,25 @@ export default function LeaderboardPage() {
                   const cell = getDivisionCell(m);
                   const rowStatus = getMemberStatus(m.discordId);
                   return (
-                    <tr key={m.id} className="clickable-row" onClick={() => setSelectedCitizen(m)}>
+                    <tr
+                      key={m.id}
+                      className={`clickable-row ${getLeaderboardBannerClass(m)}`}
+                      onClick={() => setSelectedCitizen(m)}
+                    >
                       <td className="mono" style={{ fontWeight: 600, color: m.modeRank <= 3 ? 'var(--accent-terracotta)' : 'var(--ink-muted)' }}>
                         {String(m.modeRank).padStart(2, '0')}
                       </td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
-                            <img
-                              src={m.avatar}
-                              alt={m.displayName}
-                              className={`avatar-circle ${getAvatarFrameClass(m)}`}
-                            />
-                            <span className="avatar-status-corner">
-                              <UserStatusDot status={rowStatus.status} size="sm" />
-                            </span>
-                          </span>
+                          <CosmeticAvatar
+                            member={m}
+                            alt={m.displayName}
+                            size={30}
+                            statusDot={<UserStatusDot status={rowStatus.status} size="sm" />}
+                          />
                           <div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                              <span style={{ fontWeight: 600 }}>{m.displayName}</span>
+                              <span className={getNameEffectClass(m)} style={{ fontWeight: 600 }}>{m.displayName}</span>
                               {getTitleById(m.equippedTitleId) && (
                                 <TitleChip title={getTitleById(m.equippedTitleId)} compact />
                               )}
@@ -379,9 +386,10 @@ export default function LeaderboardPage() {
                   <article
                     key={`mob-${m.id}`}
                     role="listitem"
-                    className="mobile-ledger-row"
+                    className={`mobile-ledger-row ${getLeaderboardBannerClass(m)}`}
                     onClick={() => setSelectedCitizen(m)}
                   >
+                    <BannerEffectLayer member={m} surface="leaderboard" compact />
                     <div className="mobile-ledger-head">
                       <span
                         className="mobile-ledger-rank mono"
@@ -390,20 +398,18 @@ export default function LeaderboardPage() {
                         #{String(m.modeRank).padStart(2, '0')}
                       </span>
 
-                      <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
-                        <img
-                          src={m.avatar}
-                          alt={m.displayName}
-                          className={`avatar-circle ${getAvatarFrameClass(m)}`}
-                          style={{ width: '40px', height: '40px' }}
-                        />
-                        <span className="avatar-status-corner">
-                          <UserStatusDot status={rowStatus.status} size="sm" />
-                        </span>
-                      </span>
+                      <CosmeticAvatar
+                        member={m}
+                        alt={m.displayName}
+                        size={40}
+                        statusDot={<UserStatusDot status={rowStatus.status} size="sm" />}
+                      />
 
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontWeight: 600, fontSize: '0.95rem', lineHeight: 1.2, wordBreak: 'break-word' }}>
+                        <div
+                          className={getNameEffectClass(m)}
+                          style={{ fontWeight: 600, fontSize: '0.95rem', lineHeight: 1.2, wordBreak: 'break-word' }}
+                        >
                           {m.displayName}
                         </div>
                         <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
@@ -465,22 +471,31 @@ export default function LeaderboardPage() {
             {(() => {
               const drawerStatus = getMemberStatus(selectedCitizen.discordId);
               return (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div
+                  className={getProfileBannerClass(selectedCitizen)}
+                  onMouseMove={handleInteractiveBannerPointerMove}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    margin: '-12px -12px 0',
+                    padding: '14px 12px',
+                    borderRadius: '10px',
+                  }}
+                >
+                  <BannerEffectLayer member={selectedCitizen} surface="profile" compact />
                   <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
-                      <img
-                        src={selectedCitizen.avatar}
-                        alt={selectedCitizen.displayName}
-                        className={`avatar-circle ${getAvatarFrameClass(selectedCitizen)}`}
-                        style={{ width: '54px', height: '54px' }}
-                      />
-                      <span className="avatar-status-corner">
-                        <UserStatusDot status={drawerStatus.status} size="md" />
-                      </span>
-                    </span>
+                    <CosmeticAvatar
+                      member={selectedCitizen}
+                      alt={selectedCitizen.displayName}
+                      size={54}
+                      statusDot={<UserStatusDot status={drawerStatus.status} size="md" />}
+                    />
                     <div>
                       <span className="kicker">Citizen Chronicle</span>
-                      <h2 style={{ fontSize: '2.1rem', lineHeight: 1 }}>{selectedCitizen.displayName}</h2>
+                      <h2 className={getNameEffectClass(selectedCitizen)} style={{ fontSize: '2.1rem', lineHeight: 1 }}>
+                        {selectedCitizen.displayName}
+                      </h2>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
                         <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
                           @{selectedCitizen.username}

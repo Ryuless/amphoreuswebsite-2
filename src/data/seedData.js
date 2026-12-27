@@ -201,6 +201,15 @@ export const INITIAL_BOT_CONFIG = {
   reactionRegisterDescription:
     'Berikan reaction pada pesan ini untuk mendaftar ke Amphoreus Adventurer Guild, memilih Ras & Class, dan mendapatkan Role Rank awal secara otomatis.',
 
+  shopDiscounts: {
+    mode: 'none',
+    globalAllPct: 0,
+    globalItemPct: 0,
+    globalCosmeticPct: 0,
+    globalPackagePct: 0,
+    overrides: {},
+  },
+
   channels: {
     announcements: '',
     events: '',

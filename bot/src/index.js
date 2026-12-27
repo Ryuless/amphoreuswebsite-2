@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { Client, GatewayIntentBits, Partials, Routes } from 'discord.js';
 import { closeMongoDb, connectMongoDb, db, FieldValue } from './db.js';
-import { commandDefinitions, handleSlashCommand } from './commands/index.js';
+import { commandDefinitions, handleShopAutocomplete, handleSlashCommand } from './commands/index.js';
 import { preloadBotConfig, setOnBotConfigUpdate, startBotConfigListener } from './botConfigStore.js';
 import { reconcileActiveVoiceSessions, registerXpEngine } from './xpEngine.js';
 import { flushActivityStats } from './activityTracker.js';
@@ -170,6 +170,11 @@ function createConfiguredClient(intents) {
 
   client.on('interactionCreate', async (interaction) => {
     try {
+      if (interaction.isAutocomplete()) {
+        await handleShopAutocomplete(interaction);
+        return;
+      }
+
       if (interaction.isChatInputCommand()) {
         console.log(
           `[SlashCommand] /${interaction.commandName} by ${interaction.user.tag} in ${interaction.guild?.name || 'DM'}`

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowUpRight, Award, BarChart3, Calendar, Clock, Crown, Database, Edit3, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Trophy, Volume2, X } from 'lucide-react';
+import { Activity, ArrowUpRight, Award, BarChart3, Calendar, Clock, Crown, Database, Edit3, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Percent, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Trophy, Volume2, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { setFastBotConfigPolling } from '../services/mongoClient';
 import { GOD_HIERARCHY } from '../data/seedData';
@@ -13,6 +13,7 @@ import { AnimatedNumber } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
 import RealtimeStatsPanel from '../components/RealtimeStatsPanel';
 import RetentionCountdown from '../components/RetentionCountdown';
+import ShopDiscountAdminPanel from '../components/ShopDiscountAdminPanel';
 import TemplateEditorField from '../components/TemplateEditorField';
 import TierBadge, { GodBadge } from '../components/TierBadge';
 import ToggleSwitch from '../components/ToggleSwitch';
@@ -50,6 +51,12 @@ const TABS = [
     label: 'Title Atelier',
     icon: Award,
     subtitle: 'Tempa gelar eksklusif komunitas dan anugerahkan langsung ke profil warga Amphoreus.',
+  },
+  {
+    id: 'shop-discounts',
+    label: 'Shop & Diskon',
+    icon: Percent,
+    subtitle: 'Atur diskon global menyeluruh, diskon per grup (Item, Kosmetik, Package), atau override harga satuan di Treasury Shop.',
   },
   {
     id: 'reputation',
@@ -2893,6 +2900,8 @@ export default function AdminDashboardPage() {
               {tab === 'database' && <MongoMonitorPanel />}
 
               {tab === 'titles' && <TitleAtelierPanel />}
+
+              {tab === 'shop-discounts' && <ShopDiscountAdminPanel />}
 
               {tab === 'reputation' && <GuildReputationAdminPanel />}
 

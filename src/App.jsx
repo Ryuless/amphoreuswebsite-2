@@ -23,6 +23,8 @@ import AnnocementPage from './pages/AnnocementPage';
 import ProfilePage from './pages/ProfilePage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 import AdventurerGuildPage from './pages/AdventurerGuildPage';
+import ShopPage from './pages/ShopPage';
+import TransferPage from './pages/TransferPage';
 import WikiPage from './pages/WikiPage';
 
 function AmphoreusShell() {
@@ -49,6 +51,10 @@ function AmphoreusShell() {
         return <LeaderboardPage />;
       case 'guild':
         return <AdventurerGuildPage />;
+      case 'shop':
+        return <ShopPage />;
+      case 'transfer':
+        return <TransferPage />;
       case 'staff':
         return <StaffPage />;
       case 'event':

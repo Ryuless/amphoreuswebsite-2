@@ -8,21 +8,21 @@ import {
   EyeOff,
   Lock,
   Scale,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Store,
   Swords,
   Unlock,
 } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import {
-  AVATAR_FRAMES,
-  COIN_SHOP_ITEMS,
-  MIN_COIN_TRANSFER,
-  evaluateCivicCooldown,
-  getActiveXpBoostStatus,
-  getAvatarFrameClass,
+  getLeaderboardBannerClass,
+  getNameEffectClass,
 } from '../utils/coinShopHelpers';
+import BannerEffectLayer from '../components/BannerEffectLayer';
+import CosmeticAvatar from '../components/CosmeticAvatar';
 import {
   GUILD_RANK_LADDER,
   computeGuildRank,
@@ -34,7 +34,6 @@ import {
   getRaceMeta,
 } from '../utils/reputationHelpers';
 import { AnimatedNumber } from '../components/MotionPrimitives';
-import CustomSelect from '../components/CustomSelect';
 import ReputationBadge from '../components/ReputationBadge';
 import TierBadge from '../components/TierBadge';
 import TitleChip from '../components/TitleChip';
@@ -71,10 +70,7 @@ export default function AdventurerGuildPage() {
     myLastStipendAt,
     exchangeDarkRelic,
     performAtonement,
-    purchaseCoinShopItem,
-    equipAvatarFrame,
-    purchaseTitleWithCoins,
-    transferCoins,
+    navigate,
     openProfilePage,
     myPrivacySettings,
     updatePrivacySettings,
@@ -82,11 +78,6 @@ export default function AdventurerGuildPage() {
   } = useAmphoreus();
 
   const [questFilter, setQuestFilter] = useState('all');
-  const [shopTab, setShopTab] = useState('all');
-  const [giftTargetId, setGiftTargetId] = useState('');
-  const [giftAmount, setGiftAmount] = useState(50);
-  const [giftNote, setGiftNote] = useState('');
-  const [sendingGift, setSendingGift] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const stipendCooldown = evaluateStipendCooldown(myLastStipendAt, nowMs);
 
@@ -98,18 +89,13 @@ export default function AdventurerGuildPage() {
     [currentUser, leaderboard]
   );
 
-  const xpBoostStatus = getActiveXpBoostStatus(myLeaderboard?.xpBoostExpiresAt, nowMs);
-  const civicCooldown = evaluateCivicCooldown(myLeaderboard?.lastCivicOfferingAt, nowMs);
-  const hasActiveShopTimer =
-    stipendCooldown.onCooldown || xpBoostStatus.active || civicCooldown.onCooldown;
-
   useEffect(() => {
-    if (!hasActiveShopTimer) return undefined;
+    if (!stipendCooldown.onCooldown) return undefined;
     const id = window.setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(id);
-  }, [hasActiveShopTimer]);
+  }, [stipendCooldown.onCooldown]);
 
   const myAdventurer = useMemo(
     () => (currentUser ? getMemberAdventurer(currentUser.discordId, currentUser.username) : null),
@@ -151,6 +137,8 @@ export default function AdventurerGuildPage() {
           coins,
           reputation: rep,
           equippedFrameId: lb.equippedFrameId || '',
+          equippedLeaderboardBannerId: lb.equippedLeaderboardBannerId || '',
+          equippedNameEffectId: lb.equippedNameEffectId || '',
           guildRank: computeGuildRank(adv),
           titleObj: getTitleById(lb.equippedTitleId),
         };
@@ -243,9 +231,19 @@ export default function AdventurerGuildPage() {
                     {getRaceMeta(myAdventurer.guildRace).trait} · {getClassMeta(myAdventurer.guildClass).perk}
                   </p>
                 </div>
-                <button type="button" className="action-outline" onClick={() => openProfilePage(currentUser.discordId)}>
-                  <span>Kelola Title &amp; Profile</span>
-                </button>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button type="button" className="action-primary" onClick={() => navigate('shop')}>
+                    <Store size={14} />
+                    <span>Treasury Shop</span>
+                  </button>
+                  <button type="button" className="action-outline" onClick={() => navigate('transfer')}>
+                    <Send size={14} />
+                    <span>Transfer Coins</span>
+                  </button>
+                  <button type="button" className="action-outline" onClick={() => openProfilePage(currentUser.discordId)}>
+                    <span>Kelola Title &amp; Profile</span>
+                  </button>
+                </div>
               </div>
 
               <div className="stats-kpi-grid">
@@ -261,8 +259,13 @@ export default function AdventurerGuildPage() {
                   <div className="stats-kpi-value" style={{ color: 'var(--accent-bronze)' }}>
                     <AnimatedNumber value={myCoins} />
                   </div>
-                  <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '6px' }}>
-                    Saldo Treasury Aktif
+                  <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '6px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    <button type="button" className="action-subtle mono" style={{ fontSize: '0.72rem', padding: 0 }} onClick={() => navigate('shop')}>
+                      Shop &rarr;
+                    </button>
+                    <button type="button" className="action-subtle mono" style={{ fontSize: '0.72rem', padding: 0 }} onClick={() => navigate('transfer')}>
+                      Transfer &rarr;
+                    </button>
                   </div>
                 </div>
                 <div className="stats-kpi-cell">
@@ -610,311 +613,6 @@ export default function AdventurerGuildPage() {
         </div>
       </section>
 
-      {/* Band 2B: Amphoreus Coin Treasury & Exchange (Utility for Coins) */}
-      <section className="band-warm">
-        <div className="wrap">
-          <div className="section-bar">
-            <div>
-              <span className="kicker">Amphoreus Treasury &amp; Coin Utility</span>
-              <h2 className="section-title" style={{ marginTop: '6px' }}>Gunakan &amp; Tukar Coins</h2>
-              <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem', marginTop: '6px', maxWidth: '62ch' }}>
-                Belanjakan Coins dari Quest dan Daily Bonus untuk membeli Scroll EXP, Blessing +25% XP Discord, Avatar Frame, Title eksklusif, atau kirim ke sesama warga.
-              </p>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px' }}>
-              <div className="mono" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '0.84rem', fontWeight: 700 }}>
-                <span style={{ color: 'var(--accent-bronze)' }}>
-                  SALDO ANDA: {(myCoins || 0).toLocaleString()} Coins
-                </span>
-                {xpBoostStatus.active && (
-                  <span style={{ color: 'var(--accent-laurel)' }}>
-                    · +25% XP BOOST AKTIF ({xpBoostStatus.label})
-                  </span>
-                )}
-              </div>
-              <div className="stats-pill-group">
-                {[
-                  ['all', 'Semua'],
-                  ['xp', 'XP & Blessing'],
-                  ['frames', 'Avatar Frame'],
-                  ['titles', 'Title Market'],
-                  ['transfer', 'Kirim Coins'],
-                ].map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`stats-pill-btn ${shopTab === id ? 'active' : ''}`}
-                    onClick={() => setShopTab(id)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* 1. XP Scrolls, Wisdom Blessing 24h & Civic Offering */}
-          {(shopTab === 'all' || shopTab === 'xp') && (
-            <div className="stream-list" style={{ marginBottom: '26px' }}>
-              {COIN_SHOP_ITEMS.map((item) => {
-                const isCivic = item.kind === 'reputation';
-                const blockedCooldown = isCivic && civicCooldown.onCooldown;
-                const cantAfford = (myCoins || 0) < item.cost;
-                return (
-                  <div key={item.id} className="stream-row" style={{ padding: '16px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-                    <div style={{ flex: '1 1 240px', minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                        <span className="tier-mark mono" style={{ '--tier-color': item.accent }}>
-                          {item.badge}
-                        </span>
-                        <strong style={{ fontSize: '1.08rem' }}>{item.name}</strong>
-                        {item.kind === 'xp_boost' && xpBoostStatus.active && (
-                          <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-laurel)', fontWeight: 700 }}>
-                            AKTIF · sisa {xpBoostStatus.label} (klik untuk perpanjang +24j)
-                          </span>
-                        )}
-                        {blockedCooldown && (
-                          <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)', fontWeight: 600 }}>
-                            Cooldown · {civicCooldown.label}
-                          </span>
-                        )}
-                      </div>
-                      <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
-                        {item.subtitle}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className={cantAfford || blockedCooldown ? 'action-outline' : 'action-primary'}
-                      disabled={cantAfford || blockedCooldown}
-                      style={{ opacity: cantAfford || blockedCooldown ? 0.5 : 1 }}
-                      onClick={() => purchaseCoinShopItem(item.id)}
-                    >
-                      <Coins size={14} />
-                      <span>
-                        {blockedCooldown
-                          ? `Tunggu ${civicCooldown.label}`
-                          : `Tukar ${item.cost.toLocaleString()} Coins`}
-                      </span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* 2. Avatar Frame Cosmetics */}
-          {(shopTab === 'all' || shopTab === 'frames') && (
-            <div style={{ marginBottom: '26px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
-                <span className="kicker">Kosmetik Profil &amp; Leaderboard</span>
-                {myLeaderboard?.equippedFrameId && (
-                  <button
-                    type="button"
-                    className="action-subtle mono"
-                    style={{ fontSize: '0.74rem' }}
-                    onClick={() => equipAvatarFrame('')}
-                  >
-                    Lepas Bingkai Saat Ini
-                  </button>
-                )}
-              </div>
-              <div className="stream-list">
-                {AVATAR_FRAMES.map((frame) => {
-                  const ownedFrames = Array.isArray(myLeaderboard?.unlockedFrames) ? myLeaderboard.unlockedFrames : [];
-                  const isOwned = ownedFrames.includes(frame.id);
-                  const isEquipped = myLeaderboard?.equippedFrameId === frame.id;
-                  const cantAfford = !isOwned && (myCoins || 0) < frame.cost;
-                  return (
-                    <div key={frame.id} className="stream-row" style={{ padding: '16px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 240px', minWidth: 0 }}>
-                        {currentUser?.avatar && (
-                          <img
-                            src={currentUser.avatar}
-                            alt={frame.name}
-                            className={`avatar-circle ${frame.cssClass}`}
-                            style={{ width: '44px', height: '44px', flexShrink: 0 }}
-                          />
-                        )}
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                            <strong style={{ fontSize: '1.05rem' }}>{frame.name}</strong>
-                            {isEquipped && (
-                              <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--accent-laurel)', fontWeight: 700 }}>
-                                TERPASANG
-                              </span>
-                            )}
-                          </div>
-                          <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '3px' }}>
-                            {frame.subtitle}
-                          </p>
-                        </div>
-                      </div>
-                      {isOwned ? (
-                        <button
-                          type="button"
-                          className={isEquipped ? 'action-outline' : 'action-primary'}
-                          onClick={() => equipAvatarFrame(isEquipped ? '' : frame.id)}
-                        >
-                          <span>{isEquipped ? 'Lepas Bingkai' : 'Pasang Bingkai'}</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className={cantAfford ? 'action-outline' : 'action-primary'}
-                          disabled={cantAfford}
-                          style={{ opacity: cantAfford ? 0.5 : 1 }}
-                          onClick={() => purchaseCoinShopItem(frame.id)}
-                        >
-                          <Coins size={14} />
-                          <span>Beli {frame.cost.toLocaleString()} Coins</span>
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* 3. Title Market (Purchasable Titles with coinPrice > 0) */}
-          {(shopTab === 'all' || shopTab === 'titles') && (() => {
-            const pricedTitles = titles.filter((t) => Number(t.coinPrice) > 0);
-            if (pricedTitles.length === 0 && shopTab === 'all') return null;
-            return (
-              <div style={{ marginBottom: '26px' }}>
-                <span className="kicker">Title Marketplace</span>
-                {pricedTitles.length === 0 ? (
-                  <p style={{ color: 'var(--ink-muted)', padding: '14px 0', fontSize: '0.88rem' }}>
-                    Belum ada Title berbayar Coins. Dewan GOD dapat membuat Title dengan harga Coins melalui Admin Dashboard &rarr; Title Atelier.
-                  </p>
-                ) : (
-                  <div className="stream-list" style={{ marginTop: '8px' }}>
-                    {pricedTitles.map((t) => {
-                      const price = Math.max(0, Number(t.coinPrice) || 0);
-                      const isOwned = (myLeaderboard?.unlockedTitles || []).includes(t.id);
-                      const isEquipped = myLeaderboard?.equippedTitleId === t.id;
-                      const cantAfford = !isOwned && (myCoins || 0) < price;
-                      const repBlocked = typeof t.minReputation === 'number' && (myRep || 0) < t.minReputation;
-                      return (
-                        <div key={t.id} className="stream-row" style={{ padding: '16px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-                          <div style={{ flex: '1 1 240px', minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                              <TitleChip title={t} />
-                              <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                                {t.rarity}
-                                {typeof t.minReputation === 'number' && t.minReputation > 0 ? ` · Min +${t.minReputation} Rep` : ''}
-                              </span>
-                            </div>
-                            <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '5px' }}>
-                              {t.description}
-                            </p>
-                          </div>
-                          {isOwned ? (
-                            <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent-laurel)' }}>
-                              {isEquipped ? 'TERPASANG' : 'SUDAH DIMILIKI'}
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              className={cantAfford || repBlocked ? 'action-outline' : 'action-primary'}
-                              disabled={cantAfford || repBlocked}
-                              style={{ opacity: cantAfford || repBlocked ? 0.5 : 1 }}
-                              onClick={() => purchaseTitleWithCoins(t.id)}
-                            >
-                              <Coins size={14} />
-                              <span>{repBlocked ? `Butuh +${t.minReputation} Rep` : `Beli ${price.toLocaleString()} Coins`}</span>
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* 4. Kirim / Transfer Coins ke Warga Lain */}
-          {(shopTab === 'all' || shopTab === 'transfer') && (() => {
-            const recipientOptions = leaderboard
-              .filter((m) => m.discordId && m.discordId !== currentUser?.discordId)
-              .map((m) => ({
-                value: m.discordId,
-                label: `${m.displayName} (@${m.username})`,
-                hint: `LV ${m.level} · ${(m.coins ?? 250).toLocaleString()} Coins`,
-              }));
-            const activeRecipientId = recipientOptions.some((o) => o.value === giftTargetId)
-              ? giftTargetId
-              : recipientOptions[0]?.value || '';
-            return (
-              <div style={{ paddingTop: '12px', borderTop: shopTab === 'all' ? '1px solid var(--rule-hairline)' : undefined }}>
-                <span className="kicker">Transfer Coins Antar Warga</span>
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (sendingGift || !activeRecipientId) return;
-                    setSendingGift(true);
-                    try {
-                      const ok = await transferCoins(activeRecipientId, giftAmount, giftNote);
-                      if (ok) {
-                        setGiftNote('');
-                      }
-                    } finally {
-                      setSendingGift(false);
-                    }
-                  }}
-                >
-                  <div className="inline-form-grid">
-                    <div className="field-stack">
-                      <label className="field-label" htmlFor="coin-gift-target">Warga Penerima</label>
-                      <CustomSelect
-                        id="coin-gift-target"
-                        value={activeRecipientId}
-                        onChange={setGiftTargetId}
-                        placeholder="Pilih penerima..."
-                        options={recipientOptions}
-                      />
-                    </div>
-                    <div className="field-stack">
-                      <label className="field-label" htmlFor="coin-gift-amt">Jumlah Coins (Min {MIN_COIN_TRANSFER})</label>
-                      <input
-                        id="coin-gift-amt"
-                        type="number"
-                        min={MIN_COIN_TRANSFER}
-                        max={Math.max(MIN_COIN_TRANSFER, myCoins || 0)}
-                        required
-                        className="field-line mono"
-                        value={giftAmount}
-                        onChange={(e) => setGiftAmount(e.target.value)}
-                      />
-                    </div>
-                    <div className="field-stack">
-                      <label className="field-label" htmlFor="coin-gift-note">Pesan / Catatan (Opsional)</label>
-                      <input
-                        id="coin-gift-note"
-                        className="field-line"
-                        placeholder="Hadiah bantuan quest..."
-                        value={giftNote}
-                        onChange={(e) => setGiftNote(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <button
-                    type="submit"
-                    className="action-primary"
-                    disabled={sendingGift || !activeRecipientId || (myCoins || 0) < MIN_COIN_TRANSFER}
-                  >
-                    <Coins size={14} />
-                    <span>{sendingGift ? 'Mengirim...' : 'Kirim Coins'}</span>
-                  </button>
-                </form>
-              </div>
-            );
-          })()}
-        </div>
-      </section>
-
       {/* Band 3: Interactive Quest Board */}
       <section className="band-deep">
         <div className="wrap">
@@ -1071,15 +769,16 @@ export default function AdventurerGuildPage() {
                 enrichedAdventurers.map((adv) => (
                   <div
                     key={adv.id}
-                    className="stream-row interactive"
+                    className={`stream-row interactive ${getLeaderboardBannerClass(adv)}`}
                     onClick={() => openProfilePage(adv.discordId || adv.id, 'overview')}
-                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '14px 4px' }}
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '14px 8px' }}
                   >
+                    <BannerEffectLayer member={adv} surface="leaderboard" compact />
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-                      <img src={adv.avatar} alt={adv.displayName} className={`avatar-circle ${getAvatarFrameClass(adv)}`} />
+                      <CosmeticAvatar member={adv} alt={adv.displayName} size={34} />
                       <div style={{ minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <strong>{adv.displayName}</strong>
+                          <strong className={getNameEffectClass(adv)}>{adv.displayName}</strong>
                           <TierBadge tier={adv.tier} />
                           {adv.titleObj && <TitleChip title={adv.titleObj} compact />}
                         </div>

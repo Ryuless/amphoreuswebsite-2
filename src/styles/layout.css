@@ -3747,24 +3747,203 @@ html[data-theme='dark'] .rep-badge {
   box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.48);
 }
 
+.avatar-frame-obsidian-static {
+  border: 2.5px solid #6b7382 !important;
+  box-shadow: 0 0 0 2px rgba(107, 115, 130, 0.28);
+}
+
+.avatar-frame-travertine-static {
+  border: 2.5px solid #a46e26 !important;
+  box-shadow: 0 0 0 2px rgba(164, 110, 38, 0.26);
+}
+
+.avatar-frame-bronze-reactive {
+  border: 2.5px solid #c68b38 !important;
+  box-shadow: 0 0 0 2.5px rgba(217, 155, 67, 0.28);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.avatar-circle:hover.avatar-frame-bronze-reactive,
+.avatar-circle:focus-visible.avatar-frame-bronze-reactive {
+  transform: scale(1.07);
+  border-color: #fde68a !important;
+  box-shadow: 0 0 0 4px rgba(226, 172, 87, 0.45), 0 0 16px rgba(226, 172, 87, 0.35);
+}
+
+.avatar-frame-obsidian,
+.avatar-frame-bronze,
+.avatar-frame-laurel,
+.avatar-frame-cobalt,
+.avatar-frame-amethyst,
+.avatar-frame-crimson,
+.avatar-frame-glacier,
+.avatar-frame-eclipse,
+.avatar-frame-sovereign,
+.avatar-frame-eternity,
+.avatar-frame-api,
+.avatar-frame-galaksi,
+.avatar-frame-soul {
+  transition: transform 0.28s ease, box-shadow 0.28s ease, filter 0.28s ease;
+}
+
+.avatar-circle:hover.avatar-frame-api,
+.avatar-circle:hover.avatar-frame-galaksi,
+.avatar-circle:hover.avatar-frame-soul {
+  transform: scale(1.045);
+  filter: brightness(1.08);
+}
+
+.avatar-frame-api {
+  border: 2px solid transparent !important;
+  background:
+    linear-gradient(var(--surface-warm), var(--surface-warm)) padding-box,
+    conic-gradient(from var(--cosmetic-spin), #1c0b07, #7c2d12, #ea580c, #fed7aa, #431407, #1c0b07) border-box;
+  box-shadow:
+    inset 0 0 8px rgba(251, 146, 60, 0.22),
+    0 0 0 1px rgba(234, 88, 12, 0.35),
+    0 0 14px rgba(154, 52, 18, 0.35);
+  animation: cosmeticSpin 5.5s linear infinite;
+}
+
+.avatar-frame-galaksi {
+  border: 2px solid transparent !important;
+  background:
+    linear-gradient(var(--surface-warm), var(--surface-warm)) padding-box,
+    conic-gradient(from var(--cosmetic-spin), #090e1c, #3b5ba5, #cbd5e1, #7c8ce0, #0f172a, #090e1c) border-box;
+  box-shadow:
+    inset 0 0 8px rgba(147, 197, 253, 0.22),
+    0 0 0 1px rgba(106, 166, 232, 0.35),
+    0 0 16px rgba(59, 130, 246, 0.28);
+  animation: cosmeticSpin 7s linear infinite;
+}
+
+.avatar-circle:hover.avatar-frame-galaksi {
+  box-shadow:
+    inset 0 0 10px rgba(191, 219, 254, 0.35),
+    0 0 0 1.5px rgba(147, 197, 253, 0.55),
+    0 0 22px rgba(99, 102, 241, 0.42);
+}
+
+.avatar-frame-soul {
+  border: 2px solid transparent !important;
+  background:
+    linear-gradient(var(--surface-warm), var(--surface-warm)) padding-box,
+    conic-gradient(from var(--cosmetic-spin), #071318, #0f766e, #99f6e4, #6d28d9, #09131c, #071318) border-box;
+  box-shadow:
+    inset 0 0 8px rgba(45, 212, 191, 0.24),
+    0 0 0 1px rgba(45, 212, 191, 0.36),
+    0 0 16px rgba(13, 148, 136, 0.32);
+  animation: cosmeticSpin 6.2s linear infinite;
+}
+
+.avatar-circle:hover.avatar-frame-soul {
+  box-shadow:
+    inset 0 0 12px rgba(153, 246, 228, 0.35),
+    0 0 0 1.5px rgba(94, 234, 212, 0.55),
+    0 0 24px rgba(45, 212, 191, 0.44);
+}
+
+.avatar-circle:hover.avatar-frame-obsidian,
+.avatar-circle:hover.avatar-frame-bronze,
+.avatar-circle:hover.avatar-frame-laurel,
+.avatar-circle:hover.avatar-frame-cobalt,
+.avatar-circle:hover.avatar-frame-amethyst,
+.avatar-circle:hover.avatar-frame-crimson,
+.avatar-circle:hover.avatar-frame-glacier,
+.avatar-circle:hover.avatar-frame-eclipse,
+.avatar-circle:hover.avatar-frame-sovereign,
+.avatar-circle:hover.avatar-frame-eternity {
+  transform: scale(1.06);
+  filter: brightness(1.08);
+}
+
+.avatar-frame-obsidian {
+  border: 2.5px solid #8a94a8 !important;
+  box-shadow: 0 0 0 2px rgba(107, 115, 130, 0.35), 0 0 10px rgba(148, 163, 184, 0.22);
+  animation: cosmeticObsidianPulse 3.6s ease-in-out infinite;
+}
+
 .avatar-frame-bronze {
-  border-color: #a46e26 !important;
-  box-shadow: 0 0 0 3px rgba(164, 110, 38, 0.36);
+  border: 2.5px solid #c68b38 !important;
+  box-shadow: 0 0 0 3px rgba(164, 110, 38, 0.38), 0 0 12px rgba(226, 172, 87, 0.26);
+  animation: cosmeticBronzeBreathe 3.2s ease-in-out infinite;
+}
+
+.avatar-frame-laurel {
+  border: 2.5px solid #48c78e !important;
+  box-shadow: 0 0 0 3px rgba(72, 199, 142, 0.36), 0 0 14px rgba(29, 118, 82, 0.3);
+  animation: cosmeticEmeraldBreathe 3s ease-in-out infinite;
 }
 
 .avatar-frame-cobalt {
-  border-color: #6aa6e8 !important;
-  box-shadow: 0 0 0 3px rgba(106, 166, 232, 0.38);
+  border: 3px solid transparent !important;
+  background:
+    linear-gradient(var(--surface-warm), var(--surface-warm)) padding-box,
+    conic-gradient(from var(--cosmetic-spin), #1e4e79, #6aa6e8, #bae6fd, #2563eb, #1e4e79) border-box;
+  box-shadow: 0 0 0 2px rgba(106, 166, 232, 0.34), 0 0 14px rgba(106, 166, 232, 0.3);
+  animation: cosmeticSpin 4.4s linear infinite;
+}
+
+.avatar-frame-amethyst {
+  border: 3px solid transparent !important;
+  background:
+    linear-gradient(var(--surface-warm), var(--surface-warm)) padding-box,
+    conic-gradient(from var(--cosmetic-spin), #5b3fa6, #a78bfa, #f0abfc, #4c1d95, #5b3fa6) border-box;
+  box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.38), 0 0 14px rgba(91, 63, 166, 0.36);
+  animation: cosmeticSpin 4s linear infinite;
 }
 
 .avatar-frame-crimson {
-  border-color: #e66e5e !important;
-  box-shadow: 0 0 0 3px rgba(230, 110, 94, 0.38), 0 0 12px rgba(226, 172, 87, 0.25);
+  border: 3px solid transparent !important;
+  background:
+    linear-gradient(var(--surface-warm), var(--surface-warm)) padding-box,
+    conic-gradient(from var(--cosmetic-spin), #992b3b, #e66e5e, #fde047, #e66e5e, #992b3b) border-box;
+  box-shadow: 0 0 0 2px rgba(230, 110, 94, 0.42), 0 0 16px rgba(226, 172, 87, 0.35);
+  animation: cosmeticSpin 3.4s linear infinite;
+}
+
+.avatar-frame-glacier {
+  border: 3px solid transparent !important;
+  background:
+    linear-gradient(var(--surface-warm), var(--surface-warm)) padding-box,
+    conic-gradient(from var(--cosmetic-spin), #0284c7, #5eead4, #e0f2fe, #38bdf8, #0284c7) border-box;
+  box-shadow: 0 0 0 2px rgba(94, 234, 212, 0.42), 0 0 16px rgba(56, 189, 248, 0.36);
+  animation: cosmeticSpin 3.6s linear infinite;
+}
+
+.avatar-frame-eclipse {
+  border: 3px solid transparent !important;
+  background:
+    linear-gradient(var(--surface-warm), var(--surface-warm)) padding-box,
+    conic-gradient(from var(--cosmetic-spin), #1e293b, #f59e0b, #fef3c7, #b45309, #1e293b) border-box;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.48), 0 0 18px rgba(245, 158, 11, 0.38);
+  animation: cosmeticSpin 3s linear infinite;
 }
 
 .avatar-frame-sovereign {
-  border-color: #e2ac57 !important;
-  box-shadow: 0 0 0 3px rgba(226, 172, 87, 0.55), 0 0 14px rgba(106, 166, 232, 0.32);
+  border: 3.5px solid transparent !important;
+  background:
+    linear-gradient(var(--surface-warm), var(--surface-warm)) padding-box,
+    conic-gradient(from var(--cosmetic-spin), #a46e26, #fde68a, #6aa6e8, #e2ac57, #a46e26) border-box;
+  box-shadow: 0 0 0 3px rgba(226, 172, 87, 0.52), 0 0 20px rgba(106, 166, 232, 0.4);
+  animation: cosmeticSpin 2.8s linear infinite;
+}
+
+.avatar-frame-eternity {
+  border: 3.5px solid transparent !important;
+  background:
+    linear-gradient(var(--surface-warm), var(--surface-warm)) padding-box,
+    conic-gradient(
+      from var(--cosmetic-spin),
+      #fde68a,
+      #e66e5e,
+      #a78bfa,
+      #5eead4,
+      #6aa6e8,
+      #fde68a
+    ) border-box;
+  box-shadow: 0 0 0 3px rgba(253, 230, 138, 0.56), 0 0 24px rgba(167, 139, 250, 0.46);
+  animation: cosmeticSpin 2.4s linear infinite;
 }
 
 @media (max-width: 1380px) {
@@ -7292,4 +7471,691 @@ html[data-theme='dark'] .live-chat-check.is-read {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* ============================================================
+   ANIMATED & INTERACTIVE COSMETICS SYSTEM
+   Borders, Profile Masthead Banners, Leaderboard Banners, Nameplate FX
+   ============================================================ */
+
+@property --cosmetic-spin {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes cosmeticSpin {
+  to {
+    --cosmetic-spin: 360deg;
+  }
+}
+
+@keyframes cosmeticObsidianPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(107, 115, 130, 0.3), 0 0 8px rgba(148, 163, 184, 0.16);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.48), 0 0 14px rgba(148, 163, 184, 0.32);
+  }
+}
+
+@keyframes cosmeticBronzeBreathe {
+  0%, 100% {
+    box-shadow: 0 0 0 2.5px rgba(164, 110, 38, 0.32), 0 0 10px rgba(226, 172, 87, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(226, 172, 87, 0.52), 0 0 18px rgba(226, 172, 87, 0.4);
+  }
+}
+
+@keyframes cosmeticEmeraldBreathe {
+  0%, 100% {
+    box-shadow: 0 0 0 2.5px rgba(72, 199, 142, 0.28), 0 0 10px rgba(29, 118, 82, 0.24);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(72, 199, 142, 0.52), 0 0 18px rgba(72, 199, 142, 0.42);
+  }
+}
+
+@keyframes cosmeticBannerDrift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes cosmeticLbFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes cosmeticNameFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+/* ---------- 1. Animated Interactive Profile Banners ---------- */
+.has-profile-banner {
+  position: relative;
+  overflow: hidden;
+  --banner-glow: rgba(226, 172, 87, 0.22);
+}
+
+.has-profile-banner > *:not(.cosmetic-fx-layer) {
+  position: relative;
+  z-index: 1;
+}
+
+.has-profile-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-size: 220% 220%;
+  animation: cosmeticBannerDrift 11s ease-in-out infinite;
+  opacity: 0.92;
+}
+
+.has-profile-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    420px circle at var(--pointer-x, 78%) var(--pointer-y, 35%),
+    var(--banner-glow),
+    transparent 68%
+  );
+  transition: opacity 0.25s ease;
+}
+
+.profile-dd-head.has-profile-banner {
+  margin: -14px -14px 0;
+  padding: 14px 14px 12px;
+  border-radius: 14px 14px 0 0;
+}
+
+.profile-banner-dawn {
+  --banner-glow: rgba(226, 172, 87, 0.28);
+}
+
+.profile-banner-dawn::before {
+  background-image:
+    radial-gradient(ellipse at 18% 20%, rgba(226, 172, 87, 0.26), transparent 55%),
+    linear-gradient(125deg, rgba(226, 172, 87, 0.14), rgba(184, 75, 57, 0.14), rgba(226, 172, 87, 0.06));
+}
+
+.profile-banner-canopy {
+  --banner-glow: rgba(72, 199, 142, 0.25);
+}
+
+.profile-banner-canopy::before {
+  background-image:
+    radial-gradient(ellipse at 80% 18%, rgba(72, 199, 142, 0.24), transparent 52%),
+    linear-gradient(130deg, rgba(29, 118, 82, 0.18), rgba(72, 199, 142, 0.08), rgba(30, 78, 121, 0.16));
+}
+
+.profile-banner-observatory {
+  --banner-glow: rgba(106, 166, 232, 0.28);
+}
+
+.profile-banner-observatory::before {
+  background-image:
+    radial-gradient(circle at 22% 28%, rgba(106, 166, 232, 0.26) 0%, transparent 48%),
+    radial-gradient(circle at 82% 72%, rgba(94, 234, 212, 0.16) 0%, transparent 44%),
+    linear-gradient(135deg, rgba(30, 78, 121, 0.22), rgba(15, 23, 42, 0.08), rgba(106, 166, 232, 0.18));
+}
+
+.profile-banner-chrysos {
+  --banner-glow: rgba(230, 110, 94, 0.28);
+}
+
+.profile-banner-chrysos::before {
+  background-image:
+    radial-gradient(ellipse at 72% 22%, rgba(230, 110, 94, 0.26), transparent 52%),
+    linear-gradient(120deg, rgba(153, 43, 59, 0.2), rgba(226, 172, 87, 0.16), rgba(230, 110, 94, 0.18));
+}
+
+.profile-banner-celestia {
+  --banner-glow: rgba(167, 139, 250, 0.32);
+}
+
+.profile-banner-celestia::before {
+  background-image:
+    radial-gradient(circle at 20% 22%, rgba(226, 172, 87, 0.24), transparent 46%),
+    radial-gradient(circle at 78% 30%, rgba(167, 139, 250, 0.26), transparent 52%),
+    linear-gradient(135deg, rgba(91, 63, 166, 0.24), rgba(106, 166, 232, 0.16), rgba(226, 172, 87, 0.18));
+}
+
+/* Non-Animated Standalone & Theme Profile Banners */
+.profile-banner-parchment {
+  --banner-glow: transparent;
+}
+.profile-banner-parchment::before {
+  animation: none;
+  background-image: linear-gradient(125deg, rgba(164, 110, 38, 0.12), rgba(107, 115, 130, 0.08));
+}
+.profile-banner-parchment::after {
+  display: none;
+}
+
+.profile-banner-cursor-lamp {
+  --banner-glow: rgba(226, 172, 87, 0.34);
+}
+.profile-banner-cursor-lamp::before {
+  animation: none;
+  background-image: linear-gradient(135deg, rgba(30, 41, 59, 0.14), rgba(164, 110, 38, 0.08));
+}
+
+.profile-banner-api,
+.profile-banner-galaksi,
+.profile-banner-soul {
+  --ink-primary: #f4f6fb;
+  --ink-secondary: rgba(226, 232, 240, 0.88);
+  --ink-muted: rgba(203, 213, 225, 0.78);
+  --rule-hairline: rgba(255, 255, 255, 0.14);
+  color: #f4f6fb;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.profile-banner-api > *:not(.cosmetic-fx-layer),
+.profile-banner-galaksi > *:not(.cosmetic-fx-layer),
+.profile-banner-soul > *:not(.cosmetic-fx-layer),
+.lb-banner-api > *:not(.cosmetic-fx-layer),
+.lb-banner-galaksi > *:not(.cosmetic-fx-layer),
+.lb-banner-soul > *:not(.cosmetic-fx-layer) {
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.78);
+}
+
+.profile-banner-api {
+  background-color: #090606;
+  --banner-glow: transparent;
+}
+.profile-banner-api::before,
+.profile-banner-api::after {
+  display: none;
+}
+
+.profile-banner-galaksi {
+  background-color: #040711;
+  --banner-glow: transparent;
+}
+.profile-banner-galaksi::before,
+.profile-banner-galaksi::after {
+  display: none;
+}
+
+.profile-banner-soul {
+  background-color: #04080f;
+  --banner-glow: transparent;
+}
+.profile-banner-soul::before,
+.profile-banner-soul::after {
+  display: none;
+}
+
+/* ---------- 2. Animated Leaderboard Banners (Top 3, Desktop Rows, Mobile Rows) ---------- */
+.standing-row.has-lb-banner,
+.mobile-ledger-row.has-lb-banner,
+.stream-row.has-lb-banner,
+.cosmetic-lb-preview.has-lb-banner {
+  position: relative;
+  overflow: hidden;
+  padding-left: 16px;
+  padding-right: 12px;
+  border-radius: 10px;
+  background-size: 240% 100%;
+  animation: cosmeticLbFlow 8.5s ease-in-out infinite;
+  transition: transform 0.25s ease, padding-left 0.25s ease, filter 0.25s ease;
+}
+
+.standing-row.has-lb-banner > *:not(.cosmetic-fx-layer),
+.mobile-ledger-row.has-lb-banner > *:not(.cosmetic-fx-layer),
+.stream-row.has-lb-banner > *:not(.cosmetic-fx-layer),
+.cosmetic-lb-preview.has-lb-banner > *:not(.cosmetic-fx-layer) {
+  position: relative;
+  z-index: 1;
+}
+
+.standing-row.has-lb-banner:hover,
+.mobile-ledger-row.has-lb-banner:hover,
+.stream-row.has-lb-banner:hover,
+.cosmetic-lb-preview.has-lb-banner:hover {
+  filter: brightness(1.06);
+}
+
+.ledger-table tbody tr.has-lb-banner td {
+  background-size: 240% 100%;
+  animation: cosmeticLbFlow 8.5s ease-in-out infinite;
+}
+
+.lb-banner-amber.standing-row,
+.lb-banner-amber.mobile-ledger-row,
+.lb-banner-amber.stream-row,
+.lb-banner-amber.cosmetic-lb-preview {
+  box-shadow: inset 3px 0 0 #e2ac57;
+  background-image: linear-gradient(95deg, rgba(226, 172, 87, 0.18), rgba(164, 110, 38, 0.06), rgba(226, 172, 87, 0.16));
+}
+
+.ledger-table tbody tr.lb-banner-amber td {
+  background-image: linear-gradient(95deg, rgba(226, 172, 87, 0.13), rgba(226, 172, 87, 0.04), rgba(226, 172, 87, 0.11));
+}
+.ledger-table tbody tr.lb-banner-amber td:first-child {
+  box-shadow: inset 3px 0 0 #e2ac57;
+}
+
+.lb-banner-cobalt.standing-row,
+.lb-banner-cobalt.mobile-ledger-row,
+.lb-banner-cobalt.stream-row,
+.lb-banner-cobalt.cosmetic-lb-preview {
+  box-shadow: inset 3px 0 0 #6aa6e8;
+  background-image: linear-gradient(95deg, rgba(106, 166, 232, 0.19), rgba(30, 78, 121, 0.06), rgba(94, 234, 212, 0.14));
+}
+
+.ledger-table tbody tr.lb-banner-cobalt td {
+  background-image: linear-gradient(95deg, rgba(106, 166, 232, 0.14), rgba(30, 78, 121, 0.04), rgba(94, 234, 212, 0.1));
+}
+.ledger-table tbody tr.lb-banner-cobalt td:first-child {
+  box-shadow: inset 3px 0 0 #6aa6e8;
+}
+
+.lb-banner-verdant.standing-row,
+.lb-banner-verdant.mobile-ledger-row,
+.lb-banner-verdant.stream-row,
+.lb-banner-verdant.cosmetic-lb-preview {
+  box-shadow: inset 3px 0 0 #48c78e;
+  background-image: linear-gradient(95deg, rgba(72, 199, 142, 0.19), rgba(29, 118, 82, 0.06), rgba(16, 185, 129, 0.16));
+}
+
+.ledger-table tbody tr.lb-banner-verdant td {
+  background-image: linear-gradient(95deg, rgba(72, 199, 142, 0.14), rgba(29, 118, 82, 0.04), rgba(72, 199, 142, 0.12));
+}
+.ledger-table tbody tr.lb-banner-verdant td:first-child {
+  box-shadow: inset 3px 0 0 #48c78e;
+}
+
+.lb-banner-crimson.standing-row,
+.lb-banner-crimson.mobile-ledger-row,
+.lb-banner-crimson.stream-row,
+.lb-banner-crimson.cosmetic-lb-preview {
+  box-shadow: inset 3px 0 0 #e66e5e;
+  background-image: linear-gradient(95deg, rgba(230, 110, 94, 0.22), rgba(226, 172, 87, 0.09), rgba(153, 43, 59, 0.18));
+}
+
+.ledger-table tbody tr.lb-banner-crimson td {
+  background-image: linear-gradient(95deg, rgba(230, 110, 94, 0.16), rgba(226, 172, 87, 0.06), rgba(153, 43, 59, 0.14));
+}
+.ledger-table tbody tr.lb-banner-crimson td:first-child {
+  box-shadow: inset 3px 0 0 #e66e5e;
+}
+
+.lb-banner-astral.standing-row,
+.lb-banner-astral.mobile-ledger-row,
+.lb-banner-astral.stream-row,
+.lb-banner-astral.cosmetic-lb-preview {
+  box-shadow: inset 3.5px 0 0 #fde68a;
+  background-image: linear-gradient(95deg, rgba(226, 172, 87, 0.2), rgba(167, 139, 250, 0.18), rgba(106, 166, 232, 0.2));
+}
+
+.ledger-table tbody tr.lb-banner-astral td {
+  background-image: linear-gradient(95deg, rgba(226, 172, 87, 0.15), rgba(167, 139, 250, 0.13), rgba(106, 166, 232, 0.14));
+}
+.ledger-table tbody tr.lb-banner-astral td:first-child {
+  box-shadow: inset 3.5px 0 0 #fde68a;
+}
+
+/* Non-Animated & Theme Leaderboard Banners */
+.lb-banner-hairline.standing-row,
+.lb-banner-hairline.mobile-ledger-row,
+.lb-banner-hairline.stream-row,
+.lb-banner-hairline.cosmetic-lb-preview,
+.ledger-table tbody tr.lb-banner-hairline td {
+  animation: none !important;
+  background-image: linear-gradient(95deg, rgba(164, 110, 38, 0.1), rgba(107, 115, 130, 0.04));
+}
+.lb-banner-hairline.standing-row,
+.lb-banner-hairline.mobile-ledger-row,
+.lb-banner-hairline.stream-row,
+.lb-banner-hairline.cosmetic-lb-preview,
+.ledger-table tbody tr.lb-banner-hairline td:first-child {
+  box-shadow: inset 3px 0 0 #8b94a8;
+}
+
+.lb-banner-hover-glint.standing-row,
+.lb-banner-hover-glint.mobile-ledger-row,
+.lb-banner-hover-glint.stream-row,
+.lb-banner-hover-glint.cosmetic-lb-preview,
+.ledger-table tbody tr.lb-banner-hover-glint td {
+  animation: none !important;
+  background-image: linear-gradient(95deg, rgba(217, 155, 67, 0.12), rgba(217, 155, 67, 0.04));
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+.lb-banner-hover-glint.standing-row,
+.lb-banner-hover-glint.mobile-ledger-row,
+.lb-banner-hover-glint.stream-row,
+.lb-banner-hover-glint.cosmetic-lb-preview,
+.ledger-table tbody tr.lb-banner-hover-glint td:first-child {
+  box-shadow: inset 3px 0 0 #d99b43;
+}
+.lb-banner-hover-glint:hover,
+.ledger-table tbody tr.lb-banner-hover-glint:hover td {
+  background-image: linear-gradient(95deg, rgba(226, 172, 87, 0.26), rgba(226, 172, 87, 0.1));
+}
+
+.lb-banner-api.standing-row,
+.lb-banner-api.mobile-ledger-row,
+.lb-banner-api.stream-row,
+.lb-banner-api.cosmetic-lb-preview,
+.lb-banner-galaksi.standing-row,
+.lb-banner-galaksi.mobile-ledger-row,
+.lb-banner-galaksi.stream-row,
+.lb-banner-galaksi.cosmetic-lb-preview,
+.lb-banner-soul.standing-row,
+.lb-banner-soul.mobile-ledger-row,
+.lb-banner-soul.stream-row,
+.lb-banner-soul.cosmetic-lb-preview {
+  --ink-primary: #f4f6fb;
+  --ink-secondary: rgba(226, 232, 240, 0.85);
+  --ink-muted: rgba(196, 206, 224, 0.72);
+  --rule-hairline: rgba(255, 255, 255, 0.14);
+  color: #f4f6fb;
+  animation: none !important;
+  background-image: none;
+  border-color: transparent;
+}
+
+.lb-banner-api.standing-row,
+.lb-banner-api.mobile-ledger-row,
+.lb-banner-api.stream-row,
+.lb-banner-api.cosmetic-lb-preview {
+  background-color: #090606;
+  box-shadow: inset 2px 0 0 rgba(234, 88, 12, 0.72), inset 0 0 0 1px rgba(251, 146, 60, 0.18);
+}
+.ledger-table tbody tr.lb-banner-api td {
+  color: #f4f6fb;
+  --ink-primary: #f4f6fb;
+  --ink-secondary: rgba(226, 232, 240, 0.82);
+  --ink-muted: rgba(196, 206, 224, 0.7);
+  background-image: linear-gradient(95deg, rgba(16, 10, 9, 0.94), rgba(45, 16, 8, 0.88), rgba(16, 10, 9, 0.94));
+}
+.ledger-table tbody tr.lb-banner-api td:first-child {
+  box-shadow: inset 2px 0 0 rgba(234, 88, 12, 0.78);
+}
+
+.lb-banner-galaksi.standing-row,
+.lb-banner-galaksi.mobile-ledger-row,
+.lb-banner-galaksi.stream-row,
+.lb-banner-galaksi.cosmetic-lb-preview {
+  background-color: #040711;
+  box-shadow: inset 2px 0 0 rgba(125, 179, 242, 0.68), inset 0 0 0 1px rgba(147, 197, 253, 0.16);
+}
+.ledger-table tbody tr.lb-banner-galaksi td {
+  color: #f4f6fb;
+  --ink-primary: #f4f6fb;
+  --ink-secondary: rgba(226, 232, 240, 0.82);
+  --ink-muted: rgba(196, 206, 224, 0.7);
+  background-image: linear-gradient(95deg, rgba(7, 11, 22, 0.95), rgba(18, 28, 56, 0.88), rgba(7, 11, 22, 0.95));
+}
+.ledger-table tbody tr.lb-banner-galaksi td:first-child {
+  box-shadow: inset 2px 0 0 rgba(125, 179, 242, 0.75);
+}
+
+.lb-banner-soul.standing-row,
+.lb-banner-soul.mobile-ledger-row,
+.lb-banner-soul.stream-row,
+.lb-banner-soul.cosmetic-lb-preview {
+  background-color: #04080f;
+  box-shadow: inset 2px 0 0 rgba(45, 212, 191, 0.72), inset 0 0 0 1px rgba(45, 212, 191, 0.18);
+}
+.ledger-table tbody tr.lb-banner-soul td {
+  color: #f4f6fb;
+  --ink-primary: #f4f6fb;
+  --ink-secondary: rgba(226, 232, 240, 0.82);
+  --ink-muted: rgba(196, 206, 224, 0.7);
+  background-image: linear-gradient(95deg, rgba(6, 12, 20, 0.95), rgba(13, 36, 44, 0.88), rgba(22, 16, 44, 0.92));
+}
+.ledger-table tbody tr.lb-banner-soul td:first-child {
+  box-shadow: inset 2px 0 0 rgba(45, 212, 191, 0.78);
+}
+
+/* ---------- 3. Animated Nameplate Text Effects ---------- */
+.has-name-fx {
+  background-size: 230% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  animation: cosmeticNameFlow 5.5s ease-in-out infinite;
+}
+
+.name-fx-bronze {
+  background-image: linear-gradient(95deg, #8b5a19, #d99b43, #fde68a, #b47b2b);
+}
+html[data-theme='dark'] .name-fx-bronze {
+  background-image: linear-gradient(95deg, #d99b43, #fef08a, #e2ac57, #c68b38);
+}
+
+.name-fx-cobalt {
+  background-image: linear-gradient(95deg, #1e4e79, #3b82f6, #0ea5e9, #1e4e79);
+}
+html[data-theme='dark'] .name-fx-cobalt {
+  background-image: linear-gradient(95deg, #6aa6e8, #bae6fd, #38bdf8, #818cf8);
+}
+
+.name-fx-emerald {
+  background-image: linear-gradient(95deg, #166534, #10b981, #0d9488, #166534);
+}
+html[data-theme='dark'] .name-fx-emerald {
+  background-image: linear-gradient(95deg, #48c78e, #a7f3d0, #5eead4, #34d399);
+}
+
+.name-fx-crimson {
+  background-image: linear-gradient(95deg, #992b3b, #e66e5e, #d97706, #992b3b);
+}
+html[data-theme='dark'] .name-fx-crimson {
+  background-image: linear-gradient(95deg, #fb7185, #fde047, #f97316, #fda4af);
+}
+
+.name-fx-celestial {
+  background-image: linear-gradient(95deg, #a46e26, #2563eb, #7c3aed, #b84b39, #a46e26);
+}
+html[data-theme='dark'] .name-fx-celestial {
+  background-image: linear-gradient(95deg, #fde68a, #6aa6e8, #c4b5fd, #fda4af, #fde68a);
+}
+
+/* Non-Animated & Theme Name Effects */
+.name-fx-parchment {
+  animation: none !important;
+  background-image: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  -webkit-text-fill-color: initial;
+  color: #8b5a19 !important;
+}
+html[data-theme='dark'] .name-fx-parchment {
+  color: #d99b43 !important;
+}
+
+.name-fx-reactive-tint {
+  animation: none !important;
+  background-image: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  -webkit-text-fill-color: initial;
+  color: #a46e26 !important;
+  transition: color 0.2s ease, text-shadow 0.2s ease;
+}
+html[data-theme='dark'] .name-fx-reactive-tint {
+  color: #e2ac57 !important;
+}
+.name-fx-reactive-tint:hover {
+  text-shadow: 0 0 12px rgba(226, 172, 87, 0.55);
+}
+
+.name-fx-api {
+  background-image: linear-gradient(100deg, #9a3412, #ea580c, #fde68a, #c2410c, #9a3412);
+  filter: drop-shadow(0 1px 6px rgba(234, 88, 12, 0.28));
+}
+html[data-theme='dark'] .name-fx-api {
+  background-image: linear-gradient(100deg, #ea580c, #fdba74, #fff7ed, #fb923c, #ea580c);
+}
+
+.name-fx-galaksi {
+  background-image: linear-gradient(100deg, #1e3a8a, #3b82f6, #e2e8f0, #6366f1, #1e3a8a);
+  filter: drop-shadow(0 1px 6px rgba(96, 165, 250, 0.26));
+}
+html[data-theme='dark'] .name-fx-galaksi {
+  background-image: linear-gradient(100deg, #93c5fd, #e0f2fe, #ffffff, #c7d2fe, #93c5fd);
+}
+
+.name-fx-soul {
+  background-image: linear-gradient(100deg, #0f766e, #14b8a6, #ccfbf1, #6d28d9, #0f766e);
+  transition: filter 0.25s ease;
+  filter: drop-shadow(0 1px 7px rgba(20, 184, 166, 0.3));
+}
+html[data-theme='dark'] .name-fx-soul {
+  background-image: linear-gradient(100deg, #2dd4bf, #ccfbf1, #f0fdfa, #c4b5fd, #2dd4bf);
+}
+.name-fx-soul:hover {
+  filter: drop-shadow(0 0 10px rgba(94, 234, 212, 0.55));
+}
+
+/* ---------- 4. Interactive Live Try-On Cosmetic Studio ---------- */
+.cosmetic-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 28px;
+  align-items: stretch;
+}
+
+.cosmetic-stage-card {
+  padding: 22px 24px;
+  border-radius: 14px;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-base);
+}
+
+.cosmetic-lb-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 14px;
+  border-top: 1px solid var(--rule-hairline);
+  border-bottom: 1px solid var(--rule-hairline);
+  flex-wrap: wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-frame-obsidian,
+  .avatar-frame-bronze,
+  .avatar-frame-laurel,
+  .avatar-frame-cobalt,
+  .avatar-frame-amethyst,
+  .avatar-frame-crimson,
+  .avatar-frame-glacier,
+  .avatar-frame-eclipse,
+  .avatar-frame-sovereign,
+  .avatar-frame-eternity,
+  .avatar-frame-api,
+  .avatar-frame-galaksi,
+  .avatar-frame-soul,
+  .has-profile-banner::before,
+  .standing-row.has-lb-banner,
+  .mobile-ledger-row.has-lb-banner,
+  .stream-row.has-lb-banner,
+  .cosmetic-lb-preview.has-lb-banner,
+  .ledger-table tbody tr.has-lb-banner td,
+  .has-name-fx {
+    animation: none !important;
+  }
+}
+
+/* ============================================================
+   VOLUMETRIC SHADER & PHYSICS DECORATION OVERLAYS
+   ============================================================ */
+
+.cosmetic-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.cosmetic-avatar-wrap .avatar-circle,
+.cosmetic-avatar-wrap .admin-operator-fallback {
+  position: relative;
+  z-index: 1;
+}
+
+.cosmetic-avatar-wrap .avatar-status-corner {
+  z-index: 4;
+}
+
+/* Exact 168% sizing gives circular avatar radius r = 100/168 = 0.5952 in normalized [-1..1] shader space */
+.cosmetic-avatar-deco {
+  position: absolute;
+  inset: -34%;
+  width: 168%;
+  height: 168%;
+  pointer-events: none;
+  z-index: 2;
+  display: block;
+}
+
+/* ---------- Real-Time Volumetric Theme Layer Inside Banners ---------- */
+.cosmetic-fx-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.cosmetic-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.cosmetic-fx-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 36px rgba(4, 5, 10, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.cosmetic-fx-layer.is-compact .cosmetic-fx-vignette {
+  box-shadow:
+    inset 0 0 18px rgba(4, 5, 10, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
