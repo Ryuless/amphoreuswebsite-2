@@ -523,7 +523,6 @@ function LatencySparkline({ history, currentPing }) {
 function ProgressionNotifyBlock({
   idPrefix,
   contextKey,
-  kicker,
   heading,
   description,
   icon: HeaderIcon,
@@ -559,10 +558,10 @@ function ProgressionNotifyBlock({
     <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <HeaderIcon size={13} aria-hidden="true" /> {kicker}
-          </span>
-          <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>{heading}</h3>
+          <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+            <HeaderIcon size={18} color="var(--accent-bronze)" aria-hidden="true" />
+            <span>{heading}</span>
+          </h3>
           <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
             {description}
           </p>
@@ -1033,8 +1032,7 @@ function BotSettingsPanel({
       {/* Live Status, Connected Server & Realtime Latency Banner */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '20px', marginBottom: '22px' }}>
         <div>
-          <span className="kicker">Live Discord Control Plane</span>
-          <h2 style={{ fontSize: '2.35rem', marginTop: '4px' }}>Setting Bot</h2>
+          <h2 style={{ fontSize: '2.35rem' }}>Setting Bot</h2>
           <p style={{ color: 'var(--ink-secondary)', marginTop: '4px', maxWidth: '58ch' }}>
             Kelola koneksi server, pantau status & latency realtime, atur Welcome Chat, Goodbye Chat (dengan
             deteksi Bot/Manusia), serta Server Boost Highlight secara langsung.
@@ -1138,8 +1136,7 @@ function BotSettingsPanel({
       <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <span className="kicker">Member Join Automation</span>
-            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Welcome Chat</h3>
+            <h3 style={{ fontSize: '1.85rem' }}>Welcome Chat</h3>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
             <ToggleSwitch
@@ -1225,8 +1222,7 @@ function BotSettingsPanel({
       <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <span className="kicker">Member Leave Automation</span>
-            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Goodbye Chat</h3>
+            <h3 style={{ fontSize: '1.85rem' }}>Goodbye Chat</h3>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
             <ToggleSwitch
@@ -1300,10 +1296,10 @@ function BotSettingsPanel({
       <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Sparkles size={13} /> Server Booster Celebration
-            </span>
-            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Highlight Chat (Server Boost)</h3>
+            <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+              <Sparkles size={18} color="var(--accent-bronze)" aria-hidden="true" />
+              <span>Highlight Chat (Server Boost)</span>
+            </h3>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
             <ToggleSwitch
@@ -1382,7 +1378,6 @@ function BotSettingsPanel({
       <ProgressionNotifyBlock
         idPrefix="bs-lvl"
         contextKey="levelUp"
-        kicker="Level Progression Channel"
         heading="Notifikasi Naik Level"
         description="Channel terpisah khusus pengumuman saat member naik Level EXP dari Chat Discord, Voice Room, maupun Reward."
         icon={Trophy}
@@ -1420,7 +1415,6 @@ function BotSettingsPanel({
       <ProgressionNotifyBlock
         idPrefix="bs-tier"
         contextKey="tierUp"
-        kicker="Tier Ascension Channel"
         heading="Notifikasi Naik Tier (Rank / GOD / Reputasi)"
         description="Channel terpisah khusus pengumuman saat member naik Guild Rank (F-SSS), GOD Hierarchy Tier, atau Reputation Tier."
         icon={Crown}
@@ -1458,10 +1452,10 @@ function BotSettingsPanel({
       <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Award size={13} aria-hidden="true" /> Quest Completion Alert
-            </span>
-            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Notifikasi Quest Daily &amp; Weekly Selesai</h3>
+            <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+              <Award size={18} color="var(--accent-bronze)" aria-hidden="true" />
+              <span>Notifikasi Quest Daily &amp; Weekly Selesai</span>
+            </h3>
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
               Bot memberitahu user secara otomatis ketika target Daily/Weekly Quest selesai (manual maupun auto-claim sesuai setting user).
             </p>
@@ -1561,10 +1555,10 @@ function BotSettingsPanel({
       <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <MessageCircle size={13} /> Realtime Live Chat Alert
-            </span>
-            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Notifikasi DM Live Chat Website</h3>
+            <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+              <MessageCircle size={18} color="var(--accent-cobalt)" aria-hidden="true" />
+              <span>Notifikasi DM Live Chat Website</span>
+            </h3>
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '62ch' }}>
               Bot otomatis mengirimkan DM Discord ke penerima ketika mendapat pesan Live Chat baru di website.
             </p>
@@ -1639,7 +1633,7 @@ function BotSettingsPanel({
 
       {/* 7. Channel Dispatch, GOD Role Mapping, Presence & XP Engine */}
       <div style={{ padding: '24px 0' }}>
-        <span className="kicker">Server Binding, Channel Dispatch & XP Engine</span>
+        <span className="section-sublabel">Server Binding, Channel Dispatch &amp; XP Engine</span>
         <div className="inline-form-grid">
           <div className="field-stack">
             <label className="field-label" htmlFor="bs-guild-name">Nama Server</label>
@@ -1807,10 +1801,10 @@ function BotSettingsPanel({
       <div style={{ padding: '24px 0', borderTop: '1px solid var(--rule-hairline)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Award size={13} /> Auto-Role Per Rank Adventurer
-            </span>
-            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Sinkronisasi Role Discord Rank (F - SSS)</h3>
+            <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+              <Award size={18} color="var(--accent-bronze)" aria-hidden="true" />
+              <span>Sinkronisasi Role Discord Rank (F - SSS)</span>
+            </h3>
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
               Bot otomatis memberikan Role Discord yang sesuai ketika citizen mendaftar (`Rank F`), naik rank lewat
               verifikasi GOD di website maupun `/guild promote`, atau saat melakukan sinkronisasi massal.
@@ -1901,10 +1895,10 @@ function BotSettingsPanel({
       <div style={{ padding: '24px 0', borderTop: '1px solid var(--rule-hairline)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Sparkles size={13} /> Discord Reaction Onboarding
-            </span>
-            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Daftar Adventurer Guild via Reaction Chat</h3>
+            <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+              <Sparkles size={18} color="var(--accent-bronze)" aria-hidden="true" />
+              <span>Daftar Adventurer Guild via Reaction Chat</span>
+            </h3>
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
               Citizen dapat mendaftar ke Adventurer Guild hanya dengan menekan <strong>Reaction</strong> pada pesan
               tertentu di Discord. Pilih channel lalu klik kirim pesan otomatis atau tempel Message ID yang sudah ada.
@@ -2090,8 +2084,7 @@ function BotSettingsPanel({
       <div style={{ padding: '24px 0', borderTop: '1px solid var(--rule-hairline)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <span className="kicker">Channel & Category Activity Filter</span>
-            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Filter Deteksi Chat &amp; Voice</h3>
+            <h3 style={{ fontSize: '1.85rem' }}>Filter Deteksi Chat &amp; Voice</h3>
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
               Batasi penghitungan aktivitas chat, voice, statistik, dan XP hanya pada Channel ID atau Category ID
               tertentu. Jika memakai <strong>Category ID</strong>, seluruh channel (chat, thread, dan voice) di
@@ -2395,11 +2388,10 @@ export default function AdminDashboardPage() {
       <div className="page-transition">
         <section className="band-base">
           <div className="wrap" style={{ maxWidth: '640px', padding: '48px 0' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--accent-terracotta)' }}>
-              <ShieldAlert size={20} />
-              <span className="kicker">Restricted to GOD Orders</span>
-            </div>
-            <h1 className="page-title" style={{ marginTop: '14px' }}>Council Sanctum Locked</h1>
+            <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <ShieldAlert size={26} color="var(--accent-terracotta)" aria-hidden="true" />
+              <span>Council Sanctum Locked</span>
+            </h1>
             <p style={{ color: 'var(--ink-secondary)', marginTop: '16px', lineHeight: 1.7 }}>
               {currentUser
                 ? `Signed in as ${currentUser.displayName} (${currentUser.tier}). Only Primodial, Titan, Olimpus, or Demigod accounts may enter the Admin Dashboard.`
@@ -2537,10 +2529,8 @@ export default function AdminDashboardPage() {
                   </svg>
                   <AmphoreusLogo size={26} showText={false} />
                 </div>
-                <span className="kicker">GOD Control Console · Sovereign Command</span>
+                <h1 className="page-title">Admin Dashboard</h1>
               </div>
-
-              <h1 className="page-title">Admin Dashboard</h1>
               <p className="admin-masthead-sub">{activeTabMeta.subtitle}</p>
             </div>
 
@@ -2678,8 +2668,8 @@ export default function AdminDashboardPage() {
           <div className="admin-layout">
             <aside className="admin-nav" aria-label="Admin sections">
               <div className="admin-nav-head">
-                <span className="kicker">Command Modules</span>
-                <span className="admin-nav-count mono">{TABS.length} MODULES</span>
+                <span className="section-sublabel">Command Modules</span>
+                <span className="admin-nav-count mono">{TABS.length} Modules</span>
               </div>
 
               <div className="admin-nav-list">
@@ -2734,7 +2724,7 @@ export default function AdminDashboardPage() {
               </div>
 
               <div className="admin-nav-dispatch">
-                <span className="kicker" style={{ marginBottom: '10px' }}>Discord Dispatch</span>
+                <span className="section-sublabel" style={{ marginBottom: '10px' }}>Discord Dispatch</span>
                 <ToggleSwitch
                   checked={dispatchToBot}
                   onChange={setDispatchToBot}
@@ -3794,8 +3784,7 @@ export default function AdminDashboardPage() {
                   <>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', marginBottom: '18px' }}>
                       <div>
-                        <span className="kicker">{kindMeta.kicker}</span>
-                        <h2 style={{ fontSize: '2rem', lineHeight: 1.06, marginTop: '4px' }}>{kindMeta.title}</h2>
+                        <h2 style={{ fontSize: '2rem', lineHeight: 1.06 }}>{kindMeta.title}</h2>
                         <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '6px' }}>
                           {dispatchToBot
                             ? 'Perubahan teks, jadwal, kategori, dan gambar akan diperbarui di website sekaligus mengedit pesan bot di Discord.'

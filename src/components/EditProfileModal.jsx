@@ -164,8 +164,7 @@ export default function EditProfileModal({
           {/* Modal Header */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px' }}>
             <div>
-              <span className="kicker">Kustomisasi Citizen</span>
-              <h2 style={{ fontSize: '1.9rem', lineHeight: 1.08, marginTop: '4px' }}>
+              <h2 style={{ fontSize: '1.9rem', lineHeight: 1.08 }}>
                 Edit Profil, Title &amp; Kosmetik
               </h2>
               <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: '6px' }}>
@@ -329,7 +328,7 @@ export default function EditProfileModal({
 
             {/* SECTION 1: PROFILE IDENTITY & BIO */}
             <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '1px solid var(--rule-hairline)' }}>
-              <span className="kicker">Identitas &amp; Bio</span>
+              <span className="section-sublabel" style={{ color: 'var(--ink-primary)' }}>Identitas &amp; Bio</span>
               <div className="inline-form-grid" style={{ marginTop: '12px' }}>
                 <div className="field-stack">
                   <label className="field-label" htmlFor="modal-prof-game">Primary Game</label>
@@ -362,7 +361,9 @@ export default function EditProfileModal({
             <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '1px solid var(--rule-hairline)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                 <div>
-                  <span className="kicker">Title Aktif ({unlockedTitleObjects.length} Dimiliki)</span>
+                  <span className="section-sublabel" style={{ color: 'var(--ink-primary)' }}>
+                    Title Aktif ({unlockedTitleObjects.length} Dimiliki)
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -415,7 +416,9 @@ export default function EditProfileModal({
             <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '1px solid var(--rule-hairline)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
                 <div>
-                  <span className="kicker">Kosmetik Profil &amp; Leaderboard</span>
+                  <span className="section-sublabel" style={{ color: 'var(--ink-primary)' }}>
+                    Kosmetik Profil &amp; Leaderboard
+                  </span>
                 </div>
                 <button
                   type="button"

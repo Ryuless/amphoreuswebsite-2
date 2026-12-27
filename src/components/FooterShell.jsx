@@ -49,7 +49,7 @@ export default function FooterShell() {
           </div>
 
           <div>
-            <p className="kicker" style={{ color: '#deb162', marginBottom: '14px' }}>Explore</p>
+            <p style={{ color: '#deb162', fontWeight: 600, fontSize: '0.88rem', marginBottom: '14px' }}>Explore</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '9px', alignItems: 'flex-start' }}>
               {[
                 ['home', 'Home'],
@@ -83,7 +83,7 @@ export default function FooterShell() {
           </div>
 
           <div>
-            <p className="kicker" style={{ color: '#deb162', marginBottom: '14px' }}>Chronicles</p>
+            <p style={{ color: '#deb162', fontWeight: 600, fontSize: '0.88rem', marginBottom: '14px' }}>Chronicles</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '9px', alignItems: 'flex-start' }}>
               {[
                 ['staff', 'Staff (GOD Pantheon)'],
@@ -115,7 +115,7 @@ export default function FooterShell() {
           </div>
 
           <div>
-            <p className="kicker" style={{ color: '#deb162', marginBottom: '14px' }}>GOD Hierarchy</p>
+            <p style={{ color: '#deb162', fontWeight: 600, fontSize: '0.88rem', marginBottom: '14px' }}>GOD Hierarchy</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.88rem', color: 'rgba(244,239,230,0.74)' }}>
               <span>I. Primodial (Apex Sovereign)</span>
               <span>II. Titan (Pillar Wardens)</span>

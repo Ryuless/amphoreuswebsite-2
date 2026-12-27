@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ArrowUpRight, ChevronDown, Compass, Heart, Lock, Radio } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ChevronDown, Compass, Heart, Lock } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { getLevelProgress } from '../utils/levelHelpers';
 import { GOD_HIERARCHY } from '../data/seedData';
@@ -149,7 +149,6 @@ export default function HomePage() {
               </div>
             )}
 
-            <span className="kicker">Discord Community Sanctuary</span>
             <h1 className="hero-display-title">
               Where Legends Orbit the <em>Chalice</em>
             </h1>
@@ -262,8 +261,7 @@ export default function HomePage() {
         <div className="wrap sticky-split">
           <div className="sticky-col">
             <Reveal>
-              <span className="kicker">Annocement Stream</span>
-              <h2 className="section-title" style={{ marginTop: '10px' }}>
+              <h2 className="section-title">
                 Council Dispatches
               </h2>
               <p style={{ color: 'var(--ink-secondary)', marginTop: '14px', maxWidth: '38ch', lineHeight: 1.65 }}>
@@ -370,8 +368,7 @@ export default function HomePage() {
             <Reveal>
               <div className="section-bar">
                 <div>
-                  <span className="kicker">Live Event Calendar</span>
-                  <h2 className="section-title" style={{ marginTop: '8px' }}>
+                  <h2 className="section-title">
                     Featured Gatherings
                   </h2>
                 </div>
@@ -465,8 +462,7 @@ export default function HomePage() {
           <Reveal>
             <div className="section-bar">
               <div>
-                <span className="kicker">Painted Vault</span>
-                <h2 className="section-title" style={{ marginTop: '8px' }}>
+                <h2 className="section-title">
                   Galery Exhibition Strip
                 </h2>
               </div>
@@ -523,10 +519,7 @@ export default function HomePage() {
           <Reveal>
             <div className="section-bar">
               <div>
-                <span className="kicker">
-                  <Radio size={13} /> Realtime Bot Sync
-                </span>
-                <h2 className="section-title" style={{ marginTop: '8px' }}>
+                <h2 className="section-title">
                   Vanguard Standings
                 </h2>
               </div>

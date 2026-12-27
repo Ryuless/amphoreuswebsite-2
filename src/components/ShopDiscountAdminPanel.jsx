@@ -160,8 +160,7 @@ export default function ShopDiscountAdminPanel() {
     <form onSubmit={handleSave}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px', marginBottom: '22px' }}>
         <div>
-          <span className="kicker">Treasury Economy &amp; Promotions</span>
-          <h2 style={{ fontSize: '2.2rem', marginTop: '4px' }}>Shop &amp; Diskon</h2>
+          <h2 style={{ fontSize: '2.2rem' }}>Shop &amp; Diskon</h2>
           <p style={{ color: 'var(--ink-secondary)', marginTop: '4px', maxWidth: '62ch' }}>
             Atur diskon global menyeluruh, diskon global terpisah (Item, Kosmetik, Package), atau override diskon spesifik per item/kosmetik/package hingga maksimal 90%. Perubahan langsung tersinkron ke Website &amp; Bot `/shop`.
           </p>
@@ -185,7 +184,7 @@ export default function ShopDiscountAdminPanel() {
 
       {/* Band 1: Global Discount Mode Selector */}
       <div style={{ padding: '20px 0', borderTop: '1px solid var(--rule-hairline)', borderBottom: '1px solid var(--rule-hairline)' }}>
-        <span className="kicker">1. Mode Diskon Global</span>
+        <strong style={{ fontSize: '0.96rem', color: 'var(--ink-primary)' }}>1. Mode Diskon Global</strong>
         <div
           style={{
             display: 'grid',
@@ -286,9 +285,8 @@ export default function ShopDiscountAdminPanel() {
       <div style={{ paddingTop: '24px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '14px', marginBottom: '14px' }}>
           <div>
-            <span className="kicker">2. Diskon Spesifik Per Item / Kosmetik / Package</span>
-            <h3 style={{ fontSize: '1.5rem', marginTop: '4px' }}>
-              Override Per Entitas ({overrideCount} Aktif)
+            <h3 style={{ fontSize: '1.5rem' }}>
+              2. Override Diskon Per Item / Kosmetik / Package ({overrideCount} Aktif)
             </h3>
             <p style={{ fontSize: '0.84rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
               Isi persentase spesifik untuk mengganti diskon global pada entitas tertentu (kosongkan untuk kembali mengikuti diskon global).

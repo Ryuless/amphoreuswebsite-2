@@ -135,7 +135,6 @@ export default function TransferPage() {
       <section className="masthead-band">
         <div className="wrap masthead-split">
           <div>
-            <span className="kicker">Citizen-to-Citizen Coin Ledger</span>
             <h1 className="page-title">Transfer Coins</h1>
           </div>
           <div>
@@ -187,8 +186,7 @@ export default function TransferPage() {
           {/* Left: Form */}
           <div>
             <div style={{ marginBottom: '18px' }}>
-              <span className="kicker">Form Pengiriman</span>
-              <h2 className="section-title" style={{ marginTop: '6px' }}>Kirim Coins ke Warga</h2>
+              <h2 className="section-title">Kirim Coins ke Warga</h2>
             </div>
 
             <form onSubmit={handleSubmit}>
@@ -305,8 +303,7 @@ export default function TransferPage() {
           {/* Right: Live Recipient Preview */}
           <div>
             <div style={{ marginBottom: '18px' }}>
-              <span className="kicker">Ringkasan Penerima</span>
-              <h2 className="section-title" style={{ marginTop: '6px' }}>Target Akun</h2>
+              <h2 className="section-title">Target Akun</h2>
             </div>
 
             {selectedRecipient ? (
@@ -395,8 +392,7 @@ export default function TransferPage() {
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '14px', flexWrap: 'wrap', marginBottom: '16px' }}>
               <div>
-                <span className="kicker">Pilih Cepat Warga</span>
-                <h2 className="section-title" style={{ marginTop: '6px' }}>Direktori Penerima</h2>
+                <h2 className="section-title">Direktori Penerima</h2>
               </div>
               <div style={{ position: 'relative', flex: '1 1 200px', maxWidth: '260px' }}>
                 <Search
@@ -469,8 +465,7 @@ export default function TransferPage() {
           {/* Transfer Feed */}
           <div>
             <div style={{ marginBottom: '16px' }}>
-              <span className="kicker">Live Economy Feed &amp; Discord /transfer</span>
-              <h2 className="section-title" style={{ marginTop: '6px' }}>Riwayat Transfer Terbaru</h2>
+              <h2 className="section-title">Riwayat Transfer Terbaru</h2>
             </div>
 
             {transferHistory.length === 0 ? (

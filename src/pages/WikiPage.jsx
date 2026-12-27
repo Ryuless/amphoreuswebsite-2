@@ -274,7 +274,6 @@ export default function WikiPage() {
       <section className="masthead-band">
         <div className="wrap masthead-split">
           <div>
-            <span className="kicker">Codex &amp; Realm Documentation</span>
             <h1 className="page-title">Amphoreus Wiki</h1>
           </div>
           <div>
@@ -349,8 +348,8 @@ export default function WikiPage() {
           <div className="admin-layout" style={{ marginTop: '28px' }}>
             <aside className="admin-nav" aria-label="Daftar Bab Wiki">
               <div className="admin-nav-head">
-                <span className="kicker">Daftar Isi Wiki</span>
-                <span className="admin-nav-count mono">{WIKI_CHAPTERS.length} BAB</span>
+                <span className="section-sublabel">Daftar Isi Wiki</span>
+                <span className="admin-nav-count mono">{WIKI_CHAPTERS.length} Bab</span>
               </div>
 
               <div className="admin-nav-list">
@@ -383,7 +382,7 @@ export default function WikiPage() {
               </div>
 
               <div className="admin-nav-dispatch">
-                <span className="kicker" style={{ marginBottom: '8px' }}>Status Ekosistem</span>
+                <span className="section-sublabel" style={{ marginBottom: '8px' }}>Status Ekosistem</span>
                 <p style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
                   Bot <strong>{botStatus.botTag}</strong> ({botStatus.online ? 'ONLINE' : 'STANDBY'}) ·{' '}
                   {botStatus.humanCount} Humans &amp; {botStatus.botCount} Bots tersinkron ke MongoDB.
@@ -394,8 +393,7 @@ export default function WikiPage() {
             <div key={isSearching ? `search-${q}` : activeChapter} className="page-transition" style={{ minWidth: 0 }}>
               {isSearching ? (
                 <div className="wiki-search-banner">
-                  <span className="kicker">Hasil Pencarian Wiki</span>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginTop: '4px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                     <h2 style={{ fontSize: '1.75rem' }}>
                       {searchTotalMatches > 0
                         ? `${searchTotalMatches} Kecocokan untuk "${searchQuery}"`
@@ -408,10 +406,10 @@ export default function WikiPage() {
                 </div>
               ) : (
                 <div className="wiki-chapter-banner">
-                  <span className="kicker">
-                    Bab {activeChapterMeta.numeral} · {activeChapterMeta.kicker}
+                  <span className="section-sublabel" style={{ color: 'var(--ink-muted)', fontSize: '0.8rem' }}>
+                    Bab {activeChapterMeta.numeral}
                   </span>
-                  <h2 style={{ fontSize: '2.3rem', marginTop: '6px' }}>{activeChapterMeta.title}</h2>
+                  <h2 style={{ fontSize: '2.3rem', marginTop: '4px' }}>{activeChapterMeta.title}</h2>
                   <p style={{ color: 'var(--ink-secondary)', marginTop: '8px', maxWidth: '64ch', lineHeight: 1.65 }}>
                     {activeChapterMeta.summary}
                   </p>
@@ -441,8 +439,7 @@ export default function WikiPage() {
 
                   {filteredGodTiers.length > 0 && (
                     <div style={{ marginTop: '34px' }}>
-                      <span className="kicker">Struktur Kepemimpinan Discord (Tertinggi ke Terendah)</span>
-                      <h3 style={{ fontSize: '1.85rem', marginTop: '6px', marginBottom: '12px' }}>
+                      <h3 style={{ fontSize: '1.85rem', marginBottom: '12px' }}>
                         Empat Tatanan Hirarki Dewan GOD
                       </h3>
                       <div className="stream-list">
@@ -500,8 +497,7 @@ export default function WikiPage() {
 
                   {filteredRaces.length > 0 && (
                     <div style={{ marginTop: '24px' }}>
-                      <span className="kicker">5 Pilihan Ras (Pemilihan Awal)</span>
-                      <h3 style={{ fontSize: '1.85rem', marginTop: '6px', marginBottom: '10px' }}>Ras Amphoreus</h3>
+                      <h3 style={{ fontSize: '1.85rem', marginBottom: '10px' }}>Ras Amphoreus</h3>
                       <div className="stream-list">
                         {filteredRaces.map((race) => {
                           const RaceIcon = ICON_MAP[race.iconKey] || Compass;
@@ -535,8 +531,7 @@ export default function WikiPage() {
 
                   {filteredClasses.length > 0 && (
                     <div style={{ marginTop: '34px' }}>
-                      <span className="kicker">5 Specialization Class</span>
-                      <h3 style={{ fontSize: '1.85rem', marginTop: '6px', marginBottom: '10px' }}>Class Petualang</h3>
+                      <h3 style={{ fontSize: '1.85rem', marginBottom: '10px' }}>Class Petualang</h3>
                       <div className="stream-list">
                         {filteredClasses.map((cls) => (
                           <div key={cls.id} className="stream-row" style={{ padding: '15px 0' }}>
@@ -557,8 +552,7 @@ export default function WikiPage() {
 
                   {filteredRanks.length > 0 && (
                     <div style={{ marginTop: '36px' }}>
-                      <span className="kicker">Sistem Promosi Verifikasi GOD</span>
-                      <h3 style={{ fontSize: '1.85rem', marginTop: '6px', marginBottom: '8px' }}>
+                      <h3 style={{ fontSize: '1.85rem', marginBottom: '8px' }}>
                         Tangga Rank Human (F - SSS)
                       </h3>
                       <p style={{ color: 'var(--ink-secondary)', marginBottom: '16px', maxWidth: '64ch', lineHeight: 1.6 }}>

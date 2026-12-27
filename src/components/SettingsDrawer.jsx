@@ -135,7 +135,6 @@ export default function SettingsDrawer() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <AmphoreusLogo size={34} showText={false} />
             <div>
-              <span className="kicker">Preferences &amp; Privacy</span>
               <h2 style={{ fontSize: '1.9rem', lineHeight: 1 }}>Settings</h2>
             </div>
           </div>
@@ -147,9 +146,9 @@ export default function SettingsDrawer() {
         {/* 1. Theme Switcher (Moved from Navbar) */}
         <div className="settings-section">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px' }}>
-            <span className="kicker">Tampilan &amp; Tema</span>
-            <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
-              AKTIF: {theme === 'dark' ? 'DARK' : 'LIGHT'}
+            <span className="section-sublabel">Tampilan &amp; Tema</span>
+            <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+              Aktif: {theme === 'dark' ? 'Dark' : 'Light'}
             </span>
           </div>
 
@@ -189,7 +188,7 @@ export default function SettingsDrawer() {
         {/* 2. Status Aktivitas User (Realtime Discord / Manual) */}
         <div className="settings-section">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <span className="kicker">Status User</span>
+            <span className="section-sublabel">Status User</span>
             {currentUser && (
               <UserStatusPill
                 status={myStatusState.status}
@@ -259,10 +258,10 @@ export default function SettingsDrawer() {
         {/* 3. Privasi & Pengaturan Pertemanan */}
         <div className="settings-section">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px', marginBottom: '12px' }}>
-            <span className="kicker">Privasi &amp; Pertemanan</span>
+            <span className="section-sublabel">Privasi &amp; Pertemanan</span>
             {currentUser && (
-              <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)' }}>
-                SYNCED KE AKUN
+              <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--accent-laurel)' }}>
+                Tersinkron ke akun
               </span>
             )}
           </div>
@@ -403,8 +402,8 @@ export default function SettingsDrawer() {
         {/* 3B. Adventurer Quest & Auto-Claim */}
         <div className="settings-section">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px', marginBottom: '12px' }}>
-            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Award size={12} aria-hidden="true" />
+            <span className="section-sublabel" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Award size={14} aria-hidden="true" />
               <span>Adventurer Quest &amp; Klaim</span>
             </span>
             {currentUser && (
@@ -450,8 +449,8 @@ export default function SettingsDrawer() {
         {/* 4. Privasi Live Chat (Direct Messaging) */}
         <div className="settings-section">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px', marginBottom: '12px' }}>
-            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <MessageCircle size={12} aria-hidden="true" />
+            <span className="section-sublabel" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <MessageCircle size={14} aria-hidden="true" />
               <span>Privasi Live Chat</span>
             </span>
             {currentUser && (
@@ -582,7 +581,7 @@ export default function SettingsDrawer() {
 
         {/* 3. Motion & Accessibility */}
         <div className="settings-section">
-          <span className="kicker" style={{ marginBottom: '12px' }}>Animasi &amp; Kenyamanan</span>
+          <span className="section-sublabel" style={{ marginBottom: '12px' }}>Animasi &amp; Kenyamanan</span>
           <ToggleSwitch
             checked={reducedMotion}
             onChange={(val) => {
@@ -596,7 +595,7 @@ export default function SettingsDrawer() {
 
         {/* 4. Network & Bridge Telemetry Controls */}
         <div className="settings-section">
-          <span className="kicker" style={{ marginBottom: '10px' }}>Jaringan &amp; Diagnostik</span>
+          <span className="section-sublabel" style={{ marginBottom: '10px' }}>Jaringan &amp; Diagnostik</span>
           <div className="stream-list">
             <div className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
               <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>Kecepatan Jaringan</span>

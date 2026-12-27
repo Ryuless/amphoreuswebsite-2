@@ -30,7 +30,6 @@ export default function TelemetryDrawer() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <AmphoreusLogo size={34} showText={false} />
             <div>
-              <span className="kicker">Oracle Bridge</span>
               <h2 style={{ fontSize: '1.9rem', lineHeight: 1 }}>Live Telemetry</h2>
             </div>
           </div>
@@ -91,7 +90,7 @@ export default function TelemetryDrawer() {
         </div>
 
         <div style={{ marginTop: '26px' }}>
-          <span className="kicker">Synced MongoDB Collections</span>
+          <span className="section-sublabel">Synced MongoDB Collections</span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', marginTop: '12px' }} className="mono">
             {(botStatus.syncedCollections || []).map((col) => (
               <span key={col} style={{ fontSize: '0.76rem', borderBottom: '1px solid var(--rule-strong)', paddingBottom: '2px' }}>

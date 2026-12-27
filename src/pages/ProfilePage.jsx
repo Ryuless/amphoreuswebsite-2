@@ -730,11 +730,10 @@ export default function ProfilePage() {
       {!canViewProfileDetails ? (
         <section className="band-base">
           <div className="wrap" style={{ padding: '48px 0', maxWidth: '640px' }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--accent-bronze)' }}>
-              <Lock size={16} aria-hidden="true" />
-              <span className="kicker">Private Sanctuary</span>
-            </div>
-            <h2 className="section-title" style={{ marginTop: '8px' }}>Profil Ini Disetel Privat</h2>
+            <h2 className="section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+              <Lock size={18} color="var(--accent-bronze)" aria-hidden="true" />
+              <span>Profil Ini Disetel Privat</span>
+            </h2>
             <p style={{ color: 'var(--ink-secondary)', marginTop: '14px', lineHeight: 1.7 }}>
               {member.displayName} membatasi visibilitas statistik aktivitas, Title Arsenal, Game UID, dan arsip profil lainnya.
               {targetPrivacy.allowFriendsViewPrivate && !isTargetFriend && !targetPrivacy.autoRejectFriends
@@ -756,8 +755,7 @@ export default function ProfilePage() {
                 label={`LV ${member.level}`}
               />
               <div>
-                <span className="kicker">Discord Telemetry</span>
-                <h2 className="section-title" style={{ marginTop: '6px' }}>Rankings &amp; Activity</h2>
+                <h2 className="section-title">Rankings &amp; Activity</h2>
                 <div className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
                   {(member.xp % 1200).toLocaleString()} / 1,200 XP menuju LV {(member.level || 1) + 1}
                 </div>
@@ -849,8 +847,7 @@ export default function ProfilePage() {
           {/* Left: Title Arsenal */}
           <div>
             <Reveal>
-              <span className="kicker">GOD Bestowed &amp; Unlocked Titles</span>
-              <h2 className="section-title" style={{ marginTop: '6px', marginBottom: '10px' }}>
+              <h2 className="section-title" style={{ marginBottom: '10px' }}>
                 Title Arsenal ({unlockedTitleObjects.length})
               </h2>
               <p style={{ color: 'var(--ink-secondary)', fontSize: '0.92rem', marginBottom: '18px' }}>
@@ -915,8 +912,7 @@ export default function ProfilePage() {
                   <div style={{ marginTop: '28px', paddingTop: '20px', borderTop: '1px solid var(--rule-hairline)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
                       <div>
-                        <span className="kicker">Kosmetik Profil &amp; Leaderboard</span>
-                        <h3 style={{ fontSize: '1.35rem', marginTop: '3px' }}>Koleksi Kosmetik Saya</h3>
+                        <h3 style={{ fontSize: '1.35rem' }}>Koleksi Kosmetik Saya</h3>
                       </div>
                       <button type="button" className="action-subtle mono" style={{ fontSize: '0.74rem' }} onClick={() => navigate('shop')}>
                         Beli Kosmetik di Treasury Shop
@@ -977,8 +973,7 @@ export default function ProfilePage() {
             <Reveal delay={90}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
                 <div>
-                  <span className="kicker">Guild &amp; Karma Record</span>
-                  <h2 className="section-title" style={{ marginTop: '6px' }}>Reputation &amp; Guild</h2>
+                  <h2 className="section-title">Reputation &amp; Guild</h2>
                 </div>
                 <button type="button" className="action-outline" onClick={() => navigate('guild')}>
                   <Compass size={14} />
@@ -1084,8 +1079,7 @@ export default function ProfilePage() {
         <div className="wrap sticky-split">
           <div>
             <Reveal>
-              <span className="kicker">Milestones</span>
-              <h2 className="section-title" style={{ marginTop: '8px', marginBottom: '18px' }}>Realm Honors</h2>
+              <h2 className="section-title" style={{ marginBottom: '18px' }}>Realm Honors</h2>
               <div className="stream-list">
                 {milestones.map((m) => {
                   const Icon = m.icon;
@@ -1184,8 +1178,7 @@ export default function ProfilePage() {
         <div className="wrap">
           <div className="section-bar" style={{ marginBottom: '22px' }}>
             <div>
-              <span className="kicker">Social Constellation &amp; Directory</span>
-              <h2 className="section-title" style={{ marginTop: '6px' }}>
+              <h2 className="section-title">
                 {isOwnProfile ? 'Friendlist & Pencarian Warga' : `Jaringan Teman · ${member.displayName}`}
               </h2>
             </div>

@@ -255,6 +255,36 @@ export default function NetworkLoadingScene() {
   const streamDone = !databaseEnabled || hydratedCount >= totalStreams;
   const themeLabel = theme === 'dark' ? 'Eclipse Night' : 'Sunlit Travertine';
 
+  let stageKey = 'calibration';
+  let stageHeadline = !isOnline
+    ? 'Koneksi offline · Memuat mode arsip lokal'
+    : `Mengkalibrasi jaringan · Tempo ${Number(networkTelemetry?.speedFactor ?? 1).toFixed(2)}x (${networkTelemetry?.effectiveLabel || 'Mengukur'})`;
+  let stageDetail = isOnline
+    ? `Orbit ${networkTelemetry?.orbitSeconds || 18}s · Menyesuaikan animasi & prefetch`
+    : 'Menggunakan data arsip lokal sementara';
+
+  if (probeDone && (!assetsReady || visualPct < 52)) {
+    stageKey = 'assets';
+    stageHeadline = assetsReady
+      ? 'Tipografi & lambang terpasang'
+      : 'Menyiapkan font & aset visual...';
+    stageDetail = `Tema aktif: ${themeLabel}`;
+  } else if (probeDone && assetsReady && (!streamDone || visualPct < 96)) {
+    stageKey = 'mongodb';
+    stageHeadline = databaseEnabled
+      ? `Menyinkronkan MongoDB (${hydratedCount}/${totalStreams} koleksi · ${streamPct}%)`
+      : 'Menyiapkan mode preview lokal';
+    stageDetail = databaseEnabled
+      ? 'Memuat status guild, leaderboard, dan konfigurasi'
+      : 'Data lokal siap digunakan';
+  } else if (probeDone && assetsReady && streamDone && visualPct >= 96) {
+    stageKey = 'ready';
+    stageHeadline = databaseEnabled
+      ? `Seluruh ${totalStreams} koleksi tersinkron — membuka Amphoreus`
+      : 'Siap — membuka Amphoreus Universe';
+    stageDetail = `Tempo ${Number(networkTelemetry?.speedFactor ?? 1).toFixed(2)}x · ${themeLabel}`;
+  }
+
   return (
     <div
       className={`loading-scene-veil ${exiting ? 'is-exiting' : ''}`}
@@ -268,9 +298,9 @@ export default function NetworkLoadingScene() {
           <div className="loading-masthead-brand">
             <SignalStrengthBars level={signalBars} online={isOnline} accent={accent} />
             <div className="loading-masthead-identity">
-              <span className="loading-masthead-kicker mono">
+              <span className="loading-masthead-kicker">
                 <span className={`pulse-beacon ${isOnline ? '' : 'offline'}`} aria-hidden="true" />
-                <span>{isOnline ? 'REALTIME LINK TELEMETRY' : 'OFFLINE LINK DETECTED'}</span>
+                <span>{isOnline ? 'Realtime Link Telemetry' : 'Offline Link Detected'}</span>
               </span>
               <strong className="loading-masthead-tier mono" style={{ color: accent }}>
                 {networkTelemetry?.effectiveLabel || 'CALIBRATING'}
@@ -362,8 +392,8 @@ export default function NetworkLoadingScene() {
             </div>
           </div>
 
-          <span className="kicker" style={{ marginTop: '24px', color: accent }}>
-            <Gauge size={13} aria-hidden="true" />
+          <span className="section-sublabel" style={{ marginTop: '24px', color: accent }}>
+            <Gauge size={14} aria-hidden="true" />
             <span>{networkTelemetry?.tierTitle || 'Mengukur Koneksi'}</span>
           </span>
 
@@ -389,106 +419,27 @@ export default function NetworkLoadingScene() {
               />
             </div>
             <div className="loading-progress-meta mono">
-              <span>SYNCHRONIZATION PROGRESS</span>
+              <span>Synchronization Progress</span>
               <span style={{ color: accent, fontWeight: 700 }}>{visualPct}%</span>
+            </div>
+
+            <div key={stageKey} className="loading-live-stage">
+              <div className="loading-live-stage-main">
+                {stageKey === 'ready' ? (
+                  <CheckCircle2 size={14} color={accent} aria-hidden="true" />
+                ) : stageKey === 'assets' ? (
+                  <Layers size={14} color={accent} aria-hidden="true" />
+                ) : stageKey === 'mongodb' ? (
+                  <Radio size={14} color={accent} aria-hidden="true" />
+                ) : (
+                  <Activity size={14} color={accent} aria-hidden="true" />
+                )}
+                <span>{stageHeadline}</span>
+              </div>
+              <div className="loading-live-stage-sub">{stageDetail}</div>
             </div>
           </div>
         </div>
-
-        <footer className="loading-pipeline" aria-label="Tahapan Kalibrasi Sistem">
-          <div className={`loading-pipe-step ${probeDone ? 'is-done' : 'is-active'}`}>
-            <div className="loading-pipe-track" aria-hidden="true">
-              <div
-                className="loading-pipe-track-fill"
-                style={{
-                  width: probeDone ? '100%' : '52%',
-                  backgroundColor: probeDone ? accent : 'var(--rule-strong)',
-                }}
-              />
-            </div>
-            <div className="loading-pipe-head">
-              <span className="loading-pipe-index mono">01 · LINK CALIBRATION</span>
-              <span
-                className={`loading-pipe-status mono ${probeDone ? 'is-complete' : ''}`}
-                style={probeDone ? { color: accent } : undefined}
-              >
-                {probeDone ? <CheckCircle2 size={11} aria-hidden="true" /> : <Activity size={11} aria-hidden="true" />}
-                <span>{!isOnline ? 'OFFLINE' : probeDone ? 'TERKALIBRASI' : 'MENGUKUR'}</span>
-              </span>
-            </div>
-            <strong className="loading-pipe-title">
-              Tempo {Number(networkTelemetry?.speedFactor ?? 1).toFixed(2)}x · Orbit {networkTelemetry?.orbitSeconds || 18}s
-            </strong>
-            <span className="loading-pipe-sub mono">
-              {isOnline ? `Animasi & prefetch disesuaikan ke ${networkTelemetry?.effectiveLabel || 'jaringan'}` : 'Menggunakan arsip lokal sementara'}
-            </span>
-          </div>
-
-          <div className={`loading-pipe-step ${assetsReady ? 'is-done' : 'is-active'}`}>
-            <div className="loading-pipe-track" aria-hidden="true">
-              <div
-                className="loading-pipe-track-fill"
-                style={{
-                  width: assetsReady ? '100%' : `${Math.max(25, Math.min(82, visualPct))}%`,
-                  backgroundColor: assetsReady ? accent : 'var(--rule-strong)',
-                }}
-              />
-            </div>
-            <div className="loading-pipe-head">
-              <span className="loading-pipe-index mono">02 · SANCTUM ASSETS</span>
-              <span
-                className={`loading-pipe-status mono ${assetsReady ? 'is-complete' : ''}`}
-                style={assetsReady ? { color: accent } : undefined}
-              >
-                {assetsReady ? <CheckCircle2 size={11} aria-hidden="true" /> : <Layers size={11} aria-hidden="true" />}
-                <span>{assetsReady ? 'SIAP' : 'MEMUAT'}</span>
-              </span>
-            </div>
-            <strong className="loading-pipe-title">
-              {assetsReady ? 'Tipografi & Lambang Terpasang' : 'Menyiapkan Font & Emblem...'}
-            </strong>
-            <span className="loading-pipe-sub mono">
-              Tema aktif: {themeLabel} · Dual Palette Ready
-            </span>
-          </div>
-
-          <div className={`loading-pipe-step ${streamDone ? 'is-done' : 'is-active'}`}>
-            <div className="loading-pipe-track" aria-hidden="true">
-              <div
-                className="loading-pipe-track-fill"
-                style={{
-                  width: `${databaseEnabled ? streamPct : 100}%`,
-                  backgroundColor: accent,
-                }}
-              />
-            </div>
-            <div className="loading-pipe-head">
-              <span className="loading-pipe-index mono">03 · MONGODB STREAM</span>
-              <span
-                className={`loading-pipe-status mono ${streamDone ? 'is-complete' : ''}`}
-                style={{ color: accent }}
-              >
-                {streamDone ? <CheckCircle2 size={11} aria-hidden="true" /> : <Radio size={11} aria-hidden="true" />}
-                <span>{databaseEnabled ? `${streamPct}%` : 'LOCAL 100%'}</span>
-              </span>
-            </div>
-            <strong className="loading-pipe-title">
-              {databaseEnabled ? `${hydratedCount} / ${totalStreams} Koleksi Tersinkron` : 'Mode Preview Lokal Aktif'}
-            </strong>
-            <div className="loading-stream-pips" aria-hidden="true">
-              {Array.from({ length: totalStreams }).map((_, idx) => {
-                const lit = !databaseEnabled || idx < hydratedCount;
-                return (
-                  <span
-                    key={idx}
-                    className={`loading-stream-pip ${lit ? 'is-lit' : ''}`}
-                    style={lit ? { backgroundColor: accent } : undefined}
-                  />
-                );
-              })}
-            </div>
-          </div>
-        </footer>
       </div>
     </div>
   );

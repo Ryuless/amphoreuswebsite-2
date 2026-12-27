@@ -327,7 +327,6 @@ export default function GamesConnectionPage() {
       <section className="masthead-band">
         <div className="wrap masthead-split">
           <div>
-            <span className="kicker">Cross-Realm Co-op Directory</span>
             <h1 className="page-title">Games Connection</h1>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'flex-start' }}>
@@ -748,8 +747,7 @@ export default function GamesConnectionPage() {
             >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px' }}>
               <div>
-                <span className="kicker">Cross-Realm Registry · {getCategoryBadgeLabel(selectedCategory)}</span>
-                <h2 style={{ fontSize: '2rem', lineHeight: 1.05, marginTop: '4px' }}>Register Game Identity</h2>
+                <h2 style={{ fontSize: '2rem', lineHeight: 1.05 }}>Register Game Identity</h2>
               </div>
               <button
                 type="button"
@@ -1091,7 +1089,6 @@ export default function GamesConnectionPage() {
                       </span>
                     </span>
                     <div>
-                      <span className="kicker">Squad Briefing</span>
                       <h2 style={{ fontSize: '1.9rem', lineHeight: 1 }}>@{inspectPlayer.username}</h2>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
                         <GodBadge hasGodRole={inspectPlayer.hasGodRole} tier={inspectPlayer.tier} compact />

@@ -96,8 +96,7 @@ export default function DiscordAuthModal() {
 
           {/* Right Action & Editorial Authentication Column */}
           <div className="auth-portal-form-pane">
-            <div className="auth-portal-topbar">
-              <span className="kicker">Discord Authentication</span>
+            <div className="auth-portal-topbar" style={{ justifyContent: 'flex-end' }}>
               <button
                 type="button"
                 className="icon-action"

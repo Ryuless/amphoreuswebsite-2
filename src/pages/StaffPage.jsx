@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronDown, Copy, RefreshCw, User } from 'lucide-react';
+import { Check, ChevronDown, Copy, User } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { GOD_HIERARCHY } from '../data/seedData';
 import AmphoreusLogo from '../components/AmphoreusLogo';
@@ -20,11 +20,10 @@ function formatDiscordJoinDate(raw) {
 }
 
 export default function StaffPage() {
-  const { staff, citizenDirectory, theme, botStatus, canAccessAdmin, triggerBotAction, openProfilePage, getMemberStatus, notify } = useAmphoreus();
+  const { staff, citizenDirectory, theme, openProfilePage, getMemberStatus, notify } = useAmphoreus();
   const [activeTierFilter, setActiveTierFilter] = useState('All');
   const [expandedId, setExpandedId] = useState(null);
   const [copiedHandle, setCopiedHandle] = useState(null);
-  const [syncing, setSyncing] = useState(false);
 
   const visibleTiers =
     activeTierFilter === 'All'
@@ -43,41 +42,15 @@ export default function StaffPage() {
     }
   };
 
-  const handleManualSync = async () => {
-    setSyncing(true);
-    try {
-      await triggerBotAction('SYNC_GUILD');
-    } finally {
-      setTimeout(() => setSyncing(false), 1500);
-    }
-  };
 
   return (
     <div className="page-transition">
       <section className="masthead-band">
         <div className="wrap masthead-split">
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <AmphoreusLogo size={38} showText={false} />
-              <span className="kicker">Staff Pantheon Designated as GOD</span>
-            </div>
-            <h1 className="page-title">The Orders of GOD</h1>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginTop: '12px' }}>
-              <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--accent-laurel)', fontWeight: 600 }}>
-                LIVE DISCORD SYNC · {staff.length} GOD{staff.length === 1 ? '' : 'S'} ({botStatus.guildName || 'Amphoreus Universe'})
-              </span>
-              {canAccessAdmin && (
-                <button
-                  type="button"
-                  className="action-subtle"
-                  onClick={handleManualSync}
-                  disabled={syncing}
-                  style={{ fontSize: '0.74rem' }}
-                >
-                  <RefreshCw size={12} />
-                  <span>{syncing ? 'Syncing Discord...' : 'Sync GODs Now'}</span>
-                </button>
-              )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+              <AmphoreusLogo size={40} showText={false} />
+              <h1 className="page-title">The Orders of GOD</h1>
             </div>
           </div>
           <div>

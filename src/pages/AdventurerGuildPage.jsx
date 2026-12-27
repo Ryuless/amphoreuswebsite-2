@@ -157,7 +157,6 @@ export default function AdventurerGuildPage() {
       <section className="masthead-band">
         <div className="wrap masthead-split">
           <div>
-            <span className="kicker">Human Citizen Registry &amp; Reputation Ledger</span>
             <h1 className="page-title">Adventurer Guild</h1>
           </div>
           <div>
@@ -186,8 +185,7 @@ export default function AdventurerGuildPage() {
           {!currentUser ? (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '20px' }}>
               <div>
-                <span className="kicker">New Citizen Onboarding</span>
-                <h2 className="section-title" style={{ marginTop: '6px' }}>Daftar ke Adventurer Guild</h2>
+                <h2 className="section-title">Daftar ke Adventurer Guild</h2>
                 <p style={{ color: 'var(--ink-secondary)', marginTop: '8px', maxWidth: '58ch' }}>
                   Hubungkan akun Discord Anda untuk memverifikasi status manusia, mendaftarkan data Adventurer ke
                   MongoDB, dan mengklaim bonus awal <strong>+250 Coins &amp; +25 Reputasi</strong>.
@@ -222,8 +220,7 @@ export default function AdventurerGuildPage() {
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '18px', marginBottom: '22px' }}>
                 <div>
-                  <span className="kicker">Registered Human Adventurer</span>
-                  <h2 className="section-title" style={{ marginTop: '6px' }}>
+                  <h2 className="section-title">
                     {currentUser.displayName} — Rank {myRank}
                   </h2>
                   <p style={{ color: 'var(--ink-secondary)', marginTop: '4px' }}>
@@ -292,8 +289,7 @@ export default function AdventurerGuildPage() {
               <div style={{ marginTop: '28px', paddingTop: '24px', borderTop: '1px solid var(--rule-hairline)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '14px', marginBottom: '14px' }}>
                   <div>
-                    <span className="kicker">Activity Verified Progression (F — SSS)</span>
-                    <h3 style={{ fontSize: '1.55rem', marginTop: '4px' }}>
+                    <h3 style={{ fontSize: '1.55rem' }}>
                       {rankPromotion.isMaxRank
                         ? 'Rank SSS (Celestial Apex Tercapai)'
                         : `Evaluasi Promosi: Rank ${rankPromotion.currentRank} -> Rank ${rankPromotion.nextRank} (${rankPromotion.nextMeta.tierName})`}
@@ -394,10 +390,7 @@ export default function AdventurerGuildPage() {
         <div className="wrap">
           <div className="section-bar">
             <div>
-              <span className="kicker">
-                {isBadRep ? 'Judgement & Obsidian Authority' : 'Honor & Sanctum Standing'}
-              </span>
-              <h2 className="section-title" style={{ marginTop: '6px' }}>
+              <h2 className="section-title">
                 {isBadRep ? 'Obsidian Dark Veil' : 'Sanctum Privileges'}
               </h2>
             </div>
@@ -618,10 +611,7 @@ export default function AdventurerGuildPage() {
         <div className="wrap">
           <div className="section-bar">
             <div>
-              <span className="kicker">
-                {isBadRep ? 'Guild Missions & Shadow Contracts' : 'Guild Missions & Sanctum Orders'}
-              </span>
-              <h2 className="section-title" style={{ marginTop: '6px' }}>Guild Quest Board</h2>
+              <h2 className="section-title">Guild Quest Board</h2>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
               {myAdventurer && (
@@ -756,8 +746,7 @@ export default function AdventurerGuildPage() {
       <section className="band-base">
         <div className="wrap stats-split-grid">
           <div>
-            <span className="kicker">Verified Human Roster</span>
-            <h2 className="section-title" style={{ marginTop: '6px', marginBottom: '18px' }}>
+            <h2 className="section-title" style={{ marginBottom: '18px' }}>
               Guild Directory ({enrichedAdventurers.length})
             </h2>
             <div className="stream-list">
@@ -800,8 +789,7 @@ export default function AdventurerGuildPage() {
           </div>
 
           <div>
-            <span className="kicker">Council Decrees &amp; Sanctions</span>
-            <h2 className="section-title" style={{ marginTop: '6px', marginBottom: '18px' }}>
+            <h2 className="section-title" style={{ marginBottom: '18px' }}>
               Reputation &amp; Judgement Log
             </h2>
             <div className="stream-list">

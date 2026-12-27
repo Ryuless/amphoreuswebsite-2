@@ -59,7 +59,6 @@ export default function EventPage() {
       <section className="masthead-band">
         <div className="wrap masthead-split">
           <div>
-            <span className="kicker">Community Gatherings</span>
             <h1 className="page-title">Event</h1>
           </div>
           <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>

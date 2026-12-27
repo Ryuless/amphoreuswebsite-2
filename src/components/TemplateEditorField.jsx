@@ -196,7 +196,7 @@ export default function TemplateEditorField({
 
       {previewOpen && (
         <div className="tpl-preview-box">
-          <span className="tpl-preview-kicker mono">CONTOH HASIL DISCORD</span>
+          <span className="tpl-preview-kicker">Contoh Hasil Discord</span>
           <p className="tpl-preview-text">{previewText || '(Teks masih kosong)'}</p>
         </div>
       )}

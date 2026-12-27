@@ -82,12 +82,12 @@ export default function GuildRegistrationModal() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <AmphoreusLogo size={40} showText={false} />
             <div>
-              <span className="kicker" style={{ color: 'var(--accent-terracotta)' }}>
-                Wajib Satu Kali Setelah Daftar Discord
-              </span>
-              <h2 style={{ fontSize: '2.05rem', lineHeight: 1.05, marginTop: '4px' }}>
+              <h2 style={{ fontSize: '2.05rem', lineHeight: 1.05 }}>
                 Pilih Ras &amp; Class Anda
               </h2>
+              <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
+                Wajib sekali setelah daftar Discord
+              </span>
             </div>
           </div>
 

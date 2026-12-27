@@ -175,9 +175,8 @@ export function ChaliceAstrolabe({ activeTierId, onSelectTier, staffCounts }) {
       </div>
 
       <div key={activeTier.id} className="astrolabe-readout">
-        <div className="kicker" style={{ justifyContent: 'center' }}>
-          <span>GOD Order {activeTier.numeral}</span>
-          <span>{staffCounts[activeTier.id] || 0} Active</span>
+        <div className="section-sublabel" style={{ justifyContent: 'center', color: 'var(--ink-muted)' }}>
+          <span>GOD Order {activeTier.numeral} · {staffCounts[activeTier.id] || 0} Active</span>
         </div>
         <h2 style={{ fontSize: '2.1rem', marginTop: '4px' }}>
           {activeTier.name} ({activeTier.designation})

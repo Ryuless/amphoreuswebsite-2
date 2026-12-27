@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Award, Check, Clock, Lock, MessageCircle, MessageSquare, Mic, Radio, Search, Trophy, User, UserCheck, UserPlus, X } from 'lucide-react';
+import { Award, Check, Clock, Lock, MessageCircle, MessageSquare, Mic, Search, Trophy, User, UserCheck, UserPlus, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { canViewTargetProfile } from '../utils/friendHelpers';
 import {
@@ -48,8 +48,6 @@ export default function LeaderboardPage() {
     acceptFriendRequest,
     declineOrCancelFriendRequest,
     openChatWithUser,
-    botStatus,
-    liveSyncSource,
   } = useAmphoreus();
 
   const [mode, setMode] = useState('both');
@@ -143,7 +141,6 @@ export default function LeaderboardPage() {
       <section className="masthead-band">
         <div className="wrap masthead-split">
           <div>
-            <span className="kicker">Realtime Discord Bot Standings</span>
             <h1 className="page-title">Leaderboard</h1>
           </div>
           <div>
@@ -151,13 +148,6 @@ export default function LeaderboardPage() {
               Divided into four live divisions: <strong>Chat</strong>, <strong>Voice</strong>,{' '}
               <strong>Chat &amp; Voice</strong>, and <strong>Level</strong>. Avatars, levels, message counts, and voice duration sync directly from Discord.
             </p>
-            <div className="mono" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px', fontSize: '0.74rem', color: 'var(--accent-laurel)', fontWeight: 600 }}>
-              <Radio size={14} />
-              <span>
-                {liveSyncSource === 'mongodb' ? 'LIVE MONGODB STREAM' : 'REALTIME PREVIEW STREAM'} | LAST SYNC{' '}
-                {botStatus.lastHeartbeat ? new Date(botStatus.lastHeartbeat).toLocaleTimeString() : 'Menunggu...'}
-              </span>
-            </div>
           </div>
         </div>
       </section>
@@ -514,7 +504,6 @@ export default function LeaderboardPage() {
                       statusDot={<UserStatusDot status={drawerStatus.status} size="md" />}
                     />
                     <div>
-                      <span className="kicker">Citizen Chronicle</span>
                       <h2 className={getNameEffectClass(selectedCitizen)} style={{ fontSize: '2.1rem', lineHeight: 1 }}>
                         {selectedCitizen.displayName}
                       </h2>
@@ -557,7 +546,7 @@ export default function LeaderboardPage() {
                     <div style={{ marginTop: '24px', padding: '20px 0', borderTop: '1px solid var(--rule-hairline)', borderBottom: '1px solid var(--rule-hairline)' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', color: 'var(--accent-bronze)' }}>
                         <Lock size={14} aria-hidden="true" />
-                        <span className="kicker">Private Profile</span>
+                        <strong style={{ fontSize: '0.9rem' }}>Private Profile</strong>
                       </div>
                       <p style={{ color: 'var(--ink-secondary)', marginTop: '8px', fontSize: '0.88rem', lineHeight: 1.6 }}>
                         Warga ini mengaktifkan mode Private Profile. Statistik rinci dan riwayat aktivitas disembunyikan.
@@ -734,7 +723,7 @@ export default function LeaderboardPage() {
 
                   {selCanView && citizenGames.length > 0 && (
                     <div style={{ marginTop: '26px' }}>
-                      <span className="kicker">Linked Game Accounts</span>
+                      <strong style={{ fontSize: '0.92rem', color: 'var(--ink-primary)' }}>Linked Game Accounts</strong>
                       <div className="stream-list" style={{ marginTop: '8px' }}>
                         {citizenGames.map((g) => (
                           <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>

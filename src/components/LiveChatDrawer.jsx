@@ -270,13 +270,12 @@ export default function LiveChatDrawer() {
               <MessageCircle size={18} />
             </span>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span className="kicker">Realtime Encrypted DM</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <h2 style={{ fontSize: '1.75rem', lineHeight: 1.05 }}>Live Chat</h2>
                 {totalUnreadChatMessages > 0 && (
-                  <span className="live-chat-badge mono">{totalUnreadChatMessages} BELUM DIBACA</span>
+                  <span className="live-chat-badge mono">{totalUnreadChatMessages} Belum Dibaca</span>
                 )}
               </div>
-              <h2 style={{ fontSize: '1.75rem', lineHeight: 1.05 }}>Live Chat</h2>
             </div>
           </div>
 

@@ -1,13 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
   Activity,
-  Award,
-  Clock,
   Hash,
   MessageSquare,
   Mic,
   Minus,
-  Radio,
   Sparkles,
   Terminal,
   TrendingDown,
@@ -276,7 +273,7 @@ function InteractiveDualBarChart({
   );
 }
 
-function ChannelRankBlock({ title, kicker, channels, isWeekly, isVoice }) {
+function ChannelRankBlock({ title, channels, isWeekly, isVoice }) {
   const maxVal = Math.max(
     1,
     ...channels.map((c) => (isWeekly ? c.weekCount : c.todayCount) || 0)
@@ -287,11 +284,10 @@ function ChannelRankBlock({ title, kicker, channels, isWeekly, isVoice }) {
     <div style={{ paddingTop: '6px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '14px' }}>
         <div>
-          <span className="kicker">{kicker}</span>
-          <h3 style={{ fontSize: '1.55rem', marginTop: '4px' }}>{title}</h3>
+          <h3 style={{ fontSize: '1.55rem' }}>{title}</h3>
         </div>
         <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-          {isWeekly ? 'AKUMULASI MINGGU INI' : 'AKTIVITAS HARI INI'}
+          {isWeekly ? 'Akumulasi Minggu Ini' : 'Aktivitas Hari Ini'}
         </span>
       </div>
 
@@ -399,10 +395,7 @@ export default function RealtimeStatsPanel() {
         }}
       >
         <div>
-          <span className="kicker">
-            <Radio size={12} /> Telemetri Aktivitas Server
-          </span>
-          <h2 style={{ fontSize: '2.35rem', marginTop: '4px' }}>Statistik Realtime</h2>
+          <h2 style={{ fontSize: '2.35rem' }}>Statistik Realtime</h2>
           <p style={{ color: 'var(--ink-secondary)', marginTop: '4px', maxWidth: '58ch' }}>
             Pantau trafik chat harian &amp; mingguan, durasi voice channel, pertumbuhan member, pemakaian
             slash command, serta kontribusi tier GOD secara langsung.
@@ -628,11 +621,9 @@ export default function RealtimeStatsPanel() {
           }}
         >
           <div>
-            <span className="kicker">
-              <Users size={12} /> Pertumbuhan Populasi Server
-            </span>
-            <h3 style={{ fontSize: '1.6rem', marginTop: '4px' }}>
-              Statistik Join &amp; Leave Member Realtime
+            <h3 style={{ fontSize: '1.6rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
+              <Users size={17} color="var(--accent-laurel)" aria-hidden="true" />
+              <span>Statistik Join &amp; Leave Member Realtime</span>
             </h3>
           </div>
 
@@ -762,8 +753,7 @@ export default function RealtimeStatsPanel() {
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '12px' }}>
               <div>
-                <span className="kicker">Arus Member Langsung</span>
-                <h4 style={{ fontSize: '1.35rem', marginTop: '3px' }}>Log Join &amp; Leave Terbaru</h4>
+                <h4 style={{ fontSize: '1.35rem' }}>Log Join &amp; Leave Terbaru</h4>
               </div>
               <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
                 {analytics.memberFlowFeed.length} PERISTIWA
@@ -836,14 +826,12 @@ export default function RealtimeStatsPanel() {
       {/* Top Text & Voice Channels Breakdown */}
       <div className="stats-split-grid" style={{ paddingTop: '28px', borderTop: '1px solid var(--rule-hairline)' }}>
         <ChannelRankBlock
-          kicker="Channel Teks"
           title="Top Chat Channels"
           channels={analytics.textChannels}
           isWeekly={isWeekly}
           isVoice={false}
         />
         <ChannelRankBlock
-          kicker="Ruang Suara"
           title="Top Voice Channels"
           channels={analytics.voiceChannels}
           isWeekly={isWeekly}
@@ -855,10 +843,7 @@ export default function RealtimeStatsPanel() {
       <div className="stats-split-grid" style={{ paddingTop: '34px', marginTop: '32px', borderTop: '1px solid var(--rule-hairline)' }}>
         {/* Left: GOD Order Proportion + Top Contributors */}
         <div>
-          <span className="kicker">
-            <Award size={12} /> Kontribusi Hierarki &amp; Citizen
-          </span>
-          <h3 style={{ fontSize: '1.55rem', marginTop: '4px', marginBottom: '14px' }}>
+          <h3 style={{ fontSize: '1.55rem', marginBottom: '14px' }}>
             Porsi Aktivitas GOD &amp; Mortal
           </h3>
 
@@ -937,10 +922,7 @@ export default function RealtimeStatsPanel() {
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '14px' }}>
             <div>
-              <span className="kicker">
-                <Clock size={12} /> Stream Peristiwa Bot
-              </span>
-              <h3 style={{ fontSize: '1.55rem', marginTop: '4px' }}>Live Pulse Log</h3>
+              <h3 style={{ fontSize: '1.55rem' }}>Live Pulse Log</h3>
             </div>
             <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
               {activityStats?.updatedAt

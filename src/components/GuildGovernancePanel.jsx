@@ -116,8 +116,7 @@ export function TitleAtelierPanel() {
 
   return (
     <div>
-      <span className="kicker">GOD Sovereignty &amp; Honors</span>
-      <h2 style={{ fontSize: '2.2rem', marginTop: '4px', marginBottom: '8px' }}>Title Atelier</h2>
+      <h2 style={{ fontSize: '2.2rem', marginBottom: '8px' }}>Title Atelier</h2>
       <p style={{ color: 'var(--ink-secondary)', maxWidth: '62ch', marginBottom: '26px' }}>
         Buat Title khusus oleh GOD dan anugerahkan ke warga Amphoreus. Setiap Title yang diberikan akan langsung
         muncul di Profile, Dropdown, Leaderboard, serta Discord <code>/profile</code>.
@@ -508,8 +507,7 @@ export function GuildReputationAdminPanel() {
 
   return (
     <div>
-      <span className="kicker">Reputation Judgement, Rank Verification &amp; Guild Quests</span>
-      <h2 style={{ fontSize: '2.2rem', marginTop: '4px', marginBottom: '8px' }}>Guild &amp; Reputasi</h2>
+      <h2 style={{ fontSize: '2.2rem', marginBottom: '8px' }}>Guild &amp; Reputasi</h2>
       <p style={{ color: 'var(--ink-secondary)', maxWidth: '62ch', marginBottom: '24px' }}>
         Verifikasi aktivitas human untuk promosi <strong>Rank F – SSS</strong>, terapkan{' '}
         <strong>Commendation (+Rep)</strong>, atau jatuhkan <strong>Judgement (-Rep)</strong> Dewan GOD.

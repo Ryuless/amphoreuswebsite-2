@@ -52,11 +52,10 @@ export default function AnnocementPage() {
       <section className="masthead-band">
         <div className="wrap masthead-split">
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <AmphoreusLogo size={36} showText={false} />
-              <span className="kicker">Official Broadsheet</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+              <AmphoreusLogo size={38} showText={false} />
+              <h1 className="page-title">Annocement</h1>
             </div>
-            <h1 className="page-title">Annocement</h1>
           </div>
           <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
             Council decrees and community dispatches published by GOD stewards via{' '}
@@ -143,7 +142,7 @@ export default function AnnocementPage() {
             {activeArticle && (
               <article key={activeArticle.id} className="sticky-col page-transition" style={{ paddingLeft: '16px', borderLeft: '1.5px solid var(--rule-strong)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-                  <span className="kicker">
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent-terracotta)' }}>
                     {activeArticle.priority === 'pinned' ? `Pinned ${activeArticle.category}` : activeArticle.category}
                   </span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>

@@ -412,7 +412,6 @@ export default function ShopPage() {
       <section className="masthead-band">
         <div className="wrap masthead-split">
           <div>
-            <span className="kicker">Amphoreus Treasury &amp; Animated Cosmetics</span>
             <h1 className="page-title">Treasury Shop</h1>
           </div>
           <div>
@@ -525,8 +524,7 @@ export default function ShopPage() {
 
           <div className="section-bar" style={{ marginBottom: 0 }}>
             <div>
-              <span className="kicker">Etalase Terpisah · 5 per Halaman</span>
-              <h2 className="section-title" style={{ marginTop: '6px' }}>Kategori Treasury</h2>
+              <h2 className="section-title">Kategori Treasury</h2>
             </div>
             <div className="stats-pill-group">
               {SHOP_TABS.map((tab) => (
@@ -559,8 +557,7 @@ export default function ShopPage() {
               }}
             >
               <div>
-                <span className="kicker">{activeItemMeta.kicker}</span>
-                <h2 className="section-title" style={{ fontSize: '1.78rem', marginTop: '4px' }}>
+                <h2 className="section-title" style={{ fontSize: '1.78rem' }}>
                   {activeItemMeta.title}
                 </h2>
                 <p style={{ fontSize: '0.86rem', color: 'var(--ink-muted)', marginTop: '4px', maxWidth: '64ch' }}>
@@ -695,8 +692,7 @@ export default function ShopPage() {
               }}
             >
               <div>
-                <span className="kicker">Kosmetik Package · Bundel Set Tema</span>
-                <h2 className="section-title" style={{ fontSize: '1.78rem', marginTop: '4px' }}>
+                <h2 className="section-title" style={{ fontSize: '1.78rem' }}>
                   Paket Kosmetik Beranimasi
                 </h2>
                 <p style={{ fontSize: '0.86rem', color: 'var(--ink-muted)', marginTop: '4px', maxWidth: '66ch' }}>
@@ -867,8 +863,7 @@ export default function ShopPage() {
                 }}
               >
                 <div>
-                  <span className="kicker">Interactive Live Atelier</span>
-                  <h2 className="section-title" style={{ marginTop: '4px', fontSize: '1.82rem' }}>
+                  <h2 className="section-title" style={{ fontSize: '1.82rem' }}>
                     Studio Pratinjau Kosmetik
                   </h2>
                   <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
@@ -992,8 +987,7 @@ export default function ShopPage() {
                 }}
               >
                 <div>
-                  <span className="kicker">{activeCosmeticMeta.kicker}</span>
-                  <h3 style={{ fontSize: '1.62rem', marginTop: '4px' }}>{activeCosmeticMeta.title}</h3>
+                  <h3 style={{ fontSize: '1.62rem' }}>{activeCosmeticMeta.title}</h3>
                   <p style={{ fontSize: '0.86rem', color: 'var(--ink-muted)', marginTop: '4px', maxWidth: '64ch' }}>
                     {activeCosmeticMeta.description}
                   </p>
@@ -1256,8 +1250,7 @@ export default function ShopPage() {
               }}
             >
               <div>
-                <span className="kicker">List 09 · Gelar Eksklusif Warga</span>
-                <h2 className="section-title" style={{ fontSize: '1.72rem', marginTop: '4px' }}>
+                <h2 className="section-title" style={{ fontSize: '1.72rem' }}>
                   Title Marketplace
                 </h2>
                 <p style={{ fontSize: '0.86rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
@@ -1380,8 +1373,7 @@ export default function ShopPage() {
           }}
         >
           <div>
-            <span className="kicker">Discord Command Integration</span>
-            <h2 className="section-title" style={{ marginTop: '6px' }}>Belanja dari Discord</h2>
+            <h2 className="section-title">Belanja dari Discord</h2>
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.92rem', lineHeight: 1.65, marginTop: '10px' }}>
               Seluruh 20 item utilitas, 3 Paket Kosmetik Tema (Api, Galaksi, Soul), 30 kosmetik satuan, serta
               Title Marketplace juga bisa dibeli via Discord Bot dengan <code>/shop buy</code> autocomplete.
@@ -1398,8 +1390,7 @@ export default function ShopPage() {
           </div>
 
           <div>
-            <span className="kicker">Live Treasury Ledger · Max 5 Log</span>
-            <h2 className="section-title" style={{ marginTop: '6px', marginBottom: '14px' }}>
+            <h2 className="section-title" style={{ marginBottom: '14px' }}>
               Aktivitas Treasury Terbaru
             </h2>
             {treasuryFeed.length === 0 ? (
@@ -1464,8 +1455,7 @@ export default function ShopPage() {
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '14px' }}>
                 <div>
-                  <span className="kicker">Pratinjau &amp; Rincian Package</span>
-                  <h2 style={{ fontSize: '1.95rem', lineHeight: 1.08, marginTop: '4px' }}>
+                  <h2 style={{ fontSize: '1.95rem', lineHeight: 1.08 }}>
                     {inspectedPackage.name}
                   </h2>
                   <div
@@ -1566,7 +1556,9 @@ export default function ShopPage() {
 
               {/* All Included Cosmetics List */}
               <div style={{ marginTop: '22px' }}>
-                <span className="kicker">Isi Kosmetik Package ({inspectedPkgEval.members.length} Item)</span>
+                <strong style={{ fontSize: '0.92rem', color: 'var(--ink-primary)' }}>
+                  Isi Kosmetik Package ({inspectedPkgEval.members.length} Item)
+                </strong>
                 <div className="stream-list" style={{ marginTop: '8px' }}>
                   {inspectedPkgEval.members.map((m) => {
                     const isOwnedPiece = inspectedPkgEval.ownedItems.some((o) => o.id === m.id);

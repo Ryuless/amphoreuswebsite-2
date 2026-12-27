@@ -88,7 +88,6 @@ export default function GaleryPage() {
       <section className="masthead-band">
         <div className="wrap masthead-split">
           <div>
-            <span className="kicker">Exhibition Archive</span>
             <h1 className="page-title">Galery</h1>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'flex-start' }}>
@@ -362,8 +361,7 @@ export default function GaleryPage() {
             >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px' }}>
               <div>
-                <span className="kicker">Exhibition Archive</span>
-                <h2 style={{ fontSize: '2.1rem', lineHeight: 1.05, marginTop: '4px' }}>Publish New Galery Plate</h2>
+                <h2 style={{ fontSize: '2.1rem', lineHeight: 1.05 }}>Publish New Galery Plate</h2>
               </div>
               <button
                 type="button"
