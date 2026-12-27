@@ -965,7 +965,7 @@ export default function MongoMonitorPanel() {
                     textAnchor="end"
                     fill="var(--ink-muted)"
                     fontSize="10"
-                    fontFamily="var(--font-mono)"
+                    fontFamily="var(--font-sans)"
                   >
                     {val}
                   </text>
@@ -1030,7 +1030,7 @@ export default function MongoMonitorPanel() {
                       fill={pt.isCurrent ? 'var(--ink-primary)' : 'var(--ink-muted)'}
                       fontWeight={pt.isCurrent ? '700' : '500'}
                       fontSize="10"
-                      fontFamily="var(--font-mono)"
+                      fontFamily="var(--font-sans)"
                     >
                       {pt.label}
                     </text>
@@ -1218,7 +1218,7 @@ export default function MongoMonitorPanel() {
                                     textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'}
                                     fill="var(--ink-muted)"
                                     fontSize="9"
-                                    fontFamily="var(--font-mono)"
+                                    fontFamily="var(--font-sans)"
                                   >
                                     {tickVal}
                                   </text>
@@ -1258,7 +1258,7 @@ export default function MongoMonitorPanel() {
                                     fill={isActive ? 'var(--ink-primary)' : 'var(--ink-secondary)'}
                                     fontWeight={isActive ? '700' : '500'}
                                     fontSize="10.5"
-                                    fontFamily="var(--font-mono)"
+                                    fontFamily="var(--font-sans)"
                                   >
                                     {col.name.length > 15 ? `${col.name.slice(0, 14)}.` : col.name}
                                   </text>
@@ -1302,7 +1302,7 @@ export default function MongoMonitorPanel() {
                                     textAnchor="end"
                                     fill="var(--ink-secondary)"
                                     fontSize="9.5"
-                                    fontFamily="var(--font-mono)"
+                                    fontFamily="var(--font-sans)"
                                   >
                                     {`${formatNumber(col.totalOps)} · ${col.docs ?? 0}d`}
                                   </text>
@@ -1386,7 +1386,7 @@ export default function MongoMonitorPanel() {
                         textAnchor="middle"
                         fill="var(--ink-muted)"
                         fontSize="9.5"
-                        fontFamily="var(--font-mono)"
+                        fontFamily="var(--font-sans)"
                       >
                         DOKUMEN
                       </text>

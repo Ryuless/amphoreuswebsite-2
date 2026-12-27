@@ -72,7 +72,7 @@ html[data-theme='dark'] {
 :root {
   --font-display: 'Fraunces', Georgia, serif;
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-mono: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
 }
 
 *,
@@ -159,6 +159,13 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 button {

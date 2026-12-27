@@ -17,17 +17,18 @@
 }
 
 .mono {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }
 
 .kicker {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent-terracotta);
 }
@@ -173,9 +174,9 @@
 }
 
 .brand-sub {
-  font-size: 0.62rem;
+  font-size: 0.66rem;
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-muted);
   white-space: nowrap;
@@ -1049,9 +1050,9 @@ html[data-theme='dark'] .profile-popover {
 }
 
 .metric-caption {
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ink-muted);
 }
@@ -1924,10 +1925,10 @@ html[data-theme='dark'] .profile-popover {
 }
 
 .ledger-table th {
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   color: var(--ink-muted);
   padding: 15px 12px;
   border-bottom: 1.5px solid var(--rule-strong);
@@ -1951,6 +1952,57 @@ html[data-theme='dark'] .profile-popover {
 
 .ledger-table tbody tr:hover td {
   background: color-mix(in srgb, var(--ink-primary) 4%, transparent);
+}
+
+/* Seamless full-row grid leaderboard supporting live BannerEffectLayer behind columns */
+.ledger-grid-table {
+  width: 100%;
+  min-width: 960px;
+  text-align: left;
+}
+
+.ledger-grid-head,
+.ledger-grid-row {
+  display: grid;
+  grid-template-columns: 56px minmax(220px, 1.9fr) minmax(134px, 1.1fr) 74px minmax(150px, 1.3fr) 84px 96px 68px minmax(105px, 0.9fr);
+  gap: 14px;
+  align-items: center;
+}
+
+.ledger-grid-head {
+  padding: 14px 16px;
+  border-bottom: 1.5px solid var(--rule-strong);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.ledger-grid-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.ledger-grid-row {
+  padding: 17px 16px;
+  border-bottom: 1px solid var(--rule-hairline);
+  transition: background-color 0.2s ease, filter 0.2s ease;
+}
+
+.ledger-grid-row.clickable-row {
+  cursor: pointer;
+}
+
+.ledger-grid-row:not(.has-lb-banner):hover {
+  background: color-mix(in srgb, var(--ink-primary) 4%, transparent);
+}
+
+.ledger-grid-row.has-lb-banner {
+  margin-block: 4px;
+  border-bottom: none;
+  padding-right: 16px;
 }
 
 .ledger-pagination {
@@ -4414,9 +4466,9 @@ html[data-theme='dark'] .rep-badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   color: var(--ink-muted);
 }
 
@@ -7719,6 +7771,7 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .standing-row.has-lb-banner,
 .mobile-ledger-row.has-lb-banner,
 .stream-row.has-lb-banner,
+.ledger-grid-row.has-lb-banner,
 .cosmetic-lb-preview.has-lb-banner {
   position: relative;
   overflow: hidden;
@@ -7733,6 +7786,7 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .standing-row.has-lb-banner > *:not(.cosmetic-fx-layer),
 .mobile-ledger-row.has-lb-banner > *:not(.cosmetic-fx-layer),
 .stream-row.has-lb-banner > *:not(.cosmetic-fx-layer),
+.ledger-grid-row.has-lb-banner > *:not(.cosmetic-fx-layer),
 .cosmetic-lb-preview.has-lb-banner > *:not(.cosmetic-fx-layer) {
   position: relative;
   z-index: 1;
@@ -7741,25 +7795,26 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .standing-row.has-lb-banner:hover,
 .mobile-ledger-row.has-lb-banner:hover,
 .stream-row.has-lb-banner:hover,
+.ledger-grid-row.has-lb-banner:hover,
 .cosmetic-lb-preview.has-lb-banner:hover {
   filter: brightness(1.06);
 }
 
 .ledger-table tbody tr.has-lb-banner td {
-  background-size: 240% 100%;
-  animation: cosmeticLbFlow 8.5s ease-in-out infinite;
+  transition: background-color 0.25s ease;
 }
 
 .lb-banner-amber.standing-row,
 .lb-banner-amber.mobile-ledger-row,
 .lb-banner-amber.stream-row,
+.lb-banner-amber.ledger-grid-row,
 .lb-banner-amber.cosmetic-lb-preview {
   box-shadow: inset 3px 0 0 #e2ac57;
   background-image: linear-gradient(95deg, rgba(226, 172, 87, 0.18), rgba(164, 110, 38, 0.06), rgba(226, 172, 87, 0.16));
 }
 
 .ledger-table tbody tr.lb-banner-amber td {
-  background-image: linear-gradient(95deg, rgba(226, 172, 87, 0.13), rgba(226, 172, 87, 0.04), rgba(226, 172, 87, 0.11));
+  background-color: rgba(226, 172, 87, 0.09);
 }
 .ledger-table tbody tr.lb-banner-amber td:first-child {
   box-shadow: inset 3px 0 0 #e2ac57;
@@ -7768,13 +7823,14 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .lb-banner-cobalt.standing-row,
 .lb-banner-cobalt.mobile-ledger-row,
 .lb-banner-cobalt.stream-row,
+.lb-banner-cobalt.ledger-grid-row,
 .lb-banner-cobalt.cosmetic-lb-preview {
   box-shadow: inset 3px 0 0 #6aa6e8;
   background-image: linear-gradient(95deg, rgba(106, 166, 232, 0.19), rgba(30, 78, 121, 0.06), rgba(94, 234, 212, 0.14));
 }
 
 .ledger-table tbody tr.lb-banner-cobalt td {
-  background-image: linear-gradient(95deg, rgba(106, 166, 232, 0.14), rgba(30, 78, 121, 0.04), rgba(94, 234, 212, 0.1));
+  background-color: rgba(106, 166, 232, 0.09);
 }
 .ledger-table tbody tr.lb-banner-cobalt td:first-child {
   box-shadow: inset 3px 0 0 #6aa6e8;
@@ -7783,13 +7839,14 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .lb-banner-verdant.standing-row,
 .lb-banner-verdant.mobile-ledger-row,
 .lb-banner-verdant.stream-row,
+.lb-banner-verdant.ledger-grid-row,
 .lb-banner-verdant.cosmetic-lb-preview {
   box-shadow: inset 3px 0 0 #48c78e;
   background-image: linear-gradient(95deg, rgba(72, 199, 142, 0.19), rgba(29, 118, 82, 0.06), rgba(16, 185, 129, 0.16));
 }
 
 .ledger-table tbody tr.lb-banner-verdant td {
-  background-image: linear-gradient(95deg, rgba(72, 199, 142, 0.14), rgba(29, 118, 82, 0.04), rgba(72, 199, 142, 0.12));
+  background-color: rgba(72, 199, 142, 0.09);
 }
 .ledger-table tbody tr.lb-banner-verdant td:first-child {
   box-shadow: inset 3px 0 0 #48c78e;
@@ -7798,13 +7855,14 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .lb-banner-crimson.standing-row,
 .lb-banner-crimson.mobile-ledger-row,
 .lb-banner-crimson.stream-row,
+.lb-banner-crimson.ledger-grid-row,
 .lb-banner-crimson.cosmetic-lb-preview {
   box-shadow: inset 3px 0 0 #e66e5e;
   background-image: linear-gradient(95deg, rgba(230, 110, 94, 0.22), rgba(226, 172, 87, 0.09), rgba(153, 43, 59, 0.18));
 }
 
 .ledger-table tbody tr.lb-banner-crimson td {
-  background-image: linear-gradient(95deg, rgba(230, 110, 94, 0.16), rgba(226, 172, 87, 0.06), rgba(153, 43, 59, 0.14));
+  background-color: rgba(230, 110, 94, 0.11);
 }
 .ledger-table tbody tr.lb-banner-crimson td:first-child {
   box-shadow: inset 3px 0 0 #e66e5e;
@@ -7813,13 +7871,14 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .lb-banner-astral.standing-row,
 .lb-banner-astral.mobile-ledger-row,
 .lb-banner-astral.stream-row,
+.lb-banner-astral.ledger-grid-row,
 .lb-banner-astral.cosmetic-lb-preview {
   box-shadow: inset 3.5px 0 0 #fde68a;
   background-image: linear-gradient(95deg, rgba(226, 172, 87, 0.2), rgba(167, 139, 250, 0.18), rgba(106, 166, 232, 0.2));
 }
 
 .ledger-table tbody tr.lb-banner-astral td {
-  background-image: linear-gradient(95deg, rgba(226, 172, 87, 0.15), rgba(167, 139, 250, 0.13), rgba(106, 166, 232, 0.14));
+  background-color: rgba(167, 139, 250, 0.11);
 }
 .ledger-table tbody tr.lb-banner-astral td:first-child {
   box-shadow: inset 3.5px 0 0 #fde68a;
@@ -7829,14 +7888,17 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .lb-banner-hairline.standing-row,
 .lb-banner-hairline.mobile-ledger-row,
 .lb-banner-hairline.stream-row,
+.lb-banner-hairline.ledger-grid-row,
 .lb-banner-hairline.cosmetic-lb-preview,
 .ledger-table tbody tr.lb-banner-hairline td {
   animation: none !important;
-  background-image: linear-gradient(95deg, rgba(164, 110, 38, 0.1), rgba(107, 115, 130, 0.04));
+  background-color: rgba(139, 148, 168, 0.08);
+  background-image: none;
 }
 .lb-banner-hairline.standing-row,
 .lb-banner-hairline.mobile-ledger-row,
 .lb-banner-hairline.stream-row,
+.lb-banner-hairline.ledger-grid-row,
 .lb-banner-hairline.cosmetic-lb-preview,
 .ledger-table tbody tr.lb-banner-hairline td:first-child {
   box-shadow: inset 3px 0 0 #8b94a8;
@@ -7845,35 +7907,41 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .lb-banner-hover-glint.standing-row,
 .lb-banner-hover-glint.mobile-ledger-row,
 .lb-banner-hover-glint.stream-row,
+.lb-banner-hover-glint.ledger-grid-row,
 .lb-banner-hover-glint.cosmetic-lb-preview,
 .ledger-table tbody tr.lb-banner-hover-glint td {
   animation: none !important;
-  background-image: linear-gradient(95deg, rgba(217, 155, 67, 0.12), rgba(217, 155, 67, 0.04));
+  background-color: rgba(217, 155, 67, 0.08);
+  background-image: none;
   transition: background-color 0.25s ease, box-shadow 0.25s ease;
 }
 .lb-banner-hover-glint.standing-row,
 .lb-banner-hover-glint.mobile-ledger-row,
 .lb-banner-hover-glint.stream-row,
+.lb-banner-hover-glint.ledger-grid-row,
 .lb-banner-hover-glint.cosmetic-lb-preview,
 .ledger-table tbody tr.lb-banner-hover-glint td:first-child {
   box-shadow: inset 3px 0 0 #d99b43;
 }
 .lb-banner-hover-glint:hover,
 .ledger-table tbody tr.lb-banner-hover-glint:hover td {
-  background-image: linear-gradient(95deg, rgba(226, 172, 87, 0.26), rgba(226, 172, 87, 0.1));
+  background-color: rgba(226, 172, 87, 0.16);
 }
 
 .lb-banner-api.standing-row,
 .lb-banner-api.mobile-ledger-row,
 .lb-banner-api.stream-row,
+.lb-banner-api.ledger-grid-row,
 .lb-banner-api.cosmetic-lb-preview,
 .lb-banner-galaksi.standing-row,
 .lb-banner-galaksi.mobile-ledger-row,
 .lb-banner-galaksi.stream-row,
+.lb-banner-galaksi.ledger-grid-row,
 .lb-banner-galaksi.cosmetic-lb-preview,
 .lb-banner-soul.standing-row,
 .lb-banner-soul.mobile-ledger-row,
 .lb-banner-soul.stream-row,
+.lb-banner-soul.ledger-grid-row,
 .lb-banner-soul.cosmetic-lb-preview {
   --ink-primary: #f4f6fb;
   --ink-secondary: rgba(226, 232, 240, 0.85);
@@ -7888,6 +7956,7 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .lb-banner-api.standing-row,
 .lb-banner-api.mobile-ledger-row,
 .lb-banner-api.stream-row,
+.lb-banner-api.ledger-grid-row,
 .lb-banner-api.cosmetic-lb-preview {
   background-color: #090606;
   box-shadow: inset 2px 0 0 rgba(234, 88, 12, 0.72), inset 0 0 0 1px rgba(251, 146, 60, 0.18);
@@ -7897,7 +7966,7 @@ html[data-theme='dark'] .live-chat-check.is-read {
   --ink-primary: #f4f6fb;
   --ink-secondary: rgba(226, 232, 240, 0.82);
   --ink-muted: rgba(196, 206, 224, 0.7);
-  background-image: linear-gradient(95deg, rgba(16, 10, 9, 0.94), rgba(45, 16, 8, 0.88), rgba(16, 10, 9, 0.94));
+  background-color: rgba(28, 14, 10, 0.92);
 }
 .ledger-table tbody tr.lb-banner-api td:first-child {
   box-shadow: inset 2px 0 0 rgba(234, 88, 12, 0.78);
@@ -7906,6 +7975,7 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .lb-banner-galaksi.standing-row,
 .lb-banner-galaksi.mobile-ledger-row,
 .lb-banner-galaksi.stream-row,
+.lb-banner-galaksi.ledger-grid-row,
 .lb-banner-galaksi.cosmetic-lb-preview {
   background-color: #040711;
   box-shadow: inset 2px 0 0 rgba(125, 179, 242, 0.68), inset 0 0 0 1px rgba(147, 197, 253, 0.16);
@@ -7915,7 +7985,7 @@ html[data-theme='dark'] .live-chat-check.is-read {
   --ink-primary: #f4f6fb;
   --ink-secondary: rgba(226, 232, 240, 0.82);
   --ink-muted: rgba(196, 206, 224, 0.7);
-  background-image: linear-gradient(95deg, rgba(7, 11, 22, 0.95), rgba(18, 28, 56, 0.88), rgba(7, 11, 22, 0.95));
+  background-color: rgba(10, 17, 34, 0.92);
 }
 .ledger-table tbody tr.lb-banner-galaksi td:first-child {
   box-shadow: inset 2px 0 0 rgba(125, 179, 242, 0.75);
@@ -7924,6 +7994,7 @@ html[data-theme='dark'] .live-chat-check.is-read {
 .lb-banner-soul.standing-row,
 .lb-banner-soul.mobile-ledger-row,
 .lb-banner-soul.stream-row,
+.lb-banner-soul.ledger-grid-row,
 .lb-banner-soul.cosmetic-lb-preview {
   background-color: #04080f;
   box-shadow: inset 2px 0 0 rgba(45, 212, 191, 0.72), inset 0 0 0 1px rgba(45, 212, 191, 0.18);
@@ -7933,7 +8004,7 @@ html[data-theme='dark'] .live-chat-check.is-read {
   --ink-primary: #f4f6fb;
   --ink-secondary: rgba(226, 232, 240, 0.82);
   --ink-muted: rgba(196, 206, 224, 0.7);
-  background-image: linear-gradient(95deg, rgba(6, 12, 20, 0.95), rgba(13, 36, 44, 0.88), rgba(22, 16, 44, 0.92));
+  background-color: rgba(10, 26, 34, 0.92);
 }
 .ledger-table tbody tr.lb-banner-soul td:first-child {
   box-shadow: inset 2px 0 0 rgba(45, 212, 191, 0.78);
@@ -8085,6 +8156,7 @@ html[data-theme='dark'] .name-fx-soul {
   .standing-row.has-lb-banner,
   .mobile-ledger-row.has-lb-banner,
   .stream-row.has-lb-banner,
+  .ledger-grid-row.has-lb-banner,
   .cosmetic-lb-preview.has-lb-banner,
   .ledger-table tbody tr.has-lb-banner td,
   .has-name-fx {

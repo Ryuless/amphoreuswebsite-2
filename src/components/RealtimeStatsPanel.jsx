@@ -160,7 +160,7 @@ function InteractiveDualBarChart({
                   textAnchor="end"
                   fill="var(--ink-muted)"
                   fontSize="10"
-                  fontFamily="var(--font-mono)"
+                  fontFamily="var(--font-sans)"
                 >
                   {tick >= 1000 ? `${(tick / 1000).toFixed(1)}k` : tick}
                 </text>
@@ -237,7 +237,7 @@ function InteractiveDualBarChart({
                     fill={isHovered ? 'var(--ink-primary)' : 'var(--ink-muted)'}
                     fontWeight={isHovered ? '700' : '500'}
                     fontSize="10"
-                    fontFamily="var(--font-mono)"
+                    fontFamily="var(--font-sans)"
                   >
                     {item.shortLabel}
                   </text>

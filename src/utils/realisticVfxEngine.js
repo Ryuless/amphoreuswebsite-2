@@ -123,10 +123,10 @@ vec4 renderApiBanner(vec2 uv) {
     stageMask = mix(0.62, 1.10, smoothstep(0.05, 0.88, uv.x));
   }
 
-  // Upward buoyancy + interactive thermal wind bending near pointer
-  vec2 flow = p * 2.2;
-  flow.x += sin(uv.y * 5.0 - t * 1.6) * 0.14 - deltaM.x * mouseInfl * 1.15;
-  flow.y -= t * 0.92 + mouseInfl * 0.35;
+  // Upward buoyancy stretching plumes vertically ~1.8:1 + interactive thermal wind bending near pointer
+  vec2 flow = vec2(p.x * 2.85, p.y * 1.55);
+  flow.x += sin(uv.y * 5.6 - t * 1.8) * 0.16 - deltaM.x * mouseInfl * 1.25;
+  flow.y -= t * 0.98 + mouseInfl * 0.35;
 
   // Domain-warped fluid turbulence
   vec2 q = vec2(
@@ -365,8 +365,8 @@ vec4 renderAvatarRing(vec2 uv, int themeMode) {
     float dr = length(diskP);
     float da = atan(diskP.y, diskP.x);
 
-    float photonRing = exp(-pow((r - 0.598) / 0.028, 2.0)) * 1.25;
-    float diskGlow = exp(-pow((dr - 0.72) / 0.145, 2.0));
+    float photonRing = exp(-pow((r - 0.598) / 0.020, 2.0)) * 1.35;
+    float diskGlow = exp(-pow((dr - 0.76) / 0.155, 2.0));
     float diskTwist = log(max(dr, 0.05)) * 4.0 - t * 1.15 + da * 2.0;
     float gas = fbm(vec2(cos(diskTwist), sin(diskTwist)) * (dr * 2.4) + diskP * 2.1);
     float dust = smoothstep(0.48, 0.78, fbm3(diskP * 5.0 + vec2(t * 0.25)));

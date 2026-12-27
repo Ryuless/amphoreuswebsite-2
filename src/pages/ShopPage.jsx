@@ -45,7 +45,6 @@ import CosmeticAvatar from '../components/CosmeticAvatar';
 import ModalPortal from '../components/ModalPortal';
 import { AnimatedNumber } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
-import ReputationBadge from '../components/ReputationBadge';
 import TierBadge from '../components/TierBadge';
 import TitleChip from '../components/TitleChip';
 
@@ -439,21 +438,7 @@ export default function ShopPage() {
                 <span>{promoBannerText}</span>
               </div>
             )}
-            {currentUser ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '14px' }}>
-                {myTitle && <TitleChip title={myTitle} />}
-                <ReputationBadge reputation={myRep} />
-                <span className="guild-coin-pill mono">
-                  <Coins size={13} />
-                  <span><AnimatedNumber value={myCoins} /> Coins</span>
-                </span>
-                {xpBoostStatus.active && (
-                  <span className="mono" style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--accent-laurel)' }}>
-                    +{xpBoostStatus.pct}% XP BOOST ({xpBoostStatus.label})
-                  </span>
-                )}
-              </div>
-            ) : (
+            {!currentUser && (
               <div style={{ marginTop: '14px' }}>
                 <button type="button" className="action-primary" onClick={() => setAuthModalOpen(true)}>
                   <Store size={14} />
@@ -766,11 +751,10 @@ export default function ShopPage() {
                         )}
                       </div>
                       <div
-                        className="mono"
                         style={{
-                          fontSize: '0.74rem',
-                          fontWeight: 700,
-                          color: pkg.accent,
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          color: `color-mix(in srgb, ${pkg.accent} 78%, var(--ink-secondary))`,
                           marginTop: '4px',
                         }}
                       >
@@ -1165,11 +1149,10 @@ export default function ShopPage() {
                             )}
                           </div>
                           <div
-                            className="mono"
                             style={{
-                              fontSize: '0.72rem',
-                              fontWeight: 700,
-                              color: cos.accent,
+                              fontSize: '0.78rem',
+                              fontWeight: 600,
+                              color: `color-mix(in srgb, ${cos.accent} 76%, var(--ink-secondary))`,
                               marginTop: '3px',
                             }}
                           >
@@ -1669,7 +1652,14 @@ export default function ShopPage() {
 
                           <div style={{ minWidth: 0 }}>
                             <strong style={{ fontSize: '1rem', display: 'block' }}>{m.name}</strong>
-                            <div className="mono" style={{ fontSize: '0.7rem', fontWeight: 700, color: m.accent, marginTop: '2px' }}>
+                            <div
+                              style={{
+                                fontSize: '0.76rem',
+                                fontWeight: 600,
+                                color: `color-mix(in srgb, ${m.accent} 76%, var(--ink-secondary))`,
+                                marginTop: '2px',
+                              }}
+                            >
                               {formatCosmeticTagLine(m)}
                             </div>
                             <p style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '3px' }}>

@@ -18,6 +18,7 @@ import {
 } from '../utils/coinShopHelpers';
 import BannerEffectLayer from '../components/BannerEffectLayer';
 import CosmeticAvatar from '../components/CosmeticAvatar';
+import EditProfileModal from '../components/EditProfileModal';
 import { computeGuildRank, evaluateReputationAccess } from '../utils/reputationHelpers';
 import { AnimatedNumber, FilmstripTrack, RadialProgress, Reveal } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
@@ -164,7 +165,6 @@ export default function ProfilePage() {
   );
 
   const [editing, setEditing] = useState(false);
-  const [editForm, setEditForm] = useState({ favoriteGame: '', bio: '' });
   const [copied, setCopied] = useState(false);
   const [socialTab, setSocialTab] = useState('friends');
   const [socialQuery, setSocialQuery] = useState('');
@@ -301,16 +301,6 @@ export default function ProfilePage() {
     friendsHubRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const toggleEditing = () => {
-    if (!editing && member) {
-      setEditForm({
-        favoriteGame: member.favoriteGame || '',
-        bio: member.bio || '',
-      });
-    }
-    setEditing((v) => !v);
-  };
-
   const linkedGames = useMemo(
     () => (member ? gamesConnections.filter((g) => g.discordId === member.discordId) : []),
     [gamesConnections, member]
@@ -411,12 +401,6 @@ export default function ProfilePage() {
     },
   ];
 
-  const handleSaveProfile = async (e) => {
-    e.preventDefault();
-    await updateMemberProfile(member.discordId, editForm);
-    setEditing(false);
-  };
-
   const memberStatus = getMemberStatus(member.discordId);
 
   const copyHandle = async () => {
@@ -501,10 +485,10 @@ export default function ProfilePage() {
                     <button
                       type="button"
                       className={`profile-dock-btn ${editing ? 'is-active' : ''}`}
-                      onClick={toggleEditing}
+                      onClick={() => setEditing(true)}
                     >
                       <Edit3 size={14} aria-hidden="true" />
-                      <span>{editing ? 'Cancel Edit' : 'Edit Profile'}</span>
+                      <span>Edit Profile</span>
                     </button>
                     <button
                       type="button"
@@ -741,40 +725,6 @@ export default function ProfilePage() {
           )}
         </div>
       </section>
-
-      {/* Inline Profile Editor */}
-      <div className={`accordion-body ${editing && isOwnProfile ? 'open' : ''}`}>
-        <div className="accordion-inner">
-          <section className="band-deep" style={{ padding: '32px 0' }}>
-            <div className="wrap">
-              <form onSubmit={handleSaveProfile}>
-                <h2 style={{ fontSize: '1.8rem' }}>Edit Citizen Profile</h2>
-                <div className="inline-form-grid">
-                  <div className="field-stack">
-                    <label className="field-label" htmlFor="prof-game">Primary Game</label>
-                    <input
-                      id="prof-game"
-                      className="field-line"
-                      value={editForm.favoriteGame}
-                      onChange={(e) => setEditForm({ ...editForm, favoriteGame: e.target.value })}
-                    />
-                  </div>
-                  <div className="field-stack">
-                    <label className="field-label" htmlFor="prof-bio">Bio / Motto</label>
-                    <input
-                      id="prof-bio"
-                      className="field-line"
-                      value={editForm.bio}
-                      onChange={(e) => setEditForm({ ...editForm, bio: e.target.value })}
-                    />
-                  </div>
-                </div>
-                <button type="submit" className="action-primary">Save Profile</button>
-              </form>
-            </div>
-          </section>
-        </div>
-      </div>
 
       {/* Private Profile Veil vs Open Stats & Activity */}
       {!canViewProfileDetails ? (
@@ -1625,6 +1575,24 @@ export default function ProfilePage() {
           />
         </div>
       </section>
+      )}
+
+      {editing && isOwnProfile && (
+        <EditProfileModal
+          key={member.discordId}
+          member={member}
+          combinedRank={standing?.combinedRank || 1}
+          effectiveTier={effectiveTier}
+          hasGodBadge={hasGodBadge}
+          memberStatus={memberStatus}
+          memberRep={memberRep}
+          staffRecord={staffRecord}
+          unlockedTitleObjects={unlockedTitleObjects}
+          getTitleById={getTitleById}
+          onSaveProfile={updateMemberProfile}
+          onOpenShop={() => navigate('shop')}
+          onClose={() => setEditing(false)}
+        />
       )}
     </div>
   );

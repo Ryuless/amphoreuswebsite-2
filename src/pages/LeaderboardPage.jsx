@@ -280,94 +280,116 @@ export default function LeaderboardPage() {
           </div>
 
           <div className="ledger-table-wrap desktop-ledger-only">
-            <table className="ledger-table">
-              <thead>
-                <tr>
-                  <th>Rank</th>
-                  <th>Citizen</th>
-                  <th>Order</th>
-                  <th>Level</th>
-                  <th>{mode === 'chat' ? 'Chat XP' : mode === 'voice' ? 'Voice XP' : mode === 'level' ? 'Level Progress' : 'Chat & Voice XP'}</th>
-                  <th>Messages</th>
-                  <th>Voice Time</th>
-                  <th>Streak</th>
-                  <th>Primary Game</th>
-                </tr>
-              </thead>
-              <tbody>
+            <div className="ledger-grid-table" role="table" aria-label="Citizen leaderboard">
+              <div role="rowgroup">
+                <div role="row" className="ledger-grid-head">
+                  <div role="columnheader">Rank</div>
+                  <div role="columnheader">Citizen</div>
+                  <div role="columnheader">Order</div>
+                  <div role="columnheader">Level</div>
+                  <div role="columnheader">
+                    {mode === 'chat' ? 'Chat XP' : mode === 'voice' ? 'Voice XP' : mode === 'level' ? 'Level Progress' : 'Chat & Voice XP'}
+                  </div>
+                  <div role="columnheader">Messages</div>
+                  <div role="columnheader">Voice Time</div>
+                  <div role="columnheader">Streak</div>
+                  <div role="columnheader">Primary Game</div>
+                </div>
+              </div>
+              <div role="rowgroup" className="ledger-grid-body">
                 {paginated.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: '32px 12px', color: 'var(--ink-muted)' }}>
-                      Tidak ada user yang cocok dengan filter ini.
-                    </td>
-                  </tr>
+                  <div
+                    role="row"
+                    style={{ textAlign: 'center', padding: '32px 12px', color: 'var(--ink-muted)' }}
+                  >
+                    <div role="cell">Tidak ada user yang cocok dengan filter ini.</div>
+                  </div>
                 ) : (
                   paginated.map((m) => {
-                  const cell = getDivisionCell(m);
-                  const rowStatus = getMemberStatus(m.discordId);
-                  return (
-                    <tr
-                      key={m.id}
-                      className={`clickable-row ${getLeaderboardBannerClass(m)}`}
-                      onClick={() => setSelectedCitizen(m)}
-                    >
-                      <td className="mono" style={{ fontWeight: 600, color: m.modeRank <= 3 ? 'var(--accent-terracotta)' : 'var(--ink-muted)' }}>
-                        {String(m.modeRank).padStart(2, '0')}
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <CosmeticAvatar
-                            member={m}
-                            alt={m.displayName}
-                            size={30}
-                            statusDot={<UserStatusDot status={rowStatus.status} size="sm" />}
-                          />
-                          <div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                              <span className={getNameEffectClass(m)} style={{ fontWeight: 600 }}>{m.displayName}</span>
-                              {getTitleById(m.equippedTitleId) && (
-                                <TitleChip title={getTitleById(m.equippedTitleId)} compact />
-                              )}
-                            </div>
-                            <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                              @{m.username}
+                    const cell = getDivisionCell(m);
+                    const rowStatus = getMemberStatus(m.discordId);
+                    return (
+                      <div
+                        key={m.id}
+                        role="row"
+                        tabIndex={0}
+                        className={`ledger-grid-row clickable-row ${getLeaderboardBannerClass(m)}`}
+                        onClick={() => setSelectedCitizen(m)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedCitizen(m);
+                          }
+                        }}
+                      >
+                        <BannerEffectLayer member={m} surface="leaderboard" compact />
+                        <div
+                          role="cell"
+                          className="mono"
+                          style={{ fontWeight: 600, color: m.modeRank <= 3 ? 'var(--accent-terracotta)' : 'var(--ink-muted)' }}
+                        >
+                          {String(m.modeRank).padStart(2, '0')}
+                        </div>
+                        <div role="cell" style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                            <CosmeticAvatar
+                              member={m}
+                              alt={m.displayName}
+                              size={34}
+                              statusDot={<UserStatusDot status={rowStatus.status} size="sm" />}
+                            />
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <span className={getNameEffectClass(m)} style={{ fontWeight: 600 }}>
+                                  {m.displayName}
+                                </span>
+                                {getTitleById(m.equippedTitleId) && (
+                                  <TitleChip title={getTitleById(m.equippedTitleId)} compact />
+                                )}
+                              </div>
+                              <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                                @{m.username}
+                              </div>
                             </div>
                           </div>
                         </div>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', alignItems: 'flex-start' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                            <GodBadge hasGodRole={m.hasGodRole} tier={m.tier} compact />
-                            <TierBadge tier={m.tier} />
+                        <div role="cell">
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', alignItems: 'flex-start' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <GodBadge hasGodRole={m.hasGodRole} tier={m.tier} compact />
+                              <TierBadge tier={m.tier} />
+                            </div>
+                            <ReputationBadge reputation={m.reputation ?? 0} showScore={false} />
                           </div>
-                          <ReputationBadge reputation={m.reputation ?? 0} showScore={false} />
                         </div>
-                      </td>
-                      <td className="mono">LV {m.level}</td>
-                      <td>
-                        <div className="mono" style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '5px' }}>
-                          {cell.primaryText}
-                          {cell.subText && (
-                            <span style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', fontWeight: 500, marginLeft: '6px' }}>
-                              ({cell.subText})
-                            </span>
-                          )}
+                        <div role="cell" className="mono">LV {m.level}</div>
+                        <div role="cell" style={{ minWidth: 0 }}>
+                          <div className="mono" style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '5px' }}>
+                            {cell.primaryText}
+                            {cell.subText && (
+                              <span style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', fontWeight: 500, marginLeft: '6px' }}>
+                                ({cell.subText})
+                              </span>
+                            )}
+                          </div>
+                          <div className="xp-track">
+                            <div className="xp-fill" style={{ width: `${cell.pct}%` }} />
+                          </div>
                         </div>
-                        <div className="xp-track">
-                          <div className="xp-fill" style={{ width: `${cell.pct}%` }} />
+                        <div role="cell" className="mono">{(m.messages || 0).toLocaleString()}</div>
+                        <div role="cell" className="mono">
+                          {Math.floor((m.voiceMinutes || 0) / 60)}h {(m.voiceMinutes || 0) % 60}m
                         </div>
-                      </td>
-                      <td className="mono">{(m.messages || 0).toLocaleString()}</td>
-                      <td className="mono">{Math.floor((m.voiceMinutes || 0) / 60)}h {(m.voiceMinutes || 0) % 60}m</td>
-                      <td className="mono">{m.streakDays || 1}d</td>
-                      <td style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem' }}>{m.favoriteGame}</td>
-                    </tr>
-                  );
-                })
+                        <div role="cell" className="mono">{m.streakDays || 1}d</div>
+                        <div role="cell" style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem' }}>
+                          {m.favoriteGame}
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
-              </tbody>
-            </table>
+              </div>
+            </div>
           </div>
 
           <div className="mobile-ledger-list" role="list" aria-label="Leaderboard mobile list">
