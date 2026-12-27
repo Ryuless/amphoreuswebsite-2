@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Bell, Check, ChevronDown } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { Reveal } from '../components/MotionPrimitives';
+import RetentionCountdown from '../components/RetentionCountdown';
 import TierBadge from '../components/TierBadge';
 
 const CATEGORIES = ['All', 'Voice & XP', 'Lore & Talk', 'Games Co-op', 'Council'];
@@ -101,7 +102,8 @@ export default function AgendaPage() {
                         {isLive ? 'ACTIVE NOW | ' : ''}
                         {slot.dayLabel.toUpperCase()} | {slot.dateISO} | {slot.timeRange}
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        <RetentionCountdown item={slot} compact />
                         <TierBadge tier={slot.hostTier} />
                         <ChevronDown
                           size={16}
@@ -123,6 +125,11 @@ export default function AgendaPage() {
 
                     <div className={`accordion-body ${isOpen ? 'open' : ''}`}>
                       <div className="accordion-inner">
+                        {slot.imageUrl && (
+                          <div className="plate-frame media-article-frame">
+                            <img src={slot.imageUrl} alt={slot.title} referrerPolicy="no-referrer" />
+                          </div>
+                        )}
                         <p style={{ color: 'var(--ink-secondary)', marginTop: '14px', maxWidth: '66ch', lineHeight: 1.68 }}>
                           {slot.description}
                         </p>

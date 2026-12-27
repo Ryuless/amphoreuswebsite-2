@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { getPublicSiteUrl, isPublicDiscordUrl } from '../botConfigStore.js';
 
 export const EMBED_COLORS = {
@@ -22,6 +22,38 @@ export const TIER_CRESTS = {
 
 export function filterPublicUrl(rawUrl) {
   return isPublicDiscordUrl(rawUrl) ? String(rawUrl) : null;
+}
+
+/**
+ * Converts either a public HTTP(S) image URL or a stored base64 Data URL (`data:image/...;base64,...`)
+ * into Discord Embed image input + AttachmentBuilder files if needed.
+ */
+export function prepareDiscordMedia(rawUrl, filePrefix = 'amphoreus-media') {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) {
+    return { imageUrl: null, files: [], isDataUpload: false };
+  }
+  const dataMatch = clean.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/i);
+  if (dataMatch) {
+    try {
+      const extRaw = dataMatch[1].toLowerCase();
+      const ext = extRaw === 'jpeg' ? 'jpg' : extRaw;
+      const buf = Buffer.from(dataMatch[2], 'base64');
+      if (buf.length > 0 && buf.length <= 7.5 * 1024 * 1024) {
+        const safePrefix = String(filePrefix || 'amphoreus-media').replace(/[^a-z0-9_-]/gi, '') || 'media';
+        const fileName = `${safePrefix}.${ext}`;
+        return {
+          imageUrl: `attachment://${fileName}`,
+          files: [new AttachmentBuilder(buf, { name: fileName })],
+          isDataUpload: true,
+        };
+      }
+    } catch {
+      return { imageUrl: null, files: [], isDataUpload: true };
+    }
+  }
+  const pub = filterPublicUrl(clean);
+  return { imageUrl: pub, files: [], isDataUpload: false };
 }
 
 export const DISCORD_LOGO_PATH = '/amphoreus-bot-icon.png';
@@ -250,7 +282,9 @@ export function createAmphoreusEmbed({
     embed.setThumbnail(safeThumb);
   }
 
-  const safeImg = filterPublicUrl(imageUrl);
+  const safeImg = String(imageUrl || '').startsWith('attachment://')
+    ? String(imageUrl)
+    : filterPublicUrl(imageUrl);
   if (safeImg) {
     embed.setImage(safeImg);
   }

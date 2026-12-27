@@ -4,6 +4,7 @@ import { useAmphoreus } from '../context/AmphoreusContext';
 import { GOD_HIERARCHY } from '../data/seedData';
 import { DISCORD_CONFIG } from '../utils/discordAuth';
 import { AnimatedNumber, ChaliceAstrolabe, FilmstripTrack, Reveal } from '../components/MotionPrimitives';
+import RetentionCountdown from '../components/RetentionCountdown';
 import TierBadge from '../components/TierBadge';
 
 function useLiveCountdown(targetIso) {
@@ -57,7 +58,7 @@ export default function HomePage() {
   } = useAmphoreus();
 
   const [selectedTierId, setSelectedTierId] = useState('Primodial');
-  const [expandedDispatchId, setExpandedDispatchId] = useState(announcements[0]?.id || null);
+  const [expandedDispatchId, setExpandedDispatchId] = useState(null);
   const [activeEventIdx, setActiveEventIdx] = useState(0);
   const [homeLbMode, setHomeLbMode] = useState('both');
 
@@ -268,13 +269,24 @@ export default function HomePage() {
             ) : (
               announcements.slice(0, 4).map((item, idx) => {
                 const isOpen = expandedDispatchId === item.id;
+                const toggleRow = () => setExpandedDispatchId(isOpen ? null : item.id);
+                const snippetText = String(item.body || '').replace(/\s+/g, ' ').trim();
                 return (
                   <Reveal key={item.id} delay={idx * 70}>
                     <article
                       className="stream-row interactive"
-                      onClick={() => setExpandedDispatchId(isOpen ? null : item.id)}
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={isOpen}
+                      onClick={toggleRow}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleRow();
+                        }
+                      }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px 14px', flexWrap: 'wrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                           <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}>
                             {item.priority === 'pinned' ? `PINNED ${item.category.toUpperCase()}` : item.category.toUpperCase()}
@@ -283,10 +295,12 @@ export default function HomePage() {
                             {formatShortDate(item.createdAt)}
                           </span>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                          <RetentionCountdown item={item} compact />
                           <TierBadge tier={item.authorTier} />
                           <ChevronDown
                             size={16}
+                            aria-hidden="true"
                             style={{
                               transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)',
                               transition: 'transform 0.3s ease',
@@ -298,8 +312,19 @@ export default function HomePage() {
 
                       <h3 style={{ fontSize: '1.7rem', marginTop: '8px', lineHeight: 1.1 }}>{item.title}</h3>
 
+                      {!isOpen && snippetText && (
+                        <p className="dispatch-preview-snippet">
+                          {snippetText}
+                        </p>
+                      )}
+
                       <div className={`accordion-body ${isOpen ? 'open' : ''}`}>
                         <div className="accordion-inner">
+                          {item.imageUrl && (
+                            <div className="plate-frame media-article-frame">
+                              <img src={item.imageUrl} alt={item.title} referrerPolicy="no-referrer" />
+                            </div>
+                          )}
                           <p style={{ color: 'var(--ink-secondary)', marginTop: '12px', whiteSpace: 'pre-line', lineHeight: 1.7 }}>
                             {item.body}
                           </p>
@@ -350,15 +375,16 @@ export default function HomePage() {
               style={{ alignItems: 'center' }}
             >
               <div className="plate-frame" style={{ aspectRatio: '16 / 10' }}>
-                <img src={activeEvent.imageUrl} alt={activeEvent.title} />
+                <img src={activeEvent.imageUrl} alt={activeEvent.title} referrerPolicy="no-referrer" />
               </div>
 
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <span className="mono" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--accent-laurel)' }}>
                     COUNTDOWN {countdownText}
                   </span>
                   <TierBadge tier={activeEvent.hostTier} />
+                  <RetentionCountdown item={activeEvent} compact />
                 </div>
 
                 <h3 style={{ fontSize: '2.7rem', lineHeight: 1.02, marginTop: '12px' }}>{activeEvent.title}</h3>
@@ -444,7 +470,7 @@ export default function HomePage() {
                   onClick={() => navigate('galery')}
                 >
                   <div className="plate-frame" style={{ aspectRatio: '4 / 3' }}>
-                    <img src={plate.imageUrl} alt={plate.title} loading="lazy" draggable={false} />
+                    <img src={plate.imageUrl} alt={plate.title} loading="lazy" referrerPolicy="no-referrer" draggable={false} />
                   </div>
                   <figcaption style={{ paddingTop: '14px', borderBottom: '1px solid var(--rule-hairline)', paddingBottom: '14px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -453,11 +479,14 @@ export default function HomePage() {
                         <Heart size={13} /> {plate.likes}
                       </span>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px', gap: '8px', flexWrap: 'wrap' }}>
                       <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
                         {plate.category} by {plate.artistName}
                       </span>
-                      <TierBadge tier={plate.artistTier} />
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <RetentionCountdown item={plate} compact />
+                        <TierBadge tier={plate.artistTier} />
+                      </div>
                     </div>
                   </figcaption>
                 </figure>

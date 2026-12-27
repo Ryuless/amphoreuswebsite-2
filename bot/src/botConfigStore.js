@@ -14,6 +14,7 @@ const DEFAULT_CONFIG = {
   voiceXpPerMinute: 12,
   autoSyncAvatars: true,
   autoPostOutbox: true,
+  announcementMentionTarget: 'everyone',
 
   // Activity detection scope (restrict chat/voice XP & stats to selected channels/categories)
   activityScopeEnabled: false,

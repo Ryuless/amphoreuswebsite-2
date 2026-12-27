@@ -282,6 +282,50 @@ function recordBotDbOp({ kind = 'read', collectionName = '', opName = 'read', co
   }
 }
 
+export const UPLOAD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const EXPIRING_COLLECTIONS = new Set(['announcements', 'events', 'agenda', 'gallery']);
+let expiringIndexesReady = false;
+
+function resolveExpiringMs(doc) {
+  if (!doc || typeof doc !== 'object') return null;
+  if (typeof doc.expiresAtMs === 'number' && Number.isFinite(doc.expiresAtMs) && doc.expiresAtMs > 0) {
+    return doc.expiresAtMs;
+  }
+  if (doc.expiresAt) {
+    const ms = new Date(doc.expiresAt).getTime();
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  if (doc.expireAt) {
+    const ms = new Date(doc.expireAt).getTime();
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  const baseRaw = doc.createdAt || doc._syncedMs;
+  if (baseRaw) {
+    const baseMs = typeof baseRaw === 'number' ? baseRaw : new Date(baseRaw).getTime();
+    if (Number.isFinite(baseMs) && baseMs > 0) return baseMs + UPLOAD_RETENTION_MS;
+  }
+  return null;
+}
+
+function buildRetentionStamp(input = {}) {
+  const createdParsed = input?.createdAt ? new Date(input.createdAt).getTime() : NaN;
+  const createdMs = Number.isFinite(createdParsed) && createdParsed > 0 ? createdParsed : Date.now();
+  const explicitExpMs =
+    typeof input?.expiresAtMs === 'number' && Number.isFinite(input.expiresAtMs) && input.expiresAtMs > 0
+      ? input.expiresAtMs
+      : input?.expiresAt
+        ? new Date(input.expiresAt).getTime()
+        : NaN;
+  const expiresAtMs =
+    Number.isFinite(explicitExpMs) && explicitExpMs > 0 ? explicitExpMs : createdMs + UPLOAD_RETENTION_MS;
+  return {
+    createdAt: new Date(createdMs).toISOString(),
+    expiresAtMs,
+    expiresAt: new Date(expiresAtMs).toISOString(),
+    expireAt: new Date(expiresAtMs),
+  };
+}
+
 export async function connectMongoDb() {
   if (!connectPromise) {
     const activeClient = ensureMongoClient();
@@ -289,6 +333,14 @@ export async function connectMongoDb() {
       .connect()
       .then(() => {
         const database = activeClient.db(MONGO_DB_NAME);
+        if (!expiringIndexesReady) {
+          expiringIndexesReady = true;
+          Promise.allSettled(
+            Array.from(EXPIRING_COLLECTIONS).map((colName) =>
+              database.collection(colName).createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 })
+            )
+          ).catch(() => {});
+        }
         return database;
       })
       .catch((err) => {
@@ -463,7 +515,22 @@ function createQueryWrapper(collectionName, state = { filters: [], sorts: [], li
       if (typeof state.limitVal === 'number' && state.limitVal > 0) {
         cursor = cursor.limit(state.limitVal);
       }
-      const rawDocs = await cursor.toArray();
+      let rawDocs = await cursor.toArray();
+      if (EXPIRING_COLLECTIONS.has(collectionName) && rawDocs.length > 0) {
+        const nowMs = Date.now();
+        const expiredIds = [];
+        rawDocs = rawDocs.filter((raw) => {
+          const expMs = resolveExpiringMs(raw);
+          if (expMs && expMs <= nowMs) {
+            if (raw._id !== undefined) expiredIds.push(raw._id);
+            return false;
+          }
+          return true;
+        });
+        if (expiredIds.length > 0) {
+          col.deleteMany({ _id: { $in: expiredIds } }).catch(() => {});
+        }
+      }
       recordBotDbOp({ kind: 'read', collectionName, opName: 'find', count: 1, latencyMs: Date.now() - t0 });
       const docs = rawDocs.map((raw) => makeDocSnapshot(collectionName, String(raw._id), raw));
       return {
@@ -620,17 +687,37 @@ function createDocRef(collectionName, docId) {
           const ops = compileMergeUpdate(data);
           ops.$set.id = cleanId;
           ops.$set._syncedMs = Date.now();
+          const setOnInsert = {};
+          if (EXPIRING_COLLECTIONS.has(collectionName)) {
+            const ret = buildRetentionStamp(data || {});
+            const hasExplicitExp =
+              (typeof ops.$set.expiresAtMs === 'number' && ops.$set.expiresAtMs > 0) || Boolean(ops.$set.expiresAt);
+            if (hasExplicitExp) {
+              ops.$set.expiresAtMs = ret.expiresAtMs;
+              ops.$set.expiresAt = ret.expiresAt;
+              ops.$set.expireAt = ret.expireAt;
+              if (!ops.$set.createdAt) setOnInsert.createdAt = ret.createdAt;
+            } else {
+              if (!ops.$set.createdAt) setOnInsert.createdAt = ret.createdAt;
+              setOnInsert.expiresAtMs = ret.expiresAtMs;
+              setOnInsert.expiresAt = ret.expiresAt;
+              setOnInsert.expireAt = ret.expireAt;
+            }
+          }
           const updateDoc = {};
           if (Object.keys(ops.$set).length > 0) updateDoc.$set = ops.$set;
           if (Object.keys(ops.$inc).length > 0) updateDoc.$inc = ops.$inc;
           if (Object.keys(ops.$unset).length > 0) updateDoc.$unset = ops.$unset;
+          if (Object.keys(setOnInsert).length > 0) updateDoc.$setOnInsert = setOnInsert;
           await col.updateOne({ _id: cleanId }, updateDoc, { upsert: true });
         } else {
           const replacement = resolveDocForReplace(data || {});
+          const retention = EXPIRING_COLLECTIONS.has(collectionName) ? buildRetentionStamp(replacement) : {};
           await col.replaceOne(
             { _id: cleanId },
             {
               ...replacement,
+              ...retention,
               _id: cleanId,
               id: cleanId,
               _syncedMs: Date.now(),

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Columns3, Heart, LayoutGrid, Plus, Search, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import CustomSelect from '../components/CustomSelect';
+import ImageUploadField from '../components/ImageUploadField';
 import ModalPortal from '../components/ModalPortal';
 import { FilmstripTrack, Reveal } from '../components/MotionPrimitives';
+import RetentionCountdown from '../components/RetentionCountdown';
 import TierBadge from '../components/TierBadge';
 
 const CATEGORIES = ['All', 'Fanart', 'In-Game', 'Lore', 'Community'];
@@ -177,7 +179,7 @@ export default function GaleryPage() {
                       style={{ aspectRatio: '4 / 5' }}
                       onClick={() => setSelectedId(plate.id)}
                     >
-                      <img src={plate.imageUrl} alt={plate.title} draggable={false} />
+                      <img src={plate.imageUrl} alt={plate.title} referrerPolicy="no-referrer" draggable={false} />
                     </div>
                     <div style={{ paddingTop: '14px', borderBottom: '1px solid var(--rule-hairline)', paddingBottom: '14px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -198,11 +200,14 @@ export default function GaleryPage() {
                           {plate.likes || 0}
                         </button>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px', gap: '8px', flexWrap: 'wrap' }}>
                         <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
                           {plate.category} by {plate.artistName}
                         </span>
                         <TierBadge tier={plate.artistTier} />
+                      </div>
+                      <div style={{ marginTop: '6px' }}>
+                        <RetentionCountdown item={plate} compact />
                       </div>
                     </div>
                   </article>
@@ -225,7 +230,7 @@ export default function GaleryPage() {
                         onKeyDown={(e) => e.key === 'Enter' && setSelectedId(plate.id)}
                         style={{ cursor: 'zoom-in' }}
                       >
-                        <img src={plate.imageUrl} alt={plate.title} loading="lazy" />
+                        <img src={plate.imageUrl} alt={plate.title} loading="lazy" referrerPolicy="no-referrer" />
                       </div>
                       <div style={{ paddingTop: '14px', borderBottom: '1px solid var(--rule-hairline)', paddingBottom: '16px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px' }}>
@@ -256,7 +261,10 @@ export default function GaleryPage() {
                           <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
                             {plate.category} by {plate.artistName}
                           </span>
-                          <TierBadge tier={plate.artistTier} />
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <RetentionCountdown item={plate} compact />
+                            <TierBadge tier={plate.artistTier} />
+                          </div>
                         </div>
                       </div>
                     </article>
@@ -274,9 +282,12 @@ export default function GaleryPage() {
             <div className="lightbox-frame" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', gap: '16px' }}>
               <div>
-                <span className="mono" style={{ fontSize: '0.74rem', color: '#deb162' }}>
-                  {selectedPlate.category} by {selectedPlate.artistHandle}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <span className="mono" style={{ fontSize: '0.74rem', color: '#deb162' }}>
+                    {selectedPlate.category} by {selectedPlate.artistHandle}
+                  </span>
+                  <RetentionCountdown item={selectedPlate} />
+                </div>
                 <h2 style={{ fontSize: '2.1rem', color: 'var(--ink-on-dark)' }}>{selectedPlate.title}</h2>
               </div>
 
@@ -303,6 +314,7 @@ export default function GaleryPage() {
               <img
                 src={selectedPlate.imageUrl}
                 alt={selectedPlate.title}
+                referrerPolicy="no-referrer"
                 style={{
                   width: zoomed ? '145%' : '100%',
                   maxHeight: zoomed ? 'none' : '68vh',
@@ -384,19 +396,7 @@ export default function GaleryPage() {
                     options={CATEGORIES.filter((c) => c !== 'All')}
                   />
                 </div>
-                <div className="field-stack">
-                  <label className="field-label" htmlFor="gal-url">Image URL</label>
-                  <input
-                    id="gal-url"
-                    required
-                    type="url"
-                    className="field-line"
-                    value={form.imageUrl}
-                    onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-                    placeholder="https://..."
-                  />
-                </div>
-                <div className="field-stack">
+                <div className="field-stack" style={{ gridColumn: '1 / -1' }}>
                   <label className="field-label" htmlFor="gal-cap">Caption</label>
                   <input
                     id="gal-cap"
@@ -408,13 +408,26 @@ export default function GaleryPage() {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px', flexWrap: 'wrap' }}>
-                <button type="button" className="action-subtle" onClick={() => setShowSubmit(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="action-primary">
-                  Publish Plate
-                </button>
+              <ImageUploadField
+                id="gal-url"
+                required
+                label="Gambar Karya"
+                value={form.imageUrl}
+                onChange={(val) => setForm({ ...form, imageUrl: val })}
+              />
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginTop: '20px', flexWrap: 'wrap' }}>
+                <span className="adm-retention-note mono">
+                  Karya otomatis terhapus dalam 30 hari.
+                </span>
+                <div style={{ display: 'flex', gap: '12px' }}>
+                  <button type="button" className="action-subtle" onClick={() => setShowSubmit(false)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="action-primary">
+                    Publish Plate
+                  </button>
+                </div>
               </div>
             </form>
             </div>

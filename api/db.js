@@ -20,6 +20,51 @@ const ALLOWED_COLLECTIONS = new Set([
   'system',
 ]);
 
+const EXPIRING_COLLECTIONS = new Set(['announcements', 'events', 'agenda', 'gallery']);
+const UPLOAD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+function resolveUploadedDocExpiryMs(doc) {
+  if (!doc || typeof doc !== 'object') return null;
+  if (typeof doc.expiresAtMs === 'number' && Number.isFinite(doc.expiresAtMs) && doc.expiresAtMs > 0) {
+    return doc.expiresAtMs;
+  }
+  if (doc.expiresAt) {
+    const ms = new Date(doc.expiresAt).getTime();
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  if (doc.expireAt) {
+    const ms = new Date(doc.expireAt).getTime();
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  const baseRaw = doc.createdAt || doc._syncedMs;
+  if (baseRaw) {
+    const baseMs = typeof baseRaw === 'number' ? baseRaw : new Date(baseRaw).getTime();
+    if (Number.isFinite(baseMs) && baseMs > 0) {
+      return baseMs + UPLOAD_RETENTION_MS;
+    }
+  }
+  return null;
+}
+
+function computeRetentionWindow(input = {}) {
+  const createdParsed = input?.createdAt ? new Date(input.createdAt).getTime() : NaN;
+  const createdMs = Number.isFinite(createdParsed) && createdParsed > 0 ? createdParsed : Date.now();
+  const explicitExpMs =
+    typeof input?.expiresAtMs === 'number' && Number.isFinite(input.expiresAtMs) && input.expiresAtMs > 0
+      ? input.expiresAtMs
+      : input?.expiresAt
+        ? new Date(input.expiresAt).getTime()
+        : NaN;
+  const expiresAtMs =
+    Number.isFinite(explicitExpMs) && explicitExpMs > 0 ? explicitExpMs : createdMs + UPLOAD_RETENTION_MS;
+  return {
+    createdAt: new Date(createdMs).toISOString(),
+    expiresAtMs,
+    expiresAt: new Date(expiresAtMs).toISOString(),
+    expireAt: new Date(expiresAtMs),
+  };
+}
+
 const JAK_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Jakarta',
   year: 'numeric',
@@ -251,6 +296,9 @@ async function getDatabase(forceReconnect = false) {
             database.collection('chatMessages').createIndex({ threadId: 1 }),
             database.collection('chatThreads').createIndex({ participants: 1 }),
             database.collection('botOutbox').createIndex({ status: 1 }),
+            ...Array.from(EXPIRING_COLLECTIONS).map((col) =>
+              database.collection(col).createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 })
+            ),
           ]).catch(() => {});
         }
         return database;
@@ -388,6 +436,7 @@ function normalizeDoc(raw) {
   const copy = { ...raw };
   const id = String(copy._id ?? copy.id ?? '');
   delete copy._id;
+  delete copy.expireAt;
   return { id, ...copy };
 }
 
@@ -450,11 +499,40 @@ function invalidateQueryCache(collectionName = '') {
 async function runSingleSyncQuery(database, item) {
   const colName = assertAllowedCollection(item.collection);
   const col = database.collection(colName);
+  const isExpiringCol = EXPIRING_COLLECTIONS.has(colName);
+  const nowMs = Date.now();
+
+  const filterAndPurgeExpired = (docs) => {
+    if (!isExpiringCol || !Array.isArray(docs) || docs.length === 0) return docs;
+    const active = [];
+    const expiredIds = [];
+    for (const d of docs) {
+      const expMs = resolveUploadedDocExpiryMs(d);
+      if (expMs && expMs <= nowMs) {
+        if (d._id !== undefined) expiredIds.push(d._id);
+      } else {
+        active.push(d);
+      }
+    }
+    if (expiredIds.length > 0) {
+      col.deleteMany({ _id: { $in: expiredIds } }).catch(() => {});
+      invalidateQueryCache(colName);
+    }
+    return active;
+  };
 
   if (item.type === 'doc') {
     const docId = String(item.docId || '').trim();
     if (!docId) return null;
     const raw = await col.findOne({ _id: docId });
+    if (isExpiringCol && raw) {
+      const expMs = resolveUploadedDocExpiryMs(raw);
+      if (expMs && expMs <= nowMs) {
+        col.deleteOne({ _id: docId }).catch(() => {});
+        invalidateQueryCache(colName);
+        return null;
+      }
+    }
     return normalizeDoc(raw);
   }
 
@@ -463,7 +541,7 @@ async function runSingleSyncQuery(database, item) {
       return [];
     }
     const filter = buildWhereFilter(item.field, item.op || '==', item.value);
-    const docs = await col.find(filter).toArray();
+    const docs = filterAndPurgeExpired(await col.find(filter).toArray());
     return docs.map((d) => ({ ...normalizeDoc(d), _hasPendingWrites: false }));
   }
 
@@ -472,7 +550,7 @@ async function runSingleSyncQuery(database, item) {
     const key = item.sortField === 'id' ? '_id' : item.sortField;
     cursor = cursor.sort({ [key]: String(item.sortDir || 'desc').toLowerCase() === 'asc' ? 1 : -1 });
   }
-  const docs = await cursor.toArray();
+  const docs = filterAndPurgeExpired(await cursor.toArray());
   return docs.map((d) => normalizeDoc(d));
 }
 
@@ -1051,13 +1129,15 @@ export default async function handler(req, res) {
       const cleanData = resolveFieldSentinels(body.data || {});
       const id = String(cleanData.id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       const nowIso = new Date().toISOString();
+      const retentionFields = EXPIRING_COLLECTIONS.has(colName) ? computeRetentionWindow(cleanData) : {};
       await database.collection(colName).replaceOne(
         { _id: id },
         {
           ...cleanData,
+          ...retentionFields,
           _id: id,
           id,
-          createdAt: cleanData.createdAt || nowIso,
+          createdAt: retentionFields.createdAt || cleanData.createdAt || nowIso,
           _serverSyncedAt: nowIso,
           _syncedMs: Date.now(),
         },
@@ -1083,10 +1163,32 @@ export default async function handler(req, res) {
       ops.$set.id = docId;
       ops.$set._serverSyncedAt = nowIso;
       ops.$set._syncedMs = Date.now();
+
+      const setOnInsert = {};
+      if (EXPIRING_COLLECTIONS.has(colName)) {
+        const ret = computeRetentionWindow(body.data || {});
+        const hasExplicitExp =
+          (typeof ops.$set.expiresAtMs === 'number' && ops.$set.expiresAtMs > 0) || Boolean(ops.$set.expiresAt);
+        if (hasExplicitExp) {
+          ops.$set.expiresAtMs = ret.expiresAtMs;
+          ops.$set.expiresAt = ret.expiresAt;
+          ops.$set.expireAt = ret.expireAt;
+          if (!ops.$set.createdAt) {
+            setOnInsert.createdAt = ret.createdAt;
+          }
+        } else {
+          if (!ops.$set.createdAt) setOnInsert.createdAt = ret.createdAt;
+          setOnInsert.expiresAtMs = ret.expiresAtMs;
+          setOnInsert.expiresAt = ret.expiresAt;
+          setOnInsert.expireAt = ret.expireAt;
+        }
+      }
+
       const updateDoc = {};
       if (Object.keys(ops.$set).length > 0) updateDoc.$set = ops.$set;
       if (Object.keys(ops.$inc).length > 0) updateDoc.$inc = ops.$inc;
       if (Object.keys(ops.$unset).length > 0) updateDoc.$unset = ops.$unset;
+      if (Object.keys(setOnInsert).length > 0) updateDoc.$setOnInsert = setOnInsert;
       await database.collection(colName).updateOne({ _id: docId }, updateDoc, { upsert: true });
       invalidateQueryCache(colName);
       if (!(colName === 'system' && docId === 'dbMetrics')) {

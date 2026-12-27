@@ -29,28 +29,59 @@ export default function HeaderShell() {
   } = useAmphoreus();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [pillStyle, setPillStyle] = useState({ left: 0, width: 0, opacity: 0 });
   const headerRef = useRef(null);
   const navRef = useRef(null);
+  const menuBtnRef = useRef(null);
   const linkRefs = useRef({});
 
   useEffect(() => {
     if (!mobileMenuOpen) return undefined;
     const onPointerDown = (e) => {
-      if (headerRef.current && !headerRef.current.contains(e.target)) {
+      if (
+        !navRef.current?.contains(e.target) &&
+        !menuBtnRef.current?.contains(e.target)
+      ) {
         setMobileMenuOpen(false);
       }
     };
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') setMobileMenuOpen(false);
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+        menuBtnRef.current?.focus();
+      }
+    };
+    const onResize = () => {
+      if (window.innerWidth > 1360) setMobileMenuOpen(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onResize);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResize);
     };
   }, [mobileMenuOpen]);
+
+  const closeAllHeaderMenus = () => {
+    setMobileMenuOpen(false);
+    setProfileMenuOpen(false);
+  };
+
+  const handleProfileOpenChange = (nextOpen) => {
+    if (nextOpen) setMobileMenuOpen(false);
+    setProfileMenuOpen(Boolean(nextOpen));
+  };
+
+  const toggleMobileMenu = () => {
+    setMobileMenuOpen((prev) => {
+      const next = !prev;
+      if (next) setProfileMenuOpen(false);
+      return next;
+    });
+  };
 
   const updatePill = useCallback(() => {
     const activeEl = linkRefs.current[activePage];
@@ -81,7 +112,7 @@ export default function HeaderShell() {
 
   const handleNav = (id) => {
     navigate(id);
-    setMobileMenuOpen(false);
+    closeAllHeaderMenus();
   };
 
   return (
@@ -134,7 +165,10 @@ export default function HeaderShell() {
           <button
             type="button"
             className={`icon-action has-badge ${totalUnreadChatMessages > 0 ? 'is-unread' : ''}`}
-            onClick={() => openChatWithUser()}
+            onClick={() => {
+              closeAllHeaderMenus();
+              openChatWithUser();
+            }}
             aria-label={
               totalUnreadChatMessages > 0
                 ? `Buka Live Chat (${totalUnreadChatMessages} pesan belum dibaca)`
@@ -160,7 +194,10 @@ export default function HeaderShell() {
           <button
             type="button"
             className="icon-action settings-trigger"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => {
+              closeAllHeaderMenus();
+              setSettingsOpen(true);
+            }}
             aria-label="Open Website Settings"
             title="Pengaturan Website & Tema"
           >
@@ -170,7 +207,10 @@ export default function HeaderShell() {
           <button
             type="button"
             className="icon-action"
-            onClick={() => setCommandPaletteOpen(true)}
+            onClick={() => {
+              closeAllHeaderMenus();
+              setCommandPaletteOpen(true);
+            }}
             aria-label="Search users and pages"
             title="Cari User, Friendlist & Halaman (Ctrl+K)"
           >
@@ -178,12 +218,15 @@ export default function HeaderShell() {
           </button>
 
           {currentUser ? (
-            <ProfileDropdown />
+            <ProfileDropdown open={profileMenuOpen} onOpenChange={handleProfileOpenChange} />
           ) : (
             <button
               type="button"
               className="action-primary header-login-btn"
-              onClick={() => setAuthModalOpen(true)}
+              onClick={() => {
+                closeAllHeaderMenus();
+                setAuthModalOpen(true);
+              }}
             >
               <LogIn size={13} className="header-login-icon" aria-hidden="true" />
               <span className="header-login-full">Login Discord</span>
@@ -192,9 +235,10 @@ export default function HeaderShell() {
           )}
 
           <button
+            ref={menuBtnRef}
             type="button"
             className="mobile-menu-btn icon-action"
-            onClick={() => setMobileMenuOpen((v) => !v)}
+            onClick={toggleMobileMenu}
             aria-label="Toggle navigation menu"
             aria-expanded={mobileMenuOpen}
           >

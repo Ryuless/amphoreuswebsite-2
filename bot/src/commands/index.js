@@ -26,6 +26,7 @@ import {
   buildGalleryEmbed,
   publishBotLog,
   publishStatusHeartbeat,
+  resolveAnnouncementMentionPayload,
 } from '../websiteBridge.js';
 import {
   EMBED_COLORS,
@@ -40,6 +41,7 @@ import {
   filterPublicUrl,
   formatLevelProgress,
   formatTierCrest,
+  prepareDiscordMedia,
 } from '../ui/amphoreusEmbeds.js';
 import {
   getDayKey,
@@ -1815,12 +1817,19 @@ export async function handleSlashCommand(interaction) {
 
     const id = `ann-${Date.now()}`;
     const pingRole = interaction.options.getRole('ping_role');
+    const resolvedMentionTarget = pingRole
+      ? pingRole.id === interaction.guildId
+        ? 'everyone'
+        : pingRole.id
+      : cfg.announcementMentionTarget || 'everyone';
+    const mentionOpts = resolveAnnouncementMentionPayload(resolvedMentionTarget, interaction.guild);
     const ann = {
       id,
       title: interaction.options.getString('title', true),
       body: interaction.options.getString('body', true),
       category: interaction.options.getString('category') || 'Decree',
       priority: interaction.options.getBoolean('pinned') ? 'pinned' : 'normal',
+      mentionTarget: resolvedMentionTarget,
       authorName: interaction.member.displayName || interaction.user.username,
       authorTier: resolveGodTierFromMember(interaction.member, cfg.roles),
       authorAvatar: getMemberAvatarUrl(interaction.member, interaction.user),
@@ -1835,10 +1844,12 @@ export async function handleSlashCommand(interaction) {
 
     const targetChannelId = getChannelId('announcements');
     let broadcastNote = 'Pengumuman tersinkronisasi ke MongoDB & halaman Announcement website.';
+    let sentCrossChannel = false;
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
       if (ch && ch.isTextBased()) {
-        await ch.send({ content: pingRole ? `<@&${pingRole.id}>` : undefined, embeds: [embed] });
+        await ch.send({ ...mentionOpts, embeds: [embed] });
+        sentCrossChannel = true;
         broadcastNote = `Dikirim ke <#${targetChannelId}> dan disinkronkan ke website.`;
       }
     }
@@ -1851,7 +1862,7 @@ export async function handleSlashCommand(interaction) {
     });
 
     await interaction.editReply({
-      content: pingRole ? `<@&${pingRole.id}>` : undefined,
+      ...(sentCrossChannel ? {} : mentionOpts),
       embeds: [confirmEmbed, embed],
       ...(row ? { components: [row] } : {}),
     });
@@ -1887,19 +1898,23 @@ export async function handleSlashCommand(interaction) {
         return `◆ \`#${idx + 1}\` **${g.title}** · \`${g.category}\`\n• Seniman: **${g.artistName}** (\`${g.artistHandle}\`)`;
       });
 
-      const firstImg = filterPublicUrl(snap.docs[0]?.data()?.imageUrl);
+      const firstMedia = prepareDiscordMedia(snap.docs[0]?.data()?.imageUrl, 'gallery-latest');
       const embed = createAmphoreusEmbed({
         section: 'Visual Archive',
         color: EMBED_COLORS.GOLD,
         title: 'Kurasi Karya Terbaru · Amphoreus Galery',
         description: lines.join('\n\n'),
-        imageUrl: firstImg,
-        withLogoThumbnail: !firstImg,
+        imageUrl: firstMedia.imageUrl,
+        withLogoThumbnail: !firstMedia.imageUrl,
         pagePath: 'galery',
-        footerText: 'Amphoreus Curated Plates · Live Archive',
+        footerText: 'Amphoreus Curated Plates · Live Archive · Aktif 30 Hari',
       });
 
-      await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
+      await interaction.editReply({
+        embeds: [embed],
+        ...(firstMedia.files.length > 0 ? { files: firstMedia.files } : {}),
+        ...(row ? { components: [row] } : {}),
+      });
       return;
     }
 

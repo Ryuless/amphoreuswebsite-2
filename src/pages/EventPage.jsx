@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Calendar, Check, ChevronDown, MapPin, Users } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { Reveal } from '../components/MotionPrimitives';
+import RetentionCountdown from '../components/RetentionCountdown';
 import TierBadge from '../components/TierBadge';
 
 const CATEGORIES = ['All', 'Tournament', 'Symposium', 'Exhibition'];
@@ -73,15 +74,16 @@ export default function EventPage() {
           <div className="wrap">
             <div className="sticky-split" style={{ alignItems: 'center' }}>
               <div className="plate-frame" style={{ aspectRatio: '16 / 10' }}>
-                <img src={featured.imageUrl} alt={featured.title} />
+                <img src={featured.imageUrl} alt={featured.title} referrerPolicy="no-referrer" />
               </div>
 
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--accent-laurel)' }}>
                     {featured.status === 'live' ? 'ACTIVE SESSION' : `STARTS IN ${countdown}`}
                   </span>
                   <TierBadge tier={featured.hostTier} />
+                  <RetentionCountdown item={featured} />
                 </div>
 
                 <h2 style={{ fontSize: '2.8rem', lineHeight: 1.02, marginTop: '12px' }}>{featured.title}</h2>
@@ -208,9 +210,17 @@ export default function EventPage() {
                         <div className="mono" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
                           {formatEventDate(evt.startsAt)}
                         </div>
+                        <div style={{ marginTop: '6px' }}>
+                          <RetentionCountdown item={evt} compact />
+                        </div>
                       </div>
 
                       <div>
+                        {evt.imageUrl && (
+                          <div className="plate-frame media-inline-banner">
+                            <img src={evt.imageUrl} alt={evt.title} referrerPolicy="no-referrer" />
+                          </div>
+                        )}
                         <h3 style={{ fontSize: '1.75rem', lineHeight: 1.08 }}>{evt.title}</h3>
                         <p style={{ color: 'var(--ink-secondary)', fontSize: '0.92rem', marginTop: '6px' }}>
                           {evt.description}

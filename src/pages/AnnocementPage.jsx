@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, Copy, Pin } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import AmphoreusLogo from '../components/AmphoreusLogo';
+import RetentionCountdown from '../components/RetentionCountdown';
 import TierBadge from '../components/TierBadge';
 
 const CATEGORIES = ['All', 'Decree', 'Community', 'Event', 'System'];
@@ -129,8 +130,9 @@ export default function AnnocementPage() {
                     <h3 style={{ fontSize: '1.55rem', lineHeight: 1.12, marginTop: '8px', color: isSelected ? 'var(--accent-terracotta)' : 'var(--ink-primary)' }}>
                       {item.title}
                     </h3>
-                    <div style={{ marginTop: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '8px', gap: '10px', flexWrap: 'wrap' }}>
                       <TierBadge tier={item.authorTier} />
+                      <RetentionCountdown item={item} compact />
                     </div>
                   </button>
                 );
@@ -144,9 +146,12 @@ export default function AnnocementPage() {
                   <span className="kicker">
                     {activeArticle.priority === 'pinned' ? `Pinned ${activeArticle.category}` : activeArticle.category}
                   </span>
-                  <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                    {formatDate(activeArticle.createdAt)}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <RetentionCountdown item={activeArticle} />
+                    <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                      {formatDate(activeArticle.createdAt)}
+                    </span>
+                  </div>
                 </div>
 
                 <h2 style={{ fontSize: '2.7rem', lineHeight: 1.04, marginTop: '12px' }}>{activeArticle.title}</h2>
@@ -164,6 +169,16 @@ export default function AnnocementPage() {
                     <span>{copied ? 'Copied' : 'Copy Text'}</span>
                   </button>
                 </div>
+
+                {activeArticle.imageUrl && (
+                  <div className="plate-frame media-article-frame">
+                    <img
+                      src={activeArticle.imageUrl}
+                      alt={activeArticle.title}
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+                )}
 
                 <p style={{ marginTop: '20px', whiteSpace: 'pre-line', color: 'var(--ink-secondary)', lineHeight: 1.8, fontSize: '1.02rem' }}>
                   {activeArticle.body}

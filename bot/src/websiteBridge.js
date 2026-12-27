@@ -8,6 +8,7 @@ import {
   createAmphoreusEmbed,
   filterPublicUrl,
   formatTierCrest,
+  prepareDiscordMedia,
 } from './ui/amphoreusEmbeds.js';
 import {
   getActiveGuild,
@@ -47,7 +48,7 @@ const BOOST_PINK = EMBED_COLORS.BOOST;
 
 export { applyEmbedSiteMeta, buildWebLinkRow, filterPublicUrl };
 
-export function buildEventEmbed(evt) {
+export function buildEventEmbed(evt, resolvedImageUrl = null) {
   const attendeesCount = (evt.attendees || []).length;
   const maxSlots = Math.max(1, Number(evt.maxParticipants) || 50);
   const fillPct = Math.round((attendeesCount / maxSlots) * 100);
@@ -72,8 +73,8 @@ export function buildEventEmbed(evt) {
     title: `${statusTag} ${evt.title}`,
     description: evt.description || 'Community gathering in Amphoreus Universe.',
     fields,
-    imageUrl: evt.imageUrl,
-    footerText: `Event ID: ${evt.id || 'live'} · Klik tombol di bawah untuk RSVP`,
+    imageUrl: resolvedImageUrl ?? evt.imageUrl,
+    footerText: `Event ID: ${evt.id || 'live'} · Aktif 30 Hari · Klik tombol untuk RSVP`,
     pagePath: 'event',
   });
 }
@@ -87,29 +88,61 @@ export function buildEventRsvpRow(eventId) {
   );
 }
 
-export function buildAnnouncementEmbed(ann) {
+export function resolveAnnouncementMentionPayload(rawTarget, guild = null) {
+  const target = String(rawTarget ?? '').trim();
+  const normalized = target.toLowerCase();
+  if (!target || normalized === 'everyone' || normalized === '@everyone') {
+    return { content: '@everyone', allowedMentions: { parse: ['everyone'] } };
+  }
+  if (normalized === 'here' || normalized === '@here') {
+    return { content: '@here', allowedMentions: { parse: ['everyone'] } };
+  }
+  if (normalized === 'none' || normalized === 'off' || normalized === 'silent') {
+    return {};
+  }
+  const roleMatch = target.match(/\d{17,22}/);
+  const roleId = roleMatch ? roleMatch[0] : '';
+  if (roleId) {
+    if (guild && roleId === String(guild.id)) {
+      return { content: '@everyone', allowedMentions: { parse: ['everyone'] } };
+    }
+    return { content: `<@&${roleId}>`, allowedMentions: { roles: [roleId] } };
+  }
+  return { content: '@everyone', allowedMentions: { parse: ['everyone'] } };
+}
+
+export function buildAnnouncementEmbed(ann, resolvedImageUrl = null) {
   const isPinned = ann.priority === 'pinned';
+  const catLabel = String(ann.category || 'Announcement').trim();
+  const cleanTags = Array.isArray(ann.tags)
+    ? ann.tags.map((t) => String(t || '').trim().replace(/^#+/, '')).filter(Boolean)
+    : [];
   const tagsLine =
-    Array.isArray(ann.tags) && ann.tags.length > 0
-      ? `\n\n${ann.tags.map((t) => `\`#${t}\``).join('  ')}`
-      : '';
+    cleanTags.length > 0 ? `\n\n${cleanTags.map((t) => `\`#${t}\``).join('  ')}` : '';
+
+  const headerEyebrow = isPinned
+    ? `PINNED · ${catLabel.toUpperCase()}`
+    : `${catLabel.toUpperCase()} · ANNOUNCEMENT`;
+
+  const footerLabel = ann.authorName
+    ? `${ann.authorName} · Amphoreus Broadsheet`
+    : 'Amphoreus Broadsheet · Aktif 30 Hari';
 
   return createAmphoreusEmbed({
-    section: isPinned ? 'Pinned Council Decree' : 'Council Dispatch',
+    section: catLabel,
+    authorName: headerEyebrow,
     color: isPinned ? TERRACOTTA : GOLD,
-    title: isPinned ? `[ PINNED ] ${ann.title}` : ann.title,
-    description: `${ann.body}${tagsLine}`,
-    fields: [
-      { name: '▸ Category', value: `**${ann.category || 'Decree'}**`, inline: true },
-      { name: '▸ Issued By', value: `**${ann.authorName}**\n${formatTierCrest(ann.authorTier, true)}`, inline: true },
-    ],
-    withLogoThumbnail: true,
-    footerText: 'Amphoreus Council Broadsheet · Synced Live',
+    title: String(ann.title || '').trim(),
+    description: `${ann.body || ''}${tagsLine}`,
+    fields: [],
+    imageUrl: resolvedImageUrl ?? ann.imageUrl,
+    withLogoThumbnail: false,
+    footerText: footerLabel,
     pagePath: 'annocement',
   });
 }
 
-export function buildAgendaEmbed(slot) {
+export function buildAgendaEmbed(slot, resolvedImageUrl = null) {
   return createAmphoreusEmbed({
     section: 'Community Agenda',
     color: LAUREL,
@@ -121,12 +154,13 @@ export function buildAgendaEmbed(slot) {
       { name: '▸ Category', value: slot.category || 'Session', inline: true },
       { name: '▸ Steward', value: `**${slot.hostName}**\n${formatTierCrest(slot.hostTier, true)}`, inline: true },
     ],
-    footerText: 'Amphoreus Weekly Timetable',
+    imageUrl: resolvedImageUrl ?? slot.imageUrl,
+    footerText: 'Amphoreus Weekly Timetable · Aktif 30 Hari',
     pagePath: 'agenda',
   });
 }
 
-export function buildGalleryEmbed(plate) {
+export function buildGalleryEmbed(plate, resolvedImageUrl = null) {
   return createAmphoreusEmbed({
     section: 'Painted Vault',
     color: GOLD,
@@ -140,8 +174,8 @@ export function buildGalleryEmbed(plate) {
         inline: true,
       },
     ],
-    imageUrl: plate.imageUrl,
-    footerText: 'Amphoreus Galery Exhibition',
+    imageUrl: resolvedImageUrl ?? plate.imageUrl,
+    footerText: 'Amphoreus Galery Exhibition · Aktif 30 Hari',
     pagePath: 'galery',
   });
 }
@@ -1218,22 +1252,40 @@ export function startWebsiteBridge(client) {
 
             let channelId = null;
             let messageOptions = null;
+            const media = prepareDiscordMedia(payload?.imageUrl, payload?.id || type.toLowerCase());
 
             if (type === 'ANNOUNCEMENT_CREATED') {
               channelId = getChannelId('announcements');
-              messageOptions = { embeds: [buildAnnouncementEmbed(payload)] };
+              const activeGuild = getActiveGuild(client);
+              const mentionTarget =
+                payload?.mentionTarget !== undefined
+                  ? payload.mentionTarget
+                  : cfg.announcementMentionTarget || 'everyone';
+              const mentionOpts = resolveAnnouncementMentionPayload(mentionTarget, activeGuild);
+              messageOptions = {
+                ...mentionOpts,
+                embeds: [buildAnnouncementEmbed(payload, media.imageUrl)],
+                ...(media.files.length > 0 ? { files: media.files } : {}),
+              };
             } else if (type === 'EVENT_CREATED') {
               channelId = getChannelId('events');
               messageOptions = {
-                embeds: [buildEventEmbed(payload)],
+                embeds: [buildEventEmbed(payload, media.imageUrl)],
                 components: [buildEventRsvpRow(payload.id)],
+                ...(media.files.length > 0 ? { files: media.files } : {}),
               };
             } else if (type === 'AGENDA_CREATED') {
               channelId = getChannelId('agenda');
-              messageOptions = { embeds: [buildAgendaEmbed(payload)] };
+              messageOptions = {
+                embeds: [buildAgendaEmbed(payload, media.imageUrl)],
+                ...(media.files.length > 0 ? { files: media.files } : {}),
+              };
             } else if (type === 'GALLERY_CREATED') {
               channelId = getChannelId('gallery');
-              messageOptions = { embeds: [buildGalleryEmbed(payload)] };
+              messageOptions = {
+                embeds: [buildGalleryEmbed(payload, media.imageUrl)],
+                ...(media.files.length > 0 ? { files: media.files } : {}),
+              };
             }
 
             if (channelId && messageOptions) {
@@ -1243,10 +1295,14 @@ export function startWebsiteBridge(client) {
               }
             }
 
-            await change.doc.ref.update({
+            const outboxFinishPatch = {
               status: 'dispatched',
               dispatchedAt: new Date().toISOString(),
-            });
+            };
+            if (media.isDataUpload) {
+              outboxFinishPatch['payload.imageUrl'] = '[uploaded-media-dispatched]';
+            }
+            await change.doc.ref.update(outboxFinishPatch);
           } catch (err) {
             console.error('[WebsiteBridge] Outbox dispatch error:', err.message);
             await change.doc.ref

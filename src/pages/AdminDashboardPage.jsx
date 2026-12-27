@@ -6,10 +6,12 @@ import { GOD_HIERARCHY } from '../data/seedData';
 import AmphoreusLogo from '../components/AmphoreusLogo';
 import CustomSelect from '../components/CustomSelect';
 import { GuildReputationAdminPanel, TitleAtelierPanel } from '../components/GuildGovernancePanel';
+import ImageUploadField from '../components/ImageUploadField';
 import MongoMonitorPanel from '../components/MongoMonitorPanel';
 import { AnimatedNumber } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
 import RealtimeStatsPanel from '../components/RealtimeStatsPanel';
+import RetentionCountdown from '../components/RetentionCountdown';
 import TemplateEditorField from '../components/TemplateEditorField';
 import TierBadge, { GodBadge } from '../components/TierBadge';
 import ToggleSwitch from '../components/ToggleSwitch';
@@ -91,6 +93,34 @@ const TABS = [
     subtitle: 'Tinjau klasemen XP gabungan dan sesuaikan poin kontribusi warga secara langsung.',
   },
 ];
+
+function buildAnnouncementMentionOptions(availableRoles = []) {
+  return [
+    { value: 'everyone', label: '@everyone (Default)', hint: 'Tag seluruh member server/channel' },
+    { value: 'here', label: '@here', hint: 'Tag hanya member yang sedang online' },
+    { value: 'none', label: 'Tanpa Tag (Silent)', hint: 'Kirim tanpa mention siapapun' },
+    ...(availableRoles || []).map((r) => {
+      const cleanName = stripDiscordEmoji(r.name) || r.name;
+      return {
+        value: r.id,
+        label: `@${cleanName}`,
+        hint: `Tag Role ID ${r.id}`,
+      };
+    }),
+  ];
+}
+
+function formatAnnouncementMentionLabel(target, availableRoles = []) {
+  const val = String(target || 'everyone').trim();
+  if (!val || val === 'everyone') return '@everyone';
+  if (val === 'here') return '@here';
+  if (val === 'none') return 'Tanpa Tag';
+  const found = (availableRoles || []).find((r) => r.id === val);
+  if (found) {
+    return `@${stripDiscordEmoji(found.name) || found.name}`;
+  }
+  return `@Role(${val.slice(-4)})`;
+}
 
 function LatencySparkline({ history, currentPing }) {
   const points = history && history.length > 1 ? history : [currentPing || 32, currentPing || 32];
@@ -1211,6 +1241,15 @@ function BotSettingsPanel({
         </div>
 
         <div className="inline-form-grid" style={{ paddingTop: '6px' }}>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-ann-mention">Default Tag / Mention Annocement</label>
+            <CustomSelect
+              id="bs-ann-mention"
+              value={cfg.announcementMentionTarget || 'everyone'}
+              onChange={(val) => setCfg({ ...cfg, announcementMentionTarget: val })}
+              options={buildAnnouncementMentionOptions(availableRoles)}
+            />
+          </div>
           {['Primodial', 'Titan', 'Olimpus', 'Demigod'].map((tier) => (
             <div key={tier} className="field-stack">
               <label className="field-label" htmlFor={`bs-role-${tier}`}>{tier} Role ID</label>
@@ -1840,7 +1879,16 @@ export default function AdminDashboardPage() {
   const [botDraftPatch, setBotDraftPatch] = useState({});
   const [lbPage, setLbPage] = useState(1);
 
-  const [annForm, setAnnForm] = useState({ title: '', category: 'Decree', priority: 'normal', tags: '', body: '' });
+  const [annForm, setAnnForm] = useState({
+    title: '',
+    category: 'Decree',
+    priority: 'normal',
+    mentionTarget: '',
+    tags: '',
+    imageUrl: '',
+    body: '',
+  });
+  const [saveMentionAsDefault, setSaveMentionAsDefault] = useState(false);
   const [evtForm, setEvtForm] = useState({
     title: '',
     game: 'Honkai: Star Rail',
@@ -1859,6 +1907,7 @@ export default function AdminDashboardPage() {
     timeRange: '20:00 to 22:00 WIB',
     channelName: '#agora-voice',
     category: 'Games Co-op',
+    imageUrl: '',
     status: 'upcoming',
     description: '',
   });
@@ -2399,7 +2448,11 @@ export default function AdminDashboardPage() {
                 />
               )}
 
-              {tab === 'annocement' && (
+              {tab === 'annocement' && (() => {
+                const defaultAnnMention = botConfig?.announcementMentionTarget || 'everyone';
+                const effectiveAnnMention = annForm.mentionTarget || defaultAnnMention;
+                const mentionOptions = buildAnnouncementMentionOptions(botConfig?.availableRoles || []);
+                return (
                 <div>
                   <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Publish Annocement</h2>
                   <form
@@ -2408,9 +2461,24 @@ export default function AdminDashboardPage() {
                       if (submittingForm) return;
                       setSubmittingForm('annocement');
                       try {
-                        const ok = await createAnnouncement(annForm, dispatchToBot);
+                        if (saveMentionAsDefault && effectiveAnnMention !== defaultAnnMention) {
+                          await updateBotConfig({ announcementMentionTarget: effectiveAnnMention });
+                        }
+                        const ok = await createAnnouncement(
+                          { ...annForm, mentionTarget: effectiveAnnMention },
+                          dispatchToBot
+                        );
                         if (ok !== false) {
-                          setAnnForm({ title: '', category: 'Decree', priority: 'normal', tags: '', body: '' });
+                          setAnnForm({
+                            title: '',
+                            category: 'Decree',
+                            priority: 'normal',
+                            mentionTarget: '',
+                            tags: '',
+                            imageUrl: '',
+                            body: '',
+                          });
+                          setSaveMentionAsDefault(false);
                         }
                       } finally {
                         setSubmittingForm('');
@@ -2451,6 +2519,15 @@ export default function AdminDashboardPage() {
                         />
                       </div>
                       <div className="field-stack">
+                        <label className="field-label" htmlFor="adm-ann-mention">Tag Role Discord</label>
+                        <CustomSelect
+                          id="adm-ann-mention"
+                          value={effectiveAnnMention}
+                          onChange={(val) => setAnnForm({ ...annForm, mentionTarget: val })}
+                          options={mentionOptions}
+                        />
+                      </div>
+                      <div className="field-stack">
                         <label className="field-label" htmlFor="adm-ann-tags">Tags</label>
                         <input
                           id="adm-ann-tags"
@@ -2460,6 +2537,22 @@ export default function AdminDashboardPage() {
                           placeholder="Bot, Patch, Council"
                         />
                       </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
+                      <ToggleSwitch
+                        checked={saveMentionAsDefault}
+                        onChange={setSaveMentionAsDefault}
+                        label={`Jadikan ${formatAnnouncementMentionLabel(effectiveAnnMention, botConfig?.availableRoles)} sebagai Tag Default`}
+                      />
+                      {effectiveAnnMention !== defaultAnnMention && (
+                        <button
+                          type="button"
+                          className="media-inline-btn mono"
+                          onClick={() => updateBotConfig({ announcementMentionTarget: effectiveAnnMention })}
+                        >
+                          Simpan Default Sekarang
+                        </button>
+                      )}
                     </div>
                     <div className="field-stack">
                       <label className="field-label" htmlFor="adm-ann-body">Dispatch Body</label>
@@ -2473,10 +2566,21 @@ export default function AdminDashboardPage() {
                         placeholder="Write the official dispatch"
                       />
                     </div>
-                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }} disabled={submittingForm === 'annocement'}>
-                      <Plus size={15} />
-                      <span>{submittingForm === 'annocement' ? 'Menyimpan...' : 'Publish Dispatch'}</span>
-                    </button>
+                    <ImageUploadField
+                      id="adm-ann-img"
+                      label="Gambar Pengumuman (Opsional)"
+                      value={annForm.imageUrl}
+                      onChange={(val) => setAnnForm({ ...annForm, imageUrl: val })}
+                    />
+                    <div className="adm-submit-row">
+                      <button type="submit" className="action-primary" disabled={submittingForm === 'annocement'}>
+                        <Plus size={15} />
+                        <span>{submittingForm === 'annocement' ? 'Menyimpan...' : 'Publish Dispatch'}</span>
+                      </button>
+                      <span className="adm-retention-note mono">
+                        Semua unggahan &amp; gambar akan terhapus otomatis dalam 30 hari.
+                      </span>
+                    </div>
                   </form>
 
                   <div className="stream-list" style={{ marginTop: '32px' }}>
@@ -2487,12 +2591,28 @@ export default function AdminDashboardPage() {
                     ) : (
                       announcements.map((item) => (
                         <div key={item.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-                          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                            <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-terracotta)' }}>
-                              {item.priority === 'pinned' ? 'PINNED ' : ''}
-                              {item.category} by {item.authorName}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 200px', minWidth: 0 }}>
+                            {item.imageUrl && (
+                              <img
+                                src={item.imageUrl}
+                                alt={item.title}
+                                referrerPolicy="no-referrer"
+                                style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }}
+                              />
+                            )}
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-terracotta)' }}>
+                                  {item.priority === 'pinned' ? 'PINNED ' : ''}
+                                  {item.category} by {item.authorName}
+                                </span>
+                                <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-cobalt)' }}>
+                                  {formatAnnouncementMentionLabel(item.mentionTarget || defaultAnnMention, botConfig?.availableRoles)}
+                                </span>
+                                <RetentionCountdown item={item} compact />
+                              </div>
+                              <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{item.title}</h3>
                             </div>
-                            <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{item.title}</h3>
                           </div>
                           <div style={{ display: 'flex', gap: '12px' }}>
                             <button type="button" className="action-outline" onClick={() => togglePinAnnouncement(item.id)}>
@@ -2513,7 +2633,8 @@ export default function AdminDashboardPage() {
                     )}
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {tab === 'event' && (
                 <div>
@@ -2610,16 +2731,13 @@ export default function AdminDashboardPage() {
                           onChange={(e) => setEvtForm({ ...evtForm, reward: e.target.value })}
                         />
                       </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-evt-img">Banner URL</label>
-                        <input
-                          id="adm-evt-img"
-                          className="field-line"
-                          value={evtForm.imageUrl}
-                          onChange={(e) => setEvtForm({ ...evtForm, imageUrl: e.target.value })}
-                        />
-                      </div>
                     </div>
+                    <ImageUploadField
+                      id="adm-evt-img"
+                      label="Banner Event (Opsional)"
+                      value={evtForm.imageUrl}
+                      onChange={(val) => setEvtForm({ ...evtForm, imageUrl: val })}
+                    />
                     <div className="field-stack">
                       <label className="field-label" htmlFor="adm-evt-desc">Description</label>
                       <textarea
@@ -2631,10 +2749,15 @@ export default function AdminDashboardPage() {
                         onChange={(e) => setEvtForm({ ...evtForm, description: e.target.value })}
                       />
                     </div>
-                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }} disabled={submittingForm === 'event'}>
-                      <Plus size={15} />
-                      <span>{submittingForm === 'event' ? 'Menyimpan...' : 'Create Event'}</span>
-                    </button>
+                    <div className="adm-submit-row">
+                      <button type="submit" className="action-primary" disabled={submittingForm === 'event'}>
+                        <Plus size={15} />
+                        <span>{submittingForm === 'event' ? 'Menyimpan...' : 'Create Event'}</span>
+                      </button>
+                      <span className="adm-retention-note mono">
+                        Semua unggahan &amp; gambar akan terhapus otomatis dalam 30 hari.
+                      </span>
+                    </div>
                   </form>
 
                   <div className="stream-list" style={{ marginTop: '32px' }}>
@@ -2645,11 +2768,24 @@ export default function AdminDashboardPage() {
                     ) : (
                       events.map((evt) => (
                         <div key={evt.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-                          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                            <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
-                              {evt.category} | {evt.game} | {(evt.attendees || []).length}/{evt.maxParticipants} RSVPs
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 200px', minWidth: 0 }}>
+                            {evt.imageUrl && (
+                              <img
+                                src={evt.imageUrl}
+                                alt={evt.title}
+                                referrerPolicy="no-referrer"
+                                style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }}
+                              />
+                            )}
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
+                                  {evt.category} | {evt.game} | {(evt.attendees || []).length}/{evt.maxParticipants} RSVPs
+                                </span>
+                                <RetentionCountdown item={evt} compact />
+                              </div>
+                              <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{evt.title}</h3>
                             </div>
-                            <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{evt.title}</h3>
                           </div>
                           <button
                             type="button"
@@ -2684,6 +2820,7 @@ export default function AdminDashboardPage() {
                             timeRange: '20:00 to 22:00 WIB',
                             channelName: '#agora-voice',
                             category: 'Games Co-op',
+                            imageUrl: '',
                             status: 'upcoming',
                             description: '',
                           });
@@ -2760,10 +2897,21 @@ export default function AdminDashboardPage() {
                         onChange={(e) => setAgdForm({ ...agdForm, description: e.target.value })}
                       />
                     </div>
-                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }} disabled={submittingForm === 'agenda'}>
-                      <Plus size={15} />
-                      <span>{submittingForm === 'agenda' ? 'Menyimpan...' : 'Add Agenda Slot'}</span>
-                    </button>
+                    <ImageUploadField
+                      id="adm-agd-img"
+                      label="Gambar Agenda (Opsional)"
+                      value={agdForm.imageUrl}
+                      onChange={(val) => setAgdForm({ ...agdForm, imageUrl: val })}
+                    />
+                    <div className="adm-submit-row">
+                      <button type="submit" className="action-primary" disabled={submittingForm === 'agenda'}>
+                        <Plus size={15} />
+                        <span>{submittingForm === 'agenda' ? 'Menyimpan...' : 'Add Agenda Slot'}</span>
+                      </button>
+                      <span className="adm-retention-note mono">
+                        Semua unggahan &amp; gambar akan terhapus otomatis dalam 30 hari.
+                      </span>
+                    </div>
                   </form>
 
                   <div className="stream-list" style={{ marginTop: '32px' }}>
@@ -2774,11 +2922,24 @@ export default function AdminDashboardPage() {
                     ) : (
                       agenda.map((slot) => (
                         <div key={slot.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-                          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                            <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
-                              {slot.dateISO} | {slot.timeRange} | {slot.channelName}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 200px', minWidth: 0 }}>
+                            {slot.imageUrl && (
+                              <img
+                                src={slot.imageUrl}
+                                alt={slot.title}
+                                referrerPolicy="no-referrer"
+                                style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }}
+                              />
+                            )}
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
+                                  {slot.dateISO} | {slot.timeRange} | {slot.channelName}
+                                </span>
+                                <RetentionCountdown item={slot} compact />
+                              </div>
+                              <h3 style={{ fontSize: '1.35rem', marginTop: '4px' }}>{slot.title}</h3>
                             </div>
-                            <h3 style={{ fontSize: '1.35rem', marginTop: '4px' }}>{slot.title}</h3>
                           </div>
                           <button
                             type="button"
@@ -2834,17 +2995,6 @@ export default function AdminDashboardPage() {
                         />
                       </div>
                       <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-gal-url">Image URL</label>
-                        <input
-                          id="adm-gal-url"
-                          required
-                          type="url"
-                          className="field-line"
-                          value={galForm.imageUrl}
-                          onChange={(e) => setGalForm({ ...galForm, imageUrl: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
                         <label className="field-label" htmlFor="adm-gal-artist">Artist Credit</label>
                         <input
                           id="adm-gal-artist"
@@ -2863,10 +3013,22 @@ export default function AdminDashboardPage() {
                         onChange={(e) => setGalForm({ ...galForm, caption: e.target.value })}
                       />
                     </div>
-                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }} disabled={submittingForm === 'galery'}>
-                      <Plus size={15} />
-                      <span>{submittingForm === 'galery' ? 'Menyimpan...' : 'Add Plate'}</span>
-                    </button>
+                    <ImageUploadField
+                      id="adm-gal-url"
+                      required
+                      label="Gambar Karya Galery"
+                      value={galForm.imageUrl}
+                      onChange={(val) => setGalForm({ ...galForm, imageUrl: val })}
+                    />
+                    <div className="adm-submit-row">
+                      <button type="submit" className="action-primary" disabled={submittingForm === 'galery'}>
+                        <Plus size={15} />
+                        <span>{submittingForm === 'galery' ? 'Menyimpan...' : 'Add Plate'}</span>
+                      </button>
+                      <span className="adm-retention-note mono">
+                        Semua unggahan &amp; gambar akan terhapus otomatis dalam 30 hari.
+                      </span>
+                    </div>
                   </form>
 
                   <div className="stream-list" style={{ marginTop: '32px' }}>
@@ -2878,12 +3040,20 @@ export default function AdminDashboardPage() {
                       gallery.map((g) => (
                         <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 200px', minWidth: 0 }}>
-                            <img src={g.imageUrl} alt={g.title} style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }} />
+                            <img
+                              src={g.imageUrl}
+                              alt={g.title}
+                              referrerPolicy="no-referrer"
+                              style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }}
+                            />
                             <div style={{ minWidth: 0 }}>
-                              <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
-                                {g.category} | {g.artistName} | {g.likes} likes
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                                  {g.category} | {g.artistName} | {g.likes} likes
+                                </span>
+                                <RetentionCountdown item={g} compact />
                               </div>
-                              <h3 style={{ fontSize: '1.35rem' }}>{g.title}</h3>
+                              <h3 style={{ fontSize: '1.35rem', marginTop: '2px' }}>{g.title}</h3>
                             </div>
                           </div>
                           <button

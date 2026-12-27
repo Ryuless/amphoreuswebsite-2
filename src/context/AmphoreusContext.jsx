@@ -48,6 +48,11 @@ import {
   saveSession,
 } from '../utils/discordAuth';
 import {
+  buildExpiryMetadata,
+  isUploadedItemExpired,
+  normalizeImageLinkInput,
+} from '../utils/mediaUploadHelpers';
+import {
   buildNetworkTelemetry,
   getBrowserConnectionApi,
   measureLiveNetworkSpeed,
@@ -195,12 +200,18 @@ export function AmphoreusProvider({ children }) {
   const [leaderboard, setLeaderboard] = useState(() =>
     databaseEnabled ? [] : initialLocal?.leaderboard || []
   );
-  const [events, setEvents] = useState(() => (databaseEnabled ? [] : initialLocal?.events || []));
-  const [agenda, setAgenda] = useState(() => (databaseEnabled ? [] : initialLocal?.agenda || []));
-  const [announcements, setAnnouncements] = useState(() =>
-    databaseEnabled ? [] : initialLocal?.announcements || []
+  const [events, setEvents] = useState(() =>
+    databaseEnabled ? [] : (initialLocal?.events || []).filter((d) => !isUploadedItemExpired(d))
   );
-  const [gallery, setGallery] = useState(() => (databaseEnabled ? [] : initialLocal?.gallery || []));
+  const [agenda, setAgenda] = useState(() =>
+    databaseEnabled ? [] : (initialLocal?.agenda || []).filter((d) => !isUploadedItemExpired(d))
+  );
+  const [announcements, setAnnouncements] = useState(() =>
+    databaseEnabled ? [] : (initialLocal?.announcements || []).filter((d) => !isUploadedItemExpired(d))
+  );
+  const [gallery, setGallery] = useState(() =>
+    databaseEnabled ? [] : (initialLocal?.gallery || []).filter((d) => !isUploadedItemExpired(d))
+  );
   const [gamesConnections, setGamesConnections] = useState(() =>
     databaseEnabled ? [] : initialLocal?.gamesConnections || []
   );
@@ -514,7 +525,7 @@ export function AmphoreusProvider({ children }) {
         'startsAt',
         'asc',
         (items) => {
-          setEvents(items || []);
+          setEvents((items || []).filter((item) => !isUploadedItemExpired(item)));
           markStreamSettled('events', true);
         },
         (err) => {
@@ -527,7 +538,7 @@ export function AmphoreusProvider({ children }) {
         'dateISO',
         'asc',
         (items) => {
-          setAgenda(items || []);
+          setAgenda((items || []).filter((item) => !isUploadedItemExpired(item)));
           markStreamSettled('agenda', true);
         },
         (err) => {
@@ -540,7 +551,7 @@ export function AmphoreusProvider({ children }) {
         'createdAt',
         'desc',
         (items) => {
-          setAnnouncements(items || []);
+          setAnnouncements((items || []).filter((item) => !isUploadedItemExpired(item)));
           markStreamSettled('announcements', true);
         },
         (err) => {
@@ -553,7 +564,7 @@ export function AmphoreusProvider({ children }) {
         'createdAt',
         'desc',
         (items) => {
-          setGallery(items || []);
+          setGallery((items || []).filter((item) => !isUploadedItemExpired(item)));
           markStreamSettled('gallery', true);
         },
         (err) => {
@@ -728,6 +739,36 @@ export function AmphoreusProvider({ children }) {
       window.removeEventListener('offline', handleOffline);
     };
   }, [networkSceneOpen, networkSceneCycle]);
+
+  // Automatic 30-day retention sweeper: purges expired announcements, events, agenda & gallery live
+  useEffect(() => {
+    const hasExpiringItems =
+      events.length > 0 || agenda.length > 0 || announcements.length > 0 || gallery.length > 0;
+    if (!hasExpiringItems) return undefined;
+
+    const sweepExpired = () => {
+      const nowMs = Date.now();
+      const prune = (list, colName, setter) => {
+        const expired = list.filter((item) => isUploadedItemExpired(item, nowMs));
+        if (expired.length === 0) return;
+        const alive = list.filter((item) => !isUploadedItemExpired(item, nowMs));
+        setter(alive);
+        if (databaseEnabled) {
+          for (const exp of expired) {
+            if (exp?.id) dbDeleteDoc(colName, exp.id).catch(() => {});
+          }
+        }
+      };
+      prune(events, 'events', setEvents);
+      prune(agenda, 'agenda', setAgenda);
+      prune(announcements, 'announcements', setAnnouncements);
+      prune(gallery, 'gallery', setGallery);
+    };
+
+    sweepExpired();
+    const id = window.setInterval(sweepExpired, 15_000);
+    return () => window.clearInterval(id);
+  }, [events, agenda, announcements, gallery, databaseEnabled]);
 
   const dismissNetworkScene = useCallback(() => {
     setNetworkSceneOpen(false);
@@ -1371,6 +1412,8 @@ export function AmphoreusProvider({ children }) {
   const createEvent = useCallback(
     async (input, dispatchToDiscord = true) => {
       const id = `evt-${Date.now()}`;
+      const cleanImageUrl = normalizeImageLinkInput(input.imageUrl);
+      const retention = buildExpiryMetadata();
       const newEvent = {
         id,
         title: input.title,
@@ -1383,12 +1426,14 @@ export function AmphoreusProvider({ children }) {
         hostName: currentUser?.displayName || input.hostName || 'Amphoreus GOD',
         hostTier: currentUser?.tier || 'Titan',
         imageUrl:
-          input.imageUrl ||
+          cleanImageUrl ||
           'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=1400&q=80',
+        hasCustomImage: Boolean(cleanImageUrl),
         maxParticipants: Number(input.maxParticipants) || 50,
         attendees: [],
         status: input.status || 'upcoming',
         reward: input.reward || 'Community Glory + XP',
+        ...retention,
       };
 
       const prev = events;
@@ -1444,6 +1489,8 @@ export function AmphoreusProvider({ children }) {
   const createAgenda = useCallback(
     async (input, dispatchToDiscord = true) => {
       const id = `agd-${Date.now()}`;
+      const cleanImageUrl = normalizeImageLinkInput(input.imageUrl);
+      const retention = buildExpiryMetadata();
       const newAgenda = {
         id,
         title: input.title,
@@ -1455,7 +1502,9 @@ export function AmphoreusProvider({ children }) {
         hostTier: currentUser?.tier || 'Olimpus',
         category: input.category || 'Community',
         description: input.description || '',
+        imageUrl: cleanImageUrl || '',
         status: input.status || 'upcoming',
+        ...retention,
       };
       const prev = agenda;
       const next = [...agenda, newAgenda];
@@ -1508,24 +1557,31 @@ export function AmphoreusProvider({ children }) {
   const createAnnouncement = useCallback(
     async (input, dispatchToDiscord = true) => {
       const id = `ann-${Date.now()}`;
+      const cleanImageUrl = normalizeImageLinkInput(input.imageUrl);
+      const retention = buildExpiryMetadata();
+      const mentionTarget =
+        String(input.mentionTarget || botConfig.announcementMentionTarget || 'everyone').trim() || 'everyone';
+      const cleanedTags = input.tags
+        ? String(input.tags)
+            .split(',')
+            .map((t) => t.trim().replace(/^#+/, ''))
+            .filter(Boolean)
+        : ['Realm'];
       const item = {
         id,
         title: input.title,
         body: input.body,
         category: input.category || 'Decree',
         priority: input.priority || 'normal',
+        mentionTarget,
+        imageUrl: cleanImageUrl || '',
         authorName: currentUser?.displayName || 'Primodial Council',
         authorTier: currentUser?.tier || 'Primodial',
         authorAvatar:
           currentUser?.avatar ||
           'https://api.dicebear.com/9.x/notionists/svg?seed=AmphoreusCouncil&backgroundColor=1e1b16',
-        tags: input.tags
-          ? String(input.tags)
-              .split(',')
-              .map((t) => t.trim())
-              .filter(Boolean)
-          : ['Realm'],
-        createdAt: new Date().toISOString(),
+        tags: cleanedTags.length > 0 ? cleanedTags : ['Realm'],
+        ...retention,
       };
       const prev = announcements;
       const next = [item, ...announcements];
@@ -1548,7 +1604,7 @@ export function AmphoreusProvider({ children }) {
       notify(`Announcement "${item.title}" posted.`, 'success');
       return true;
     },
-    [announcements, currentUser, dispatchBotOutboxSafe, databaseEnabled, notify, persistAndBroadcast]
+    [announcements, botConfig.announcementMentionTarget, currentUser, dispatchBotOutboxSafe, databaseEnabled, notify, persistAndBroadcast]
   );
 
   const togglePinAnnouncement = useCallback(
@@ -1601,19 +1657,25 @@ export function AmphoreusProvider({ children }) {
 
   const createGalleryItem = useCallback(
     async (input, dispatchToDiscord = true) => {
+      const cleanImageUrl = normalizeImageLinkInput(input.imageUrl);
+      if (!cleanImageUrl) {
+        notify('Gambar Galery wajib diisi (tempel link atau upload/drop file).', 'error');
+        return false;
+      }
       const id = `gal-${Date.now()}`;
+      const retention = buildExpiryMetadata();
       const item = {
         id,
         title: input.title,
         caption: input.caption || '',
-        imageUrl: input.imageUrl,
+        imageUrl: cleanImageUrl,
         category: input.category || 'Fanart',
         artistName: input.artistName || currentUser?.displayName || 'Community Creator',
         artistHandle: input.artistHandle || `@${currentUser?.username || 'wanderer'}`,
         artistTier: currentUser?.tier || 'Olimpus',
         likes: 0,
         likedBy: [],
-        createdAt: new Date().toISOString(),
+        ...retention,
       };
       const prev = gallery;
       const next = [item, ...gallery];
