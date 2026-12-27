@@ -20,6 +20,7 @@ import {
   notifyLevelUp,
   notifyTierUp,
 } from './progressionNotifier.js';
+import { processAdventurerQuestCompletion } from './questEngine.js';
 
 const messageCooldowns = new Map();
 const voiceSessions = new Map();
@@ -65,11 +66,11 @@ async function syncAdventurerQuestProgress(memberId, { messagesDelta = 0, voiceM
       const prevDaily =
         cur.dailyProgress?.dateKey === dayKey
           ? cur.dailyProgress
-          : { dateKey: dayKey, chatCount: 0, voiceMinutes: 0, commandsCount: 0, claimedIds: [] };
+          : { dateKey: dayKey, chatCount: 0, voiceMinutes: 0, commandsCount: 0, claimedIds: [], notifiedIds: [] };
       const prevWeekly =
         cur.weeklyProgress?.weekKey === weekKey
           ? cur.weeklyProgress
-          : { weekKey, chatCount: 0, voiceMinutes: 0, commandsCount: 0, claimedIds: [] };
+          : { weekKey, chatCount: 0, voiceMinutes: 0, commandsCount: 0, claimedIds: [], notifiedIds: [] };
 
       tx.set(
         advRef,
@@ -166,6 +167,17 @@ async function awardMemberStats(
   });
 
   await syncAdventurerQuestProgress(member.id, { messagesDelta, voiceMinutesDelta });
+  if (client && isUserCachedAsRegistered(member.id) && (messagesDelta > 0 || voiceMinutesDelta > 0 || chatXpDelta > 0 || voiceXpDelta > 0)) {
+    processAdventurerQuestCompletion(client, {
+      discordId: member.id,
+      member,
+      guild: member.guild,
+      sourceChannel,
+      triggerReason: source,
+    }).catch((err) => {
+      console.error('[QuestEngine] completion check error:', err.message);
+    });
+  }
 
   const actor = member.displayName || member.user.username;
   const userStats = { level: nextLevel, xp: nextXp, guildRank, reputation: nextRep, tier };

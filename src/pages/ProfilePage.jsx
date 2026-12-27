@@ -738,8 +738,8 @@ export default function ProfilePage() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-              gap: '32px',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+              gap: '24px',
               padding: '24px 0',
               borderTop: '1px solid var(--rule-hairline)',
               borderBottom: '1px solid var(--rule-hairline)',
@@ -752,6 +752,16 @@ export default function ProfilePage() {
               </div>
               <div className="mono" style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
                 <AnimatedNumber value={member.xp} /> Total XP
+              </div>
+            </div>
+
+            <div>
+              <span className="field-label">Level Leaderboard</span>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.9rem', lineHeight: 1.05, color: 'var(--accent-bronze)', marginTop: '6px' }}>
+                {standing.levelRank ? `#${standing.levelRank}` : 'Unranked'}
+              </div>
+              <div className="mono" style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                LV {member.level || 1} Standing
               </div>
             </div>
 
@@ -777,7 +787,7 @@ export default function ProfilePage() {
 
             <div>
               <span className="field-label">Daily Streak</span>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.9rem', lineHeight: 1.05, color: 'var(--accent-bronze)', marginTop: '6px' }}>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.9rem', lineHeight: 1.05, color: 'var(--ink-primary)', marginTop: '6px' }}>
                 <AnimatedNumber value={member.streakDays || 1} suffix="d" />
               </div>
               <div className="mono" style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>

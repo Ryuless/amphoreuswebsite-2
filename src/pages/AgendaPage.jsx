@@ -101,6 +101,7 @@ export default function AgendaPage() {
                       <div className="mono" style={{ fontSize: '0.76rem', fontWeight: 600, color: isLive ? 'var(--accent-laurel)' : 'var(--accent-terracotta)' }}>
                         {isLive ? 'ACTIVE NOW | ' : ''}
                         {slot.dayLabel.toUpperCase()} | {slot.dateISO} | {slot.timeRange}
+                        {slot.updatedAt ? ' · DIEDIT' : ''}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                         <RetentionCountdown item={slot} compact />

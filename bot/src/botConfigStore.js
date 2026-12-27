@@ -49,6 +49,11 @@ const DEFAULT_CONFIG = {
   tierUpMessageTemplate:
     'Pencapaian baru {user}! {tierKind} Anda naik dari {oldTier} menjadi {newTier} di {server}!',
 
+  // Quest Completion Notification (Daily & Weekly)
+  questNotifyEnabled: true,
+  questNotifyMentionUser: true,
+  questNotifyDelivery: 'dm_first',
+
   // Website Live Chat -> Discord DM Notification
   chatDmNotifyEnabled: true,
   chatDmIncludePreview: true,
@@ -96,6 +101,7 @@ const DEFAULT_CONFIG = {
     boostHighlight: process.env.CHANNEL_BOOST_HIGHLIGHT || '',
     levelUp: process.env.CHANNEL_LEVEL_UP || '',
     tierUp: process.env.CHANNEL_TIER_UP || '',
+    questNotify: process.env.CHANNEL_QUEST_NOTIFY || '',
     guildRegistration: process.env.CHANNEL_GUILD_REGISTER || '',
     botLogs: process.env.CHANNEL_BOT_LOGS || '',
   },
@@ -208,6 +214,7 @@ export function getChannelId(kind) {
     boostHighlight: process.env.CHANNEL_BOOST_HIGHLIGHT,
     levelUp: process.env.CHANNEL_LEVEL_UP,
     tierUp: process.env.CHANNEL_TIER_UP,
+    questNotify: process.env.CHANNEL_QUEST_NOTIFY,
     guildRegistration: process.env.CHANNEL_GUILD_REGISTER,
     botLogs: process.env.CHANNEL_BOT_LOGS,
   };

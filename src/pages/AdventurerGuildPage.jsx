@@ -29,6 +29,7 @@ import { AnimatedNumber } from '../components/MotionPrimitives';
 import ReputationBadge from '../components/ReputationBadge';
 import TierBadge from '../components/TierBadge';
 import TitleChip from '../components/TitleChip';
+import ToggleSwitch from '../components/ToggleSwitch';
 
 const DARK_QUEST_FILTERS = [
   { id: 'all', label: 'Semua Quest' },
@@ -62,6 +63,9 @@ export default function AdventurerGuildPage() {
     exchangeDarkRelic,
     performAtonement,
     openProfilePage,
+    myPrivacySettings,
+    updatePrivacySettings,
+    notify,
   } = useAmphoreus();
 
   const [questFilter, setQuestFilter] = useState('all');
@@ -592,17 +596,40 @@ export default function AdventurerGuildPage() {
               </span>
               <h2 className="section-title" style={{ marginTop: '6px' }}>Guild Quest Board</h2>
             </div>
-            <div className="stats-pill-group">
-              {visibleQuestFilters.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={`stats-pill-btn ${activeQuestFilter === f.id ? 'active' : ''}`}
-                  onClick={() => setQuestFilter(f.id)}
-                >
-                  {f.label}
-                </button>
-              ))}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+              {myAdventurer && (
+                <ToggleSwitch
+                  compact
+                  checked={Boolean(myPrivacySettings?.autoClaimQuest)}
+                  onChange={(val) => {
+                    updatePrivacySettings({ autoClaimQuest: val });
+                    notify(
+                      val
+                        ? 'Auto-Claim Quest aktif — quest selesai otomatis terclaim & masuk syarat naik Rank.'
+                        : 'Manual Claim aktif — bot memberi tahu Anda saat quest selesai tanpa auto-claim.',
+                      val ? 'success' : 'info'
+                    );
+                  }}
+                  label="Auto-Claim"
+                  hint={
+                    myPrivacySettings?.autoClaimQuest
+                      ? 'Langsung klaim & hitung ke Rank'
+                      : 'Manual · Bot kirim notifikasi saat selesai'
+                  }
+                />
+              )}
+              <div className="stats-pill-group">
+                {visibleQuestFilters.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`stats-pill-btn ${activeQuestFilter === f.id ? 'active' : ''}`}
+                    onClick={() => setQuestFilter(f.id)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

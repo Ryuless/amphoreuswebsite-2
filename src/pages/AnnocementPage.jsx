@@ -150,6 +150,7 @@ export default function AnnocementPage() {
                     <RetentionCountdown item={activeArticle} />
                     <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
                       {formatDate(activeArticle.createdAt)}
+                      {activeArticle.updatedAt ? ` · Diedit ${formatDate(activeArticle.updatedAt)}` : ''}
                     </span>
                   </div>
                 </div>

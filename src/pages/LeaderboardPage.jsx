@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
-import { Check, Clock, Lock, MessageCircle, MessageSquare, Mic, Radio, Search, Trophy, User, UserCheck, UserPlus, X } from 'lucide-react';
+import { Award, Check, Clock, Lock, MessageCircle, MessageSquare, Mic, Radio, Search, Trophy, User, UserCheck, UserPlus, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { canViewTargetProfile } from '../utils/friendHelpers';
+import { getLevelProgress } from '../utils/levelHelpers';
 import { RadialProgress, Reveal } from '../components/MotionPrimitives';
 import ModalPortal from '../components/ModalPortal';
 import PaginationBar from '../components/PaginationBar';
@@ -16,6 +17,7 @@ const MODES = [
   { id: 'chat', label: 'Chat', icon: MessageSquare, desc: 'Text Activity & Messages' },
   { id: 'voice', label: 'Voice', icon: Mic, desc: 'Voice Lounge Time & Voice XP' },
   { id: 'both', label: 'Chat & Voice', icon: Trophy, desc: 'Combined Chat & Voice XP' },
+  { id: 'level', label: 'Level', icon: Award, desc: 'Highest Level & Next-Level Progress' },
 ];
 
 export default function LeaderboardPage() {
@@ -23,6 +25,7 @@ export default function LeaderboardPage() {
     leaderboard,
     chatLeaderboard,
     voiceLeaderboard,
+    levelLeaderboard,
     getMemberStanding,
     getTitleById,
     getMemberAdventurer,
@@ -50,8 +53,9 @@ export default function LeaderboardPage() {
   const activeList = useMemo(() => {
     if (mode === 'chat') return chatLeaderboard;
     if (mode === 'voice') return voiceLeaderboard;
+    if (mode === 'level') return levelLeaderboard;
     return leaderboard;
-  }, [mode, leaderboard, chatLeaderboard, voiceLeaderboard]);
+  }, [mode, leaderboard, chatLeaderboard, voiceLeaderboard, levelLeaderboard]);
 
   const metricKey = mode === 'chat' ? 'chatXp' : mode === 'voice' ? 'voiceXp' : 'xp';
   const maxMetric = activeList[0]?.[metricKey] || 1;
@@ -102,7 +106,28 @@ export default function LeaderboardPage() {
       const min = (m.voiceMinutes || 0) % 60;
       return `${(m.voiceXp || 0).toLocaleString()} XP (${h}h ${min}m)`;
     }
+    if (mode === 'level') {
+      const prog = getLevelProgress(m.xp, m.level);
+      return `LV ${prog.level} (${prog.percent}% to LV ${prog.level + 1})`;
+    }
     return `${(m.xp || 0).toLocaleString()} XP`;
+  };
+
+  const getDivisionCell = (m) => {
+    if (mode === 'level') {
+      const prog = getLevelProgress(m.xp, m.level);
+      return {
+        pct: Math.max(6, prog.percent),
+        primaryText: `LV ${prog.level} · ${prog.percent}%`,
+        subText: `${prog.safeXp.toLocaleString()} / ${prog.nextTotalXp.toLocaleString()} XP`,
+      };
+    }
+    const val = m[metricKey] || 0;
+    return {
+      pct: Math.max(6, Math.round((val / maxMetric) * 100)),
+      primaryText: `${val.toLocaleString()} XP`,
+      subText: null,
+    };
   };
 
   return (
@@ -115,8 +140,8 @@ export default function LeaderboardPage() {
           </div>
           <div>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-              Divided into three live divisions: <strong>Chat</strong>, <strong>Voice</strong>, and{' '}
-              <strong>Chat &amp; Voice</strong>. Avatars, message counts, and voice duration sync directly from Discord.
+              Divided into four live divisions: <strong>Chat</strong>, <strong>Voice</strong>,{' '}
+              <strong>Chat &amp; Voice</strong>, and <strong>Level</strong>. Avatars, levels, message counts, and voice duration sync directly from Discord.
             </p>
             <div className="mono" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px', fontSize: '0.74rem', color: 'var(--accent-laurel)', fontWeight: 600 }}>
               <Radio size={14} />
@@ -129,7 +154,7 @@ export default function LeaderboardPage() {
         </div>
       </section>
 
-      {/* 3-Division Selector & Monumental Top 3 */}
+      {/* 4-Division Selector & Monumental Top 3 */}
       <section className="band-warm">
         <div className="wrap">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '26px' }}>
@@ -254,7 +279,7 @@ export default function LeaderboardPage() {
                   <th>Citizen</th>
                   <th>Order</th>
                   <th>Level</th>
-                  <th>{mode === 'chat' ? 'Chat XP' : mode === 'voice' ? 'Voice XP' : 'Chat & Voice XP'}</th>
+                  <th>{mode === 'chat' ? 'Chat XP' : mode === 'voice' ? 'Voice XP' : mode === 'level' ? 'Level Progress' : 'Chat & Voice XP'}</th>
                   <th>Messages</th>
                   <th>Voice Time</th>
                   <th>Streak</th>
@@ -270,7 +295,7 @@ export default function LeaderboardPage() {
                   </tr>
                 ) : (
                   paginated.map((m) => {
-                  const pct = Math.max(6, Math.round(((m[metricKey] || 0) / maxMetric) * 100));
+                  const cell = getDivisionCell(m);
                   const rowStatus = getMemberStatus(m.discordId);
                   return (
                     <tr key={m.id} className="clickable-row" onClick={() => setSelectedCitizen(m)}>
@@ -314,10 +339,15 @@ export default function LeaderboardPage() {
                       <td className="mono">LV {m.level}</td>
                       <td>
                         <div className="mono" style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '5px' }}>
-                          {(m[metricKey] || 0).toLocaleString()} XP
+                          {cell.primaryText}
+                          {cell.subText && (
+                            <span style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', fontWeight: 500, marginLeft: '6px' }}>
+                              ({cell.subText})
+                            </span>
+                          )}
                         </div>
                         <div className="xp-track">
-                          <div className="xp-fill" style={{ width: `${pct}%` }} />
+                          <div className="xp-fill" style={{ width: `${cell.pct}%` }} />
                         </div>
                       </td>
                       <td className="mono">{(m.messages || 0).toLocaleString()}</td>
@@ -339,7 +369,7 @@ export default function LeaderboardPage() {
               </div>
             ) : (
               paginated.map((m) => {
-                const pct = Math.max(6, Math.round(((m[metricKey] || 0) / maxMetric) * 100));
+                const cell = getDivisionCell(m);
                 const rowStatus = getMemberStatus(m.discordId);
                 const equippedTitle = getTitleById(m.equippedTitleId);
                 const voiceH = Math.floor((m.voiceMinutes || 0) / 60);
@@ -381,11 +411,18 @@ export default function LeaderboardPage() {
                       </div>
 
                       <div className="mobile-ledger-xp-col">
-                        <span className="mono" style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-cobalt)' }}>
-                          {(m[metricKey] || 0).toLocaleString()} XP
+                        <span
+                          className="mono"
+                          style={{
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            color: mode === 'level' ? 'var(--accent-bronze)' : 'var(--accent-cobalt)',
+                          }}
+                        >
+                          {cell.primaryText}
                         </span>
                         <div className="xp-track" style={{ width: '78px', marginTop: '4px' }}>
-                          <div className="xp-fill" style={{ width: `${pct}%` }} />
+                          <div className="xp-fill" style={{ width: `${cell.pct}%` }} />
                         </div>
                       </div>
                     </div>
@@ -504,11 +541,11 @@ export default function LeaderboardPage() {
                             {(selectedCitizen.xp || 0).toLocaleString()} XP
                           </div>
                           <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                            Combined #{selectedStanding.combinedRank} | Chat #{selectedStanding.chatRank} | Voice #{selectedStanding.voiceRank}
+                            Combined #{selectedStanding.combinedRank || '—'} | Level #{selectedStanding.levelRank || '—'} | Chat #{selectedStanding.chatRank || '—'} | Voice #{selectedStanding.voiceRank || '—'}
                           </span>
                         </div>
                         <RadialProgress
-                          progress={((selectedCitizen.xp % 1200) / 1200)}
+                          progress={getLevelProgress(selectedCitizen.xp, selectedCitizen.level).ratio}
                           label={`LV ${selectedCitizen.level}`}
                         />
                       </div>

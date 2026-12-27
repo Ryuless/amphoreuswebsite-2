@@ -6,11 +6,12 @@ import { preloadBotConfig, setOnBotConfigUpdate, startBotConfigListener } from '
 import { reconcileActiveVoiceSessions, registerXpEngine } from './xpEngine.js';
 import { flushActivityStats } from './activityTracker.js';
 import { registerProfileSyncListeners, syncGuildProfiles } from './profileSync.js';
-import { buildEventEmbed, buildEventRsvpRow, startWebsiteBridge } from './websiteBridge.js';
+import { buildEventEmbed, buildEventRsvpRow, publishBotLog, startWebsiteBridge } from './websiteBridge.js';
 import {
   EMBED_COLORS,
   buildDeniedEmbed,
   buildNoticeEmbed,
+  buildSuccessEmbed,
   buildWebLinkRow,
   createAmphoreusEmbed,
   registerEmbedBrandClient,
@@ -24,6 +25,12 @@ import {
   handleGuildReactionAdd,
   handleGuildReactionInteraction,
 } from './guildReactionRegister.js';
+import {
+  claimReadyQuestsForUser,
+  setUserAutoClaimQuest,
+  startQuestEngine,
+  submitGuildRankRequestFromBot,
+} from './questEngine.js';
 
 const token = process.env.DISCORD_TOKEN;
 if (!token) {
@@ -55,6 +62,7 @@ let stopConfig = null;
 let stopBridge = null;
 let stopProfileSync = null;
 let stopGuildRegistry = null;
+let stopQuestEngine = null;
 
 async function syncCommandsForGuild(client, guild) {
   if (!client?.user || !guild) return;
@@ -85,7 +93,7 @@ async function syncAllGuildSlashCommands(client) {
 function createConfiguredClient(intents) {
   const client = new Client({
     intents,
-    partials: [Partials.Channel, Partials.Message, Partials.Reaction, Partials.User],
+    partials: [Partials.Channel, Partials.Message, Partials.Reaction, Partials.User, Partials.GuildMember],
   });
 
   client.on('error', (err) => {
@@ -106,6 +114,7 @@ function createConfiguredClient(intents) {
     stopBridge = startWebsiteBridge(client);
     stopProfileSync = registerProfileSyncListeners(client);
     stopGuildRegistry = startGuildRegistryListener(client);
+    stopQuestEngine = startQuestEngine();
 
     try {
       const result = await syncGuildProfiles(client);
@@ -171,6 +180,158 @@ function createConfiguredClient(intents) {
 
       if (await handleGuildReactionInteraction(client, interaction)) {
         return;
+      }
+
+      if (
+        interaction.isButton() &&
+        (interaction.customId.startsWith('quest_claim_all:') ||
+          interaction.customId.startsWith('quest_toggle_auto:') ||
+          interaction.customId.startsWith('guild_request_rank:'))
+      ) {
+        const parts = interaction.customId.split(':');
+        const ownerId = parts[1];
+        if (ownerId && ownerId !== interaction.user.id) {
+          await interaction.reply({
+            embeds: [
+              buildDeniedEmbed({
+                section: 'Akses Pribadi',
+                title: 'Bukan Milik Anda',
+                description: 'Tombol quest & progres ini hanya dapat digunakan oleh pemilik notifikasinya.',
+              }),
+            ],
+            ephemeral: true,
+          });
+          return;
+        }
+
+        await interaction.deferReply({ ephemeral: true });
+        const guildRow = buildWebLinkRow([{ label: 'Buka Adventurer Guild', pagePath: 'guild' }]);
+
+        if (interaction.customId.startsWith('quest_claim_all:')) {
+          const res = await claimReadyQuestsForUser(client, interaction.user.id, {
+            sourceChannel: interaction.channel,
+          });
+          if (!res?.ok) {
+            await interaction.editReply({
+              embeds: [
+                buildNoticeEmbed({
+                  section: 'Quest Claim',
+                  color: EMBED_COLORS.COBALT,
+                  title: 'Tidak Ada Quest Siap Klaim',
+                  description:
+                    res?.reason === 'not_registered'
+                      ? 'Anda belum terdaftar di Adventurer Guild. Jalankan `/guild register`.'
+                      : 'Semua Daily/Weekly Quest yang memenuhi target sudah diklaim atau progresnya belum selesai.',
+                  pagePath: 'guild',
+                }),
+              ],
+              ...(guildRow ? { components: [guildRow] } : {}),
+            });
+            return;
+          }
+
+          const qc = res.rankEval?.questsCheck;
+          const rankLine = res.rankEval?.isMaxRank
+            ? 'Rank tertinggi **Rank SSS** telah tercapai.'
+            : qc
+              ? `**Quests Selesai:** \`${qc.current}/${qc.required}\` ${qc.met ? '✅ `TERPENUHI`' : `(${qc.pct}%)`} untuk **Rank ${res.rankEval.nextRank}**`
+              : '';
+
+          await interaction.editReply({
+            embeds: [
+              buildSuccessEmbed({
+                section: 'Quest Claimed',
+                title: `${res.items.length} Hadiah Quest Diklaim`,
+                description: [
+                  res.items.map((x) => `◆ **${x.quest.title}** (\`+${x.bonus.xpBonus} XP · +${x.bonus.coinsBonus} Coins\`)`).join('\n'),
+                  '',
+                  `**Total Diterima:** \`+${res.totalXpBonus} XP\` · \`+${res.totalCoinsBonus} Coins\` · \`${res.totalRepBonus >= 0 ? `+${res.totalRepBonus}` : res.totalRepBonus} Rep\``,
+                  rankLine,
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
+                pagePath: 'guild',
+              }),
+            ],
+            ...(guildRow ? { components: [guildRow] } : {}),
+          });
+          return;
+        }
+
+        if (interaction.customId.startsWith('quest_toggle_auto:')) {
+          const desired = parts[2] === 'on';
+          const res = await setUserAutoClaimQuest(client, interaction.user, desired, interaction.channel);
+          const claimedNow = res.immediateClaimResult?.ok ? res.immediateClaimResult.items.length : 0;
+          const qc = res.rankEval?.questsCheck;
+          await interaction.editReply({
+            embeds: [
+              buildSuccessEmbed({
+                section: 'Quest Settings',
+                title: res.autoClaimQuest ? 'Auto-Claim Quest: AKTIF' : 'Auto-Claim Quest: NONAKTIF (Manual)',
+                description: [
+                  res.autoClaimQuest
+                    ? 'Mulai sekarang, Daily & Weekly Quest yang selesai **otomatis terclaim** dan langsung terdeteksi oleh syarat naik Tier/Rank.'
+                    : 'Mode kembali ke **Manual Claim**. Bot tetap memberi tahu Anda saat quest selesai, tanpa mengklaim otomatis.',
+                  claimedNow > 0
+                    ? `\n🎁 **${claimedNow} quest selesai** langsung terclaim otomatis saat ini!`
+                    : '',
+                  res.rankEval && !res.rankEval.isMaxRank && qc
+                    ? `\n📊 Syarat Rank ${res.rankEval.nextRank}: \`Quests Selesai ${qc.current}/${qc.required}\` ${qc.met ? '✅' : ''}`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
+                pagePath: 'guild',
+              }),
+            ],
+            ...(guildRow ? { components: [guildRow] } : {}),
+          });
+          return;
+        }
+
+        if (interaction.customId.startsWith('guild_request_rank:')) {
+          const res = await submitGuildRankRequestFromBot(interaction.user.id);
+          if (!res.ok) {
+            await interaction.editReply({
+              embeds: [
+                buildNoticeEmbed({
+                  section: 'Rank Ascension',
+                  color: EMBED_COLORS.COBALT,
+                  title:
+                    res.reason === 'already_pending'
+                      ? 'Permohonan Sedang Ditinjau'
+                      : res.reason === 'max_rank'
+                        ? 'Puncak Rank SSS Tercapai'
+                        : 'Gagal Mengajukan Promosi',
+                  description:
+                    res.reason === 'already_pending'
+                      ? `Permintaan naik ke **Rank ${res.rankEval?.nextRank}** sudah masuk antrean Dewan GOD.`
+                      : 'Silakan cek status Anda melalui `/guild status` atau website Adventurer Guild.',
+                  pagePath: 'guild',
+                }),
+              ],
+              ...(guildRow ? { components: [guildRow] } : {}),
+            });
+            return;
+          }
+          await publishBotLog(
+            client,
+            'Rank Promotion Requested (Quest Auto-Claim Button)',
+            `<@${interaction.user.id}> mengajukan verifikasi promosi **Rank ${res.rankEval.currentRank} -> Rank ${res.rankEval.nextRank}** (${res.lb.messages || 0} chat, ${res.lb.voiceMinutes || 0} mnt voice, ${res.adv.questsCompleted || 0} quests).`
+          ).catch(() => {});
+          await interaction.editReply({
+            embeds: [
+              buildSuccessEmbed({
+                section: 'Rank Ascension',
+                title: `Permohonan Promosi · Rank ${res.rankEval.currentRank} → Rank ${res.rankEval.nextRank}`,
+                description: 'Pengajuan promosi Rank Anda telah dikirim ke antrean verifikasi **Dewan GOD**!',
+                pagePath: 'guild',
+              }),
+            ],
+            ...(guildRow ? { components: [guildRow] } : {}),
+          });
+          return;
+        }
       }
 
       if (interaction.isButton() && interaction.customId.startsWith('evt_rsvp:')) {
@@ -278,6 +439,7 @@ async function shutdownBot() {
   if (stopBridge) stopBridge();
   if (stopProfileSync) stopProfileSync();
   if (stopGuildRegistry) stopGuildRegistry();
+  if (stopQuestEngine) stopQuestEngine();
   await flushActivityStats().catch(() => {});
   if (activeClient) activeClient.destroy();
   await closeMongoDb();

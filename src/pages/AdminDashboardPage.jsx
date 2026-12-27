@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowUpRight, Award, BarChart3, Calendar, Clock, Crown, Database, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Trophy, Volume2 } from 'lucide-react';
+import { Activity, ArrowUpRight, Award, BarChart3, Calendar, Clock, Crown, Database, Edit3, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Trophy, Volume2, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { setFastBotConfigPolling } from '../services/mongoClient';
 import { GOD_HIERARCHY } from '../data/seedData';
@@ -7,6 +7,7 @@ import AmphoreusLogo from '../components/AmphoreusLogo';
 import CustomSelect from '../components/CustomSelect';
 import { GuildReputationAdminPanel, TitleAtelierPanel } from '../components/GuildGovernancePanel';
 import ImageUploadField from '../components/ImageUploadField';
+import ModalPortal from '../components/ModalPortal';
 import MongoMonitorPanel from '../components/MongoMonitorPanel';
 import { AnimatedNumber } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
@@ -120,6 +121,354 @@ function formatAnnouncementMentionLabel(target, availableRoles = []) {
     return `@${stripDiscordEmoji(found.name) || found.name}`;
   }
   return `@Role(${val.slice(-4)})`;
+}
+
+function AnnouncementFormFields({
+  idPrefix,
+  form,
+  setForm,
+  effectiveMention,
+  mentionOptions,
+  mentionExtra = null,
+}) {
+  return (
+    <>
+      <div className="inline-form-grid">
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-title`}>Headline</label>
+          <input
+            id={`${idPrefix}-title`}
+            required
+            className="field-line"
+            value={form.title}
+            onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+            placeholder="Decree headline"
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-cat`}>Category</label>
+          <CustomSelect
+            id={`${idPrefix}-cat`}
+            value={form.category}
+            onChange={(val) => setForm((prev) => ({ ...prev, category: val }))}
+            options={['Decree', 'Community', 'Event', 'System']}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-prio`}>Priority</label>
+          <CustomSelect
+            id={`${idPrefix}-prio`}
+            value={form.priority}
+            onChange={(val) => setForm((prev) => ({ ...prev, priority: val }))}
+            options={[
+              { value: 'normal', label: 'Normal' },
+              { value: 'pinned', label: 'Pinned', hint: 'Sematkan di atas broadsheet' },
+            ]}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-mention`}>Tag Role Discord</label>
+          <CustomSelect
+            id={`${idPrefix}-mention`}
+            value={effectiveMention}
+            onChange={(val) => setForm((prev) => ({ ...prev, mentionTarget: val }))}
+            options={mentionOptions}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-tags`}>Tags</label>
+          <input
+            id={`${idPrefix}-tags`}
+            className="field-line"
+            value={form.tags}
+            onChange={(e) => setForm((prev) => ({ ...prev, tags: e.target.value }))}
+            placeholder="Bot, Patch, Council"
+          />
+        </div>
+      </div>
+      {mentionExtra}
+      <div className="field-stack">
+        <label className="field-label" htmlFor={`${idPrefix}-body`}>Dispatch Body</label>
+        <textarea
+          id={`${idPrefix}-body`}
+          required
+          rows={4}
+          className="field-line"
+          value={form.body}
+          onChange={(e) => setForm((prev) => ({ ...prev, body: e.target.value }))}
+          placeholder="Write the official dispatch"
+        />
+      </div>
+      <ImageUploadField
+        id={`${idPrefix}-img`}
+        label="Gambar Pengumuman (Opsional)"
+        value={form.imageUrl}
+        onChange={(val) => setForm((prev) => ({ ...prev, imageUrl: val }))}
+      />
+    </>
+  );
+}
+
+function EventFormFields({ idPrefix, form, setForm, includeStatus = false }) {
+  return (
+    <>
+      <div className="inline-form-grid">
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-title`}>Title</label>
+          <input
+            id={`${idPrefix}-title`}
+            required
+            className="field-line"
+            value={form.title}
+            onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-game`}>Game / Topic</label>
+          <input
+            id={`${idPrefix}-game`}
+            className="field-line"
+            value={form.game}
+            onChange={(e) => setForm((prev) => ({ ...prev, game: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-cat`}>Category</label>
+          <CustomSelect
+            id={`${idPrefix}-cat`}
+            value={form.category}
+            onChange={(val) => setForm((prev) => ({ ...prev, category: val }))}
+            options={['Tournament', 'Symposium', 'Exhibition']}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-date`}>Starts At</label>
+          <input
+            id={`${idPrefix}-date`}
+            type="datetime-local"
+            className="field-line"
+            value={form.startsAt}
+            onChange={(e) => setForm((prev) => ({ ...prev, startsAt: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-chan`}>Discord Channel</label>
+          <input
+            id={`${idPrefix}-chan`}
+            className="field-line"
+            value={form.channelName}
+            onChange={(e) => setForm((prev) => ({ ...prev, channelName: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-max`}>Max Slots</label>
+          <input
+            id={`${idPrefix}-max`}
+            type="number"
+            className="field-line"
+            value={form.maxParticipants}
+            onChange={(e) => setForm((prev) => ({ ...prev, maxParticipants: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-rew`}>Reward</label>
+          <input
+            id={`${idPrefix}-rew`}
+            className="field-line"
+            value={form.reward}
+            onChange={(e) => setForm((prev) => ({ ...prev, reward: e.target.value }))}
+          />
+        </div>
+        {includeStatus && (
+          <div className="field-stack">
+            <label className="field-label" htmlFor={`${idPrefix}-status`}>Status</label>
+            <CustomSelect
+              id={`${idPrefix}-status`}
+              value={form.status || 'upcoming'}
+              onChange={(val) => setForm((prev) => ({ ...prev, status: val }))}
+              options={[
+                { value: 'upcoming', label: 'Upcoming' },
+                { value: 'live', label: 'Live Now' },
+              ]}
+            />
+          </div>
+        )}
+      </div>
+      <ImageUploadField
+        id={`${idPrefix}-img`}
+        label="Banner Event (Opsional)"
+        value={form.imageUrl}
+        onChange={(val) => setForm((prev) => ({ ...prev, imageUrl: val }))}
+      />
+      <div className="field-stack">
+        <label className="field-label" htmlFor={`${idPrefix}-desc`}>Description</label>
+        <textarea
+          id={`${idPrefix}-desc`}
+          required
+          rows={3}
+          className="field-line"
+          value={form.description}
+          onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+        />
+      </div>
+    </>
+  );
+}
+
+function AgendaFormFields({ idPrefix, form, setForm, includeStatus = false }) {
+  return (
+    <>
+      <div className="inline-form-grid">
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-title`}>Session Title</label>
+          <input
+            id={`${idPrefix}-title`}
+            required
+            className="field-line"
+            value={form.title}
+            onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-day`}>Day Label</label>
+          <input
+            id={`${idPrefix}-day`}
+            className="field-line"
+            value={form.dayLabel}
+            onChange={(e) => setForm((prev) => ({ ...prev, dayLabel: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-date`}>Date</label>
+          <input
+            id={`${idPrefix}-date`}
+            type="date"
+            className="field-line"
+            value={form.dateISO}
+            onChange={(e) => setForm((prev) => ({ ...prev, dateISO: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-time`}>Time Range</label>
+          <input
+            id={`${idPrefix}-time`}
+            className="field-line"
+            value={form.timeRange}
+            onChange={(e) => setForm((prev) => ({ ...prev, timeRange: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-chan`}>Channel</label>
+          <input
+            id={`${idPrefix}-chan`}
+            className="field-line"
+            value={form.channelName}
+            onChange={(e) => setForm((prev) => ({ ...prev, channelName: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-cat`}>Category</label>
+          <CustomSelect
+            id={`${idPrefix}-cat`}
+            value={form.category}
+            onChange={(val) => setForm((prev) => ({ ...prev, category: val }))}
+            options={['Voice & XP', 'Lore & Talk', 'Games Co-op', 'Council']}
+          />
+        </div>
+        {includeStatus && (
+          <div className="field-stack">
+            <label className="field-label" htmlFor={`${idPrefix}-status`}>Status</label>
+            <CustomSelect
+              id={`${idPrefix}-status`}
+              value={form.status || 'upcoming'}
+              onChange={(val) => setForm((prev) => ({ ...prev, status: val }))}
+              options={[
+                { value: 'upcoming', label: 'Upcoming' },
+                { value: 'live', label: 'Live Now' },
+              ]}
+            />
+          </div>
+        )}
+      </div>
+      <div className="field-stack">
+        <label className="field-label" htmlFor={`${idPrefix}-desc`}>Notes</label>
+        <input
+          id={`${idPrefix}-desc`}
+          className="field-line"
+          value={form.description}
+          onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+        />
+      </div>
+      <ImageUploadField
+        id={`${idPrefix}-img`}
+        label="Gambar Agenda (Opsional)"
+        value={form.imageUrl}
+        onChange={(val) => setForm((prev) => ({ ...prev, imageUrl: val }))}
+      />
+    </>
+  );
+}
+
+function GalleryFormFields({ idPrefix, form, setForm }) {
+  return (
+    <>
+      <div className="inline-form-grid">
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-title`}>Title</label>
+          <input
+            id={`${idPrefix}-title`}
+            required
+            className="field-line"
+            value={form.title}
+            onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-cat`}>Category</label>
+          <CustomSelect
+            id={`${idPrefix}-cat`}
+            value={form.category}
+            onChange={(val) => setForm((prev) => ({ ...prev, category: val }))}
+            options={['Fanart', 'In-Game', 'Lore', 'Community']}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-artist`}>Artist Credit</label>
+          <input
+            id={`${idPrefix}-artist`}
+            className="field-line"
+            value={form.artistName}
+            onChange={(e) => setForm((prev) => ({ ...prev, artistName: e.target.value }))}
+          />
+        </div>
+      </div>
+      <div className="field-stack">
+        <label className="field-label" htmlFor={`${idPrefix}-cap`}>Caption</label>
+        <input
+          id={`${idPrefix}-cap`}
+          className="field-line"
+          value={form.caption}
+          onChange={(e) => setForm((prev) => ({ ...prev, caption: e.target.value }))}
+        />
+      </div>
+      <ImageUploadField
+        id={`${idPrefix}-url`}
+        required
+        label="Gambar Karya Galery"
+        value={form.imageUrl}
+        onChange={(val) => setForm((prev) => ({ ...prev, imageUrl: val }))}
+      />
+    </>
+  );
+}
+
+function toDateTimeLocalValue(raw) {
+  const s = String(raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return s.slice(0, 16);
+  const dt = new Date(s);
+  if (Number.isNaN(dt.getTime())) return '2026-12-22T20:00';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
 }
 
 function LatencySparkline({ history, currentPing }) {
@@ -640,6 +989,9 @@ function BotSettingsPanel({
         tierUpMentionUser: cfg.tierUpMentionUser !== false,
         tierUpTitleTemplate: cfg.tierUpTitleTemplate,
         tierUpMessageTemplate: cfg.tierUpMessageTemplate,
+        questNotifyEnabled: cfg.questNotifyEnabled !== false,
+        questNotifyMentionUser: cfg.questNotifyMentionUser !== false,
+        questNotifyDelivery: cfg.questNotifyDelivery || 'dm_first',
         chatDmNotifyEnabled: cfg.chatDmNotifyEnabled !== false,
         chatDmIncludePreview: cfg.chatDmIncludePreview !== false,
         chatDmRespectUserMute: cfg.chatDmRespectUserMute !== false,
@@ -1094,6 +1446,109 @@ function BotSettingsPanel({
           })
         }
       />
+
+      {/* 6C-2. Notifikasi Quest Selesai (Daily & Weekly) */}
+      <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Award size={13} aria-hidden="true" /> Quest Completion Alert
+            </span>
+            <h3 style={{ fontSize: '1.85rem', marginTop: '4px' }}>Notifikasi Quest Daily &amp; Weekly Selesai</h3>
+            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
+              Bot memberitahu user secara otomatis ketika target Daily/Weekly Quest selesai (manual maupun auto-claim sesuai setting user).
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+            <ToggleSwitch
+              checked={cfg.questNotifyEnabled !== false}
+              onChange={(val) => setCfg({ ...cfg, questNotifyEnabled: val })}
+              label="Aktifkan Notif Quest"
+            />
+            <button
+              type="button"
+              className="action-outline"
+              style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+              onClick={() =>
+                triggerBotAction('TEST_QUEST_NOTIFY', {
+                  channelId: cfg.channels?.questNotify,
+                  mentionUser: cfg.questNotifyMentionUser !== false,
+                })
+              }
+            >
+              <Send size={13} aria-hidden="true" />
+              <span>Test Notif Quest</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="inline-form-grid">
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-quest-delivery">Metode Pengiriman</label>
+            <CustomSelect
+              id="bs-quest-delivery"
+              value={cfg.questNotifyDelivery || 'dm_first'}
+              onChange={(val) => setCfg({ ...cfg, questNotifyDelivery: val })}
+              options={[
+                {
+                  value: 'dm_first',
+                  label: 'DM User Utama (+Fallback Channel)',
+                  hint: 'Kirim ke DM user; bila DM tertutup, otomatis kirim ke Channel Quest/Asal',
+                },
+                {
+                  value: 'channel_only',
+                  label: 'Channel Notifikasi Saja',
+                  hint: 'Selalu kirim ke Channel Quest (atau channel aktivitas terakhir)',
+                },
+                {
+                  value: 'both',
+                  label: 'Kirim ke DM & Channel Sekaligus',
+                  hint: 'Notifikasi ganda ke DM user dan Channel Quest',
+                },
+              ]}
+            />
+          </div>
+
+          {availableChannels.length > 0 && (
+            <div className="field-stack">
+              <label className="field-label" htmlFor="bs-quest-ch-pick">Channel Notifikasi Quest (Opsional)</label>
+              <CustomSelect
+                id="bs-quest-ch-pick"
+                value={cfg.channels?.questNotify || ''}
+                placeholder="Default: ikuti DM / channel aktivitas"
+                onChange={(val) => handleChannelChange('questNotify', val)}
+                options={availableChannels.map((ch) => ({
+                  value: ch.id,
+                  label: `#${stripDiscordEmoji(ch.name) || ch.name}`,
+                  hint: `ID ${ch.id}`,
+                }))}
+              />
+            </div>
+          )}
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-quest-ch-id">Channel Quest Notify ID</label>
+            <input
+              id="bs-quest-ch-id"
+              list={availableChannels.length > 0 ? 'discord-channel-list' : undefined}
+              className="field-line mono"
+              value={cfg.channels?.questNotify || ''}
+              onChange={(e) => handleChannelChange('questNotify', e.target.value)}
+              placeholder="Kosongkan untuk DM / channel asal"
+            />
+          </div>
+        </div>
+
+        <div style={{ marginTop: '6px' }}>
+          <ToggleSwitch
+            compact
+            checked={cfg.questNotifyMentionUser !== false}
+            onChange={(val) => setCfg({ ...cfg, questNotifyMentionUser: val })}
+            label="Mention User saat dikirim ke Channel"
+            hint="Sertakan ping <@user> jika notifikasi dikirim di channel server"
+          />
+        </div>
+      </div>
 
       {/* 6D. Website Live Chat -> Discord DM Notification */}
       <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
@@ -1856,13 +2311,17 @@ export default function AdminDashboardPage() {
     titles,
     quests,
     createAnnouncement,
+    updateAnnouncement,
     togglePinAnnouncement,
     deleteAnnouncement,
     createEvent,
+    updateEvent,
     deleteEvent,
     createAgenda,
+    updateAgenda,
     deleteAgenda,
     createGalleryItem,
+    updateGalleryItem,
     deleteGalleryItem,
     upsertStaffMember,
     deleteStaffMember,
@@ -1888,6 +2347,7 @@ export default function AdminDashboardPage() {
     imageUrl: '',
     body: '',
   });
+  const [editingRecord, setEditingRecord] = useState(null);
   const [saveMentionAsDefault, setSaveMentionAsDefault] = useState(false);
   const [evtForm, setEvtForm] = useState({
     title: '',
@@ -2485,92 +2945,30 @@ export default function AdminDashboardPage() {
                       }
                     }}
                   >
-                    <div className="inline-form-grid">
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-ann-title">Headline</label>
-                        <input
-                          id="adm-ann-title"
-                          required
-                          className="field-line"
-                          value={annForm.title}
-                          onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })}
-                          placeholder="Decree headline"
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-ann-cat">Category</label>
-                        <CustomSelect
-                          id="adm-ann-cat"
-                          value={annForm.category}
-                          onChange={(val) => setAnnForm({ ...annForm, category: val })}
-                          options={['Decree', 'Community', 'Event', 'System']}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-ann-prio">Priority</label>
-                        <CustomSelect
-                          id="adm-ann-prio"
-                          value={annForm.priority}
-                          onChange={(val) => setAnnForm({ ...annForm, priority: val })}
-                          options={[
-                            { value: 'normal', label: 'Normal' },
-                            { value: 'pinned', label: 'Pinned', hint: 'Sematkan di atas broadsheet' },
-                          ]}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-ann-mention">Tag Role Discord</label>
-                        <CustomSelect
-                          id="adm-ann-mention"
-                          value={effectiveAnnMention}
-                          onChange={(val) => setAnnForm({ ...annForm, mentionTarget: val })}
-                          options={mentionOptions}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-ann-tags">Tags</label>
-                        <input
-                          id="adm-ann-tags"
-                          className="field-line"
-                          value={annForm.tags}
-                          onChange={(e) => setAnnForm({ ...annForm, tags: e.target.value })}
-                          placeholder="Bot, Patch, Council"
-                        />
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
-                      <ToggleSwitch
-                        checked={saveMentionAsDefault}
-                        onChange={setSaveMentionAsDefault}
-                        label={`Jadikan ${formatAnnouncementMentionLabel(effectiveAnnMention, botConfig?.availableRoles)} sebagai Tag Default`}
-                      />
-                      {effectiveAnnMention !== defaultAnnMention && (
-                        <button
-                          type="button"
-                          className="media-inline-btn mono"
-                          onClick={() => updateBotConfig({ announcementMentionTarget: effectiveAnnMention })}
-                        >
-                          Simpan Default Sekarang
-                        </button>
+                    <AnnouncementFormFields
+                      idPrefix="adm-ann"
+                      form={annForm}
+                      setForm={setAnnForm}
+                      effectiveMention={effectiveAnnMention}
+                      mentionOptions={mentionOptions}
+                      mentionExtra={(
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
+                          <ToggleSwitch
+                            checked={saveMentionAsDefault}
+                            onChange={setSaveMentionAsDefault}
+                            label={`Jadikan ${formatAnnouncementMentionLabel(effectiveAnnMention, botConfig?.availableRoles)} sebagai Tag Default`}
+                          />
+                          {effectiveAnnMention !== defaultAnnMention && (
+                            <button
+                              type="button"
+                              className="media-inline-btn mono"
+                              onClick={() => updateBotConfig({ announcementMentionTarget: effectiveAnnMention })}
+                            >
+                              Simpan Default Sekarang
+                            </button>
+                          )}
+                        </div>
                       )}
-                    </div>
-                    <div className="field-stack">
-                      <label className="field-label" htmlFor="adm-ann-body">Dispatch Body</label>
-                      <textarea
-                        id="adm-ann-body"
-                        required
-                        rows={4}
-                        className="field-line"
-                        value={annForm.body}
-                        onChange={(e) => setAnnForm({ ...annForm, body: e.target.value })}
-                        placeholder="Write the official dispatch"
-                      />
-                    </div>
-                    <ImageUploadField
-                      id="adm-ann-img"
-                      label="Gambar Pengumuman (Opsional)"
-                      value={annForm.imageUrl}
-                      onChange={(val) => setAnnForm({ ...annForm, imageUrl: val })}
                     />
                     <div className="adm-submit-row">
                       <button type="submit" className="action-primary" disabled={submittingForm === 'annocement'}>
@@ -2609,13 +3007,40 @@ export default function AdminDashboardPage() {
                                 <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-cobalt)' }}>
                                   {formatAnnouncementMentionLabel(item.mentionTarget || defaultAnnMention, botConfig?.availableRoles)}
                                 </span>
+                                {item.updatedAt && (
+                                  <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)' }}>
+                                    Diedit
+                                  </span>
+                                )}
                                 <RetentionCountdown item={item} compact />
                               </div>
                               <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{item.title}</h3>
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: '12px' }}>
-                            <button type="button" className="action-outline" onClick={() => togglePinAnnouncement(item.id)}>
+                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              className="action-outline"
+                              onClick={() =>
+                                setEditingRecord({
+                                  kind: 'annocement',
+                                  data: {
+                                    id: item.id,
+                                    title: item.title || '',
+                                    category: item.category || 'Decree',
+                                    priority: item.priority || 'normal',
+                                    mentionTarget: item.mentionTarget || defaultAnnMention,
+                                    tags: Array.isArray(item.tags) ? item.tags.join(', ') : String(item.tags || ''),
+                                    imageUrl: item.imageUrl || '',
+                                    body: item.body || '',
+                                  },
+                                })
+                              }
+                            >
+                              <Edit3 size={13} />
+                              <span>Edit</span>
+                            </button>
+                            <button type="button" className="action-outline" onClick={() => togglePinAnnouncement(item.id, dispatchToBot)}>
                               <Pin size={13} />
                               <span>{item.priority === 'pinned' ? 'Unpin' : 'Pin'}</span>
                             </button>
@@ -2624,6 +3049,7 @@ export default function AdminDashboardPage() {
                               className="icon-action"
                               style={{ color: 'var(--accent-terracotta)' }}
                               onClick={() => deleteAnnouncement(item.id)}
+                              aria-label={`Hapus announcement ${item.title}`}
                             >
                               <Trash2 size={15} />
                             </button>
@@ -2664,91 +3090,7 @@ export default function AdminDashboardPage() {
                       }
                     }}
                   >
-                    <div className="inline-form-grid">
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-evt-title">Title</label>
-                        <input
-                          id="adm-evt-title"
-                          required
-                          className="field-line"
-                          value={evtForm.title}
-                          onChange={(e) => setEvtForm({ ...evtForm, title: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-evt-game">Game / Topic</label>
-                        <input
-                          id="adm-evt-game"
-                          className="field-line"
-                          value={evtForm.game}
-                          onChange={(e) => setEvtForm({ ...evtForm, game: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-evt-cat">Category</label>
-                        <CustomSelect
-                          id="adm-evt-cat"
-                          value={evtForm.category}
-                          onChange={(val) => setEvtForm({ ...evtForm, category: val })}
-                          options={['Tournament', 'Symposium', 'Exhibition']}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-evt-date">Starts At</label>
-                        <input
-                          id="adm-evt-date"
-                          type="datetime-local"
-                          className="field-line"
-                          value={evtForm.startsAt}
-                          onChange={(e) => setEvtForm({ ...evtForm, startsAt: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-evt-chan">Discord Channel</label>
-                        <input
-                          id="adm-evt-chan"
-                          className="field-line"
-                          value={evtForm.channelName}
-                          onChange={(e) => setEvtForm({ ...evtForm, channelName: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-evt-max">Max Slots</label>
-                        <input
-                          id="adm-evt-max"
-                          type="number"
-                          className="field-line"
-                          value={evtForm.maxParticipants}
-                          onChange={(e) => setEvtForm({ ...evtForm, maxParticipants: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-evt-rew">Reward</label>
-                        <input
-                          id="adm-evt-rew"
-                          className="field-line"
-                          value={evtForm.reward}
-                          onChange={(e) => setEvtForm({ ...evtForm, reward: e.target.value })}
-                        />
-                      </div>
-                    </div>
-                    <ImageUploadField
-                      id="adm-evt-img"
-                      label="Banner Event (Opsional)"
-                      value={evtForm.imageUrl}
-                      onChange={(val) => setEvtForm({ ...evtForm, imageUrl: val })}
-                    />
-                    <div className="field-stack">
-                      <label className="field-label" htmlFor="adm-evt-desc">Description</label>
-                      <textarea
-                        id="adm-evt-desc"
-                        required
-                        rows={3}
-                        className="field-line"
-                        value={evtForm.description}
-                        onChange={(e) => setEvtForm({ ...evtForm, description: e.target.value })}
-                      />
-                    </div>
+                    <EventFormFields idPrefix="adm-evt" form={evtForm} setForm={setEvtForm} />
                     <div className="adm-submit-row">
                       <button type="submit" className="action-primary" disabled={submittingForm === 'event'}>
                         <Plus size={15} />
@@ -2782,19 +3124,52 @@ export default function AdminDashboardPage() {
                                 <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
                                   {evt.category} | {evt.game} | {(evt.attendees || []).length}/{evt.maxParticipants} RSVPs
                                 </span>
+                                {evt.updatedAt && (
+                                  <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)' }}>
+                                    Diedit
+                                  </span>
+                                )}
                                 <RetentionCountdown item={evt} compact />
                               </div>
                               <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{evt.title}</h3>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            className="icon-action"
-                            style={{ color: 'var(--accent-terracotta)' }}
-                            onClick={() => deleteEvent(evt.id)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
+                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              className="action-outline"
+                              onClick={() =>
+                                setEditingRecord({
+                                  kind: 'event',
+                                  data: {
+                                    id: evt.id,
+                                    title: evt.title || '',
+                                    game: evt.game || 'Community Event',
+                                    category: evt.category || 'Tournament',
+                                    startsAt: toDateTimeLocalValue(evt.startsAt),
+                                    channelName: evt.channelName || '#events',
+                                    maxParticipants: evt.maxParticipants || 50,
+                                    reward: evt.reward || '',
+                                    status: evt.status || 'upcoming',
+                                    imageUrl: evt.hasCustomImage === false ? '' : evt.imageUrl || '',
+                                    description: evt.description || '',
+                                  },
+                                })
+                              }
+                            >
+                              <Edit3 size={13} />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-action"
+                              style={{ color: 'var(--accent-terracotta)' }}
+                              onClick={() => deleteEvent(evt.id)}
+                              aria-label={`Hapus event ${evt.title}`}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
                         </div>
                       ))
                     )}
@@ -2830,79 +3205,7 @@ export default function AdminDashboardPage() {
                       }
                     }}
                   >
-                    <div className="inline-form-grid">
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-agd-title">Session Title</label>
-                        <input
-                          id="adm-agd-title"
-                          required
-                          className="field-line"
-                          value={agdForm.title}
-                          onChange={(e) => setAgdForm({ ...agdForm, title: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-agd-day">Day Label</label>
-                        <input
-                          id="adm-agd-day"
-                          className="field-line"
-                          value={agdForm.dayLabel}
-                          onChange={(e) => setAgdForm({ ...agdForm, dayLabel: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-agd-date">Date</label>
-                        <input
-                          id="adm-agd-date"
-                          type="date"
-                          className="field-line"
-                          value={agdForm.dateISO}
-                          onChange={(e) => setAgdForm({ ...agdForm, dateISO: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-agd-time">Time Range</label>
-                        <input
-                          id="adm-agd-time"
-                          className="field-line"
-                          value={agdForm.timeRange}
-                          onChange={(e) => setAgdForm({ ...agdForm, timeRange: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-agd-chan">Channel</label>
-                        <input
-                          id="adm-agd-chan"
-                          className="field-line"
-                          value={agdForm.channelName}
-                          onChange={(e) => setAgdForm({ ...agdForm, channelName: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-agd-cat">Category</label>
-                        <CustomSelect
-                          id="adm-agd-cat"
-                          value={agdForm.category}
-                          onChange={(val) => setAgdForm({ ...agdForm, category: val })}
-                          options={['Voice & XP', 'Lore & Talk', 'Games Co-op', 'Council']}
-                        />
-                      </div>
-                    </div>
-                    <div className="field-stack">
-                      <label className="field-label" htmlFor="adm-agd-desc">Notes</label>
-                      <input
-                        id="adm-agd-desc"
-                        className="field-line"
-                        value={agdForm.description}
-                        onChange={(e) => setAgdForm({ ...agdForm, description: e.target.value })}
-                      />
-                    </div>
-                    <ImageUploadField
-                      id="adm-agd-img"
-                      label="Gambar Agenda (Opsional)"
-                      value={agdForm.imageUrl}
-                      onChange={(val) => setAgdForm({ ...agdForm, imageUrl: val })}
-                    />
+                    <AgendaFormFields idPrefix="adm-agd" form={agdForm} setForm={setAgdForm} />
                     <div className="adm-submit-row">
                       <button type="submit" className="action-primary" disabled={submittingForm === 'agenda'}>
                         <Plus size={15} />
@@ -2936,19 +3239,51 @@ export default function AdminDashboardPage() {
                                 <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
                                   {slot.dateISO} | {slot.timeRange} | {slot.channelName}
                                 </span>
+                                {slot.updatedAt && (
+                                  <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)' }}>
+                                    Diedit
+                                  </span>
+                                )}
                                 <RetentionCountdown item={slot} compact />
                               </div>
                               <h3 style={{ fontSize: '1.35rem', marginTop: '4px' }}>{slot.title}</h3>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            className="icon-action"
-                            style={{ color: 'var(--accent-terracotta)' }}
-                            onClick={() => deleteAgenda(slot.id)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
+                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              className="action-outline"
+                              onClick={() =>
+                                setEditingRecord({
+                                  kind: 'agenda',
+                                  data: {
+                                    id: slot.id,
+                                    title: slot.title || '',
+                                    dayLabel: slot.dayLabel || 'Upcoming',
+                                    dateISO: slot.dateISO || new Date().toISOString().slice(0, 10),
+                                    timeRange: slot.timeRange || '20:00 WIB',
+                                    channelName: slot.channelName || '#agora-voice',
+                                    category: slot.category || 'Community',
+                                    status: slot.status || 'upcoming',
+                                    description: slot.description || '',
+                                    imageUrl: slot.imageUrl || '',
+                                  },
+                                })
+                              }
+                            >
+                              <Edit3 size={13} />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-action"
+                              style={{ color: 'var(--accent-terracotta)' }}
+                              onClick={() => deleteAgenda(slot.id)}
+                              aria-label={`Hapus agenda ${slot.title}`}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
                         </div>
                       ))
                     )}
@@ -2974,52 +3309,7 @@ export default function AdminDashboardPage() {
                       }
                     }}
                   >
-                    <div className="inline-form-grid">
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-gal-title">Title</label>
-                        <input
-                          id="adm-gal-title"
-                          required
-                          className="field-line"
-                          value={galForm.title}
-                          onChange={(e) => setGalForm({ ...galForm, title: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-gal-cat">Category</label>
-                        <CustomSelect
-                          id="adm-gal-cat"
-                          value={galForm.category}
-                          onChange={(val) => setGalForm({ ...galForm, category: val })}
-                          options={['Fanart', 'In-Game', 'Lore', 'Community']}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-gal-artist">Artist Credit</label>
-                        <input
-                          id="adm-gal-artist"
-                          className="field-line"
-                          value={galForm.artistName}
-                          onChange={(e) => setGalForm({ ...galForm, artistName: e.target.value })}
-                        />
-                      </div>
-                    </div>
-                    <div className="field-stack">
-                      <label className="field-label" htmlFor="adm-gal-cap">Caption</label>
-                      <input
-                        id="adm-gal-cap"
-                        className="field-line"
-                        value={galForm.caption}
-                        onChange={(e) => setGalForm({ ...galForm, caption: e.target.value })}
-                      />
-                    </div>
-                    <ImageUploadField
-                      id="adm-gal-url"
-                      required
-                      label="Gambar Karya Galery"
-                      value={galForm.imageUrl}
-                      onChange={(val) => setGalForm({ ...galForm, imageUrl: val })}
-                    />
+                    <GalleryFormFields idPrefix="adm-gal" form={galForm} setForm={setGalForm} />
                     <div className="adm-submit-row">
                       <button type="submit" className="action-primary" disabled={submittingForm === 'galery'}>
                         <Plus size={15} />
@@ -3051,19 +3341,47 @@ export default function AdminDashboardPage() {
                                 <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
                                   {g.category} | {g.artistName} | {g.likes} likes
                                 </span>
+                                {g.updatedAt && (
+                                  <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)' }}>
+                                    Diedit
+                                  </span>
+                                )}
                                 <RetentionCountdown item={g} compact />
                               </div>
                               <h3 style={{ fontSize: '1.35rem', marginTop: '2px' }}>{g.title}</h3>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            className="icon-action"
-                            style={{ color: 'var(--accent-terracotta)' }}
-                            onClick={() => deleteGalleryItem(g.id)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
+                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              className="action-outline"
+                              onClick={() =>
+                                setEditingRecord({
+                                  kind: 'galery',
+                                  data: {
+                                    id: g.id,
+                                    title: g.title || '',
+                                    category: g.category || 'Fanart',
+                                    artistName: g.artistName || '',
+                                    caption: g.caption || '',
+                                    imageUrl: g.imageUrl || '',
+                                  },
+                                })
+                              }
+                            >
+                              <Edit3 size={13} />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-action"
+                              style={{ color: 'var(--accent-terracotta)' }}
+                              onClick={() => deleteGalleryItem(g.id)}
+                              aria-label={`Hapus karya galery ${g.title}`}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
                         </div>
                       ))
                     )}
@@ -3427,6 +3745,148 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       </section>
+
+      {editingRecord && (
+        <ModalPortal>
+          <div
+            className="scrim-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Edit ${editingRecord.kind}`}
+            onClick={() => {
+              if (!submittingForm) setEditingRecord(null);
+            }}
+          >
+            <div
+              className="center-sheet"
+              style={{ width: 'min(760px, 100%)' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {(() => {
+                const kindMeta = {
+                  annocement: { kicker: 'Edit Council Dispatch', title: 'Edit Annocement' },
+                  event: { kicker: 'Edit Sanctuary Event', title: 'Edit Community Event' },
+                  agenda: { kicker: 'Edit Sanctuary Schedule', title: 'Edit Agenda Slot' },
+                  galery: { kicker: 'Edit Visual Vault', title: 'Edit Karya Galery' },
+                }[editingRecord.kind];
+                const defaultMention = botConfig?.announcementMentionTarget || 'everyone';
+                const mentionOpts = buildAnnouncementMentionOptions(botConfig?.availableRoles || []);
+                const setModalForm = (updater) =>
+                  setEditingRecord((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          data: typeof updater === 'function' ? updater(prev.data) : updater,
+                        }
+                      : null
+                  );
+
+                return (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', marginBottom: '18px' }}>
+                      <div>
+                        <span className="kicker">{kindMeta.kicker}</span>
+                        <h2 style={{ fontSize: '2rem', lineHeight: 1.06, marginTop: '4px' }}>{kindMeta.title}</h2>
+                        <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '6px' }}>
+                          {dispatchToBot
+                            ? 'Perubahan teks, jadwal, kategori, dan gambar akan diperbarui di website sekaligus mengedit pesan bot di Discord.'
+                            : 'Mode saat ini hanya menyimpan ke website (Dispatch to Bot sedang nonaktif).'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-action"
+                        disabled={submittingForm === 'modal-edit'}
+                        onClick={() => setEditingRecord(null)}
+                        aria-label="Tutup popup edit"
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (submittingForm) return;
+                        setSubmittingForm('modal-edit');
+                        try {
+                          let ok = false;
+                          if (editingRecord.kind === 'annocement') {
+                            ok = await updateAnnouncement(editingRecord.data.id, editingRecord.data, dispatchToBot);
+                          } else if (editingRecord.kind === 'event') {
+                            ok = await updateEvent(editingRecord.data.id, editingRecord.data, dispatchToBot);
+                          } else if (editingRecord.kind === 'agenda') {
+                            ok = await updateAgenda(editingRecord.data.id, editingRecord.data, dispatchToBot);
+                          } else if (editingRecord.kind === 'galery') {
+                            ok = await updateGalleryItem(editingRecord.data.id, editingRecord.data, dispatchToBot);
+                          }
+                          if (ok !== false) {
+                            setEditingRecord(null);
+                          }
+                        } finally {
+                          setSubmittingForm('');
+                        }
+                      }}
+                    >
+                      {editingRecord.kind === 'annocement' && (
+                        <AnnouncementFormFields
+                          idPrefix="adm-ann-edit"
+                          form={editingRecord.data}
+                          setForm={setModalForm}
+                          effectiveMention={editingRecord.data.mentionTarget || defaultMention}
+                          mentionOptions={mentionOpts}
+                        />
+                      )}
+                      {editingRecord.kind === 'event' && (
+                        <EventFormFields
+                          idPrefix="adm-evt-edit"
+                          form={editingRecord.data}
+                          setForm={setModalForm}
+                          includeStatus
+                        />
+                      )}
+                      {editingRecord.kind === 'agenda' && (
+                        <AgendaFormFields
+                          idPrefix="adm-agd-edit"
+                          form={editingRecord.data}
+                          setForm={setModalForm}
+                          includeStatus
+                        />
+                      )}
+                      {editingRecord.kind === 'galery' && (
+                        <GalleryFormFields
+                          idPrefix="adm-gal-edit"
+                          form={editingRecord.data}
+                          setForm={setModalForm}
+                        />
+                      )}
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '20px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="action-outline"
+                          disabled={submittingForm === 'modal-edit'}
+                          onClick={() => setEditingRecord(null)}
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          className="action-primary"
+                          disabled={submittingForm === 'modal-edit'}
+                        >
+                          <Save size={15} />
+                          <span>{submittingForm === 'modal-edit' ? 'Menyimpan...' : 'Simpan & Update Discord'}</span>
+                        </button>
+                      </div>
+                    </form>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        </ModalPortal>
+      )}
     </div>
   );
 }

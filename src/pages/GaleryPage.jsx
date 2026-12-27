@@ -285,6 +285,7 @@ export default function GaleryPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                   <span className="mono" style={{ fontSize: '0.74rem', color: '#deb162' }}>
                     {selectedPlate.category} by {selectedPlate.artistHandle}
+                    {selectedPlate.updatedAt ? ' · Diedit' : ''}
                   </span>
                   <RetentionCountdown item={selectedPlate} />
                 </div>

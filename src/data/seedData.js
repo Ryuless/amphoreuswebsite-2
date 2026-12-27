@@ -158,6 +158,11 @@ export const INITIAL_BOT_CONFIG = {
   tierUpMessageTemplate:
     'Pencapaian baru {user}! {tierKind} Anda naik dari {oldTier} menjadi {newTier} di {server}!',
 
+  // Quest Completion Notification (Daily & Weekly)
+  questNotifyEnabled: true,
+  questNotifyMentionUser: true,
+  questNotifyDelivery: 'dm_first',
+
   // Website Live Chat -> Discord DM Notification
   chatDmNotifyEnabled: true,
   chatDmIncludePreview: true,
@@ -206,6 +211,7 @@ export const INITIAL_BOT_CONFIG = {
     boostHighlight: '',
     levelUp: '',
     tierUp: '',
+    questNotify: '',
     guildRegistration: '',
     botLogs: '',
   },

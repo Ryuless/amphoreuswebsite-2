@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Activity, Check, Globe, Lock, MessageCircle, Monitor, Moon, Radio, RotateCcw, ShieldOff, Sun, Users, X } from 'lucide-react';
+import { Activity, Award, Check, Globe, Lock, MessageCircle, Monitor, Moon, Radio, RotateCcw, ShieldOff, Sun, Users, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { DEFAULT_PRIVACY_SETTINGS, USER_STATUS_META } from '../utils/friendHelpers';
 import AmphoreusLogo from './AmphoreusLogo';
@@ -395,6 +395,53 @@ export default function SettingsDrawer() {
                 }
                 label="Mute Friend Waves (Tolak Sapaan)"
                 hint="Nonaktifkan sapaan wave masuk dari teman"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* 3B. Adventurer Quest & Auto-Claim */}
+        <div className="settings-section">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px', marginBottom: '12px' }}>
+            <span className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Award size={12} aria-hidden="true" />
+              <span>Adventurer Quest &amp; Klaim</span>
+            </span>
+            {currentUser && (
+              <span
+                className="mono"
+                style={{
+                  fontSize: '0.68rem',
+                  color: myPrivacySettings.autoClaimQuest ? 'var(--accent-laurel)' : 'var(--ink-muted)',
+                }}
+              >
+                {myPrivacySettings.autoClaimQuest ? 'AUTO-CLAIM AKTIF' : 'MANUAL CLAIM'}
+              </span>
+            )}
+          </div>
+
+          {!currentUser ? (
+            <p style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
+              Masuk Discord untuk mengatur mode Auto-Claim Daily &amp; Weekly Quest Anda.
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <ToggleSwitch
+                checked={Boolean(myPrivacySettings.autoClaimQuest)}
+                onChange={(val) =>
+                  handlePrivacyToggle(
+                    'autoClaimQuest',
+                    val,
+                    'Auto-Claim Quest diaktifkan! Quest selesai otomatis terclaim & dihitung untuk syarat naik Rank.',
+                    'Mode kembali ke Manual Claim. Bot akan memberi tahu Anda ketika quest selesai.'
+                  )
+                }
+                label="Auto-Claim Quest (Daily / Weekly)"
+                hint={
+                  myPrivacySettings.autoClaimQuest
+                    ? 'Quest Daily/Weekly yang selesai langsung terclaim otomatis & langsung masuk hitungan syarat naik Tier/Rank.'
+                    : 'Default: quest tidak otomatis terclaim; bot akan memberi tahu Anda saat selesai untuk diklaim manual.'
+                }
               />
             </div>
           )}

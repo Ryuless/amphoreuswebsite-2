@@ -2,6 +2,7 @@ import { db, FieldValue } from './db.js';
 import { isChannelAllowedForActivity, resolveChannelWithParent } from './botConfigStore.js';
 
 const MAX_FEED_ITEMS = 8;
+const MAX_MEMBER_FLOW_ITEMS = 15;
 const FLUSH_DELAY_MS = 2000;
 const JAKARTA_TZ = 'Asia/Jakarta';
 const JAKARTA_PARTS_FMT = new Intl.DateTimeFormat('en-GB', {
@@ -57,6 +58,8 @@ const pending = {
 };
 
 const pulseBuffer = [];
+const memberFlowBuffer = [];
+let buffersHydrated = false;
 const recentActiveMembers = new Map();
 const ACTIVE_WINDOW_MS = 15 * 60 * 1000;
 let flushTimer = null;
@@ -110,6 +113,56 @@ export function pushActivityPulse(entry) {
   }
 }
 
+function pushMemberFlowEvent(entry) {
+  if (!entry?.discordId && !entry?.username) return;
+  memberFlowBuffer.unshift({
+    id: `mflow-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    type: entry.type === 'leave' ? 'leave' : 'join',
+    discordId: String(entry.discordId || ''),
+    username: String(entry.username || 'member'),
+    displayName: String(entry.displayName || entry.username || 'Member'),
+    avatar: String(entry.avatar || ''),
+    isBot: Boolean(entry.isBot),
+    memberCountAfter: Number(entry.memberCountAfter) || 0,
+    timestamp: new Date().toISOString(),
+  });
+  if (memberFlowBuffer.length > MAX_MEMBER_FLOW_ITEMS) {
+    memberFlowBuffer.length = MAX_MEMBER_FLOW_ITEMS;
+  }
+}
+
+async function ensureFeedBuffersHydrated() {
+  if (buffersHydrated) return;
+  buffersHydrated = true;
+  try {
+    const snap = await db.collection('system').doc('activityStats').get();
+    if (!snap.exists) return;
+    const data = snap.data() || {};
+    if (Array.isArray(data.liveFeed) && data.liveFeed.length > 0) {
+      const seenPulse = new Set(pulseBuffer.map((p) => p.id));
+      for (const item of data.liveFeed) {
+        if (pulseBuffer.length >= MAX_FEED_ITEMS) break;
+        if (item?.id && !seenPulse.has(item.id)) {
+          seenPulse.add(item.id);
+          pulseBuffer.push(item);
+        }
+      }
+    }
+    if (Array.isArray(data.memberFlowFeed) && data.memberFlowFeed.length > 0) {
+      const seenFlow = new Set(memberFlowBuffer.map((m) => m.id));
+      for (const item of data.memberFlowFeed) {
+        if (memberFlowBuffer.length >= MAX_MEMBER_FLOW_ITEMS) break;
+        if (item?.id && !seenFlow.has(item.id)) {
+          seenFlow.add(item.id);
+          memberFlowBuffer.push(item);
+        }
+      }
+    }
+  } catch {
+    // Non-blocking hydration fallback
+  }
+}
+
 /**
  * Flushes batched realtime chat, voice, join/leave, boost, and command increments
  * into MongoDB `system/activityStats` using atomic FieldValue increments.
@@ -128,6 +181,8 @@ export async function flushActivityStats() {
   ) {
     return;
   }
+
+  await ensureFeedBuffersHydrated();
 
   const dailySnap = new Map(pending.daily);
   const hourlySnap = new Map(pending.hourly);
@@ -187,6 +242,9 @@ export async function flushActivityStats() {
 
   if (pulseBuffer.length > 0) {
     payload.liveFeed = pulseBuffer.slice(0, MAX_FEED_ITEMS);
+  }
+  if (memberFlowBuffer.length > 0) {
+    payload.memberFlowFeed = memberFlowBuffer.slice(0, MAX_MEMBER_FLOW_ITEMS);
   }
 
   try {
@@ -284,7 +342,17 @@ export function trackVoiceActivity({ channelId, channelName, actor, tier, minute
 /**
  * Records community lifecycle events (`joins`, `leaves`, `boosts`, `commandsRun`) cleanly.
  */
-export function trackLifecycleMetric({ field, actor, tier, detail, metric, type = 'command', xpGain = 0 }) {
+export function trackLifecycleMetric({
+  field,
+  actor,
+  tier,
+  detail,
+  metric,
+  type = 'command',
+  xpGain = 0,
+  memberFlow = null,
+  immediate = false,
+}) {
   const now = new Date();
   const dayKey = getDayKey(now);
   const hourKey = getHourKey(now);
@@ -293,6 +361,9 @@ export function trackLifecycleMetric({ field, actor, tier, detail, metric, type 
   if (field) {
     addCounter(pending.daily, dayKey, field, 1);
     addCounter(pending.weekly, weekKey, field, 1);
+    if (field === 'joins' || field === 'leaves') {
+      addCounter(pending.hourly, `${dayKey}|${hourKey}`, field, 1);
+    }
   }
   if (xpGain > 0) {
     addCounter(pending.daily, dayKey, 'xpEarned', xpGain);
@@ -300,11 +371,19 @@ export function trackLifecycleMetric({ field, actor, tier, detail, metric, type 
     addCounter(pending.weekly, weekKey, 'xpEarned', xpGain);
   }
 
+  if (memberFlow) {
+    pushMemberFlowEvent(memberFlow);
+  }
+
   if (actor) {
     pushActivityPulse({ type, actor, tier, detail, metric });
   }
 
-  scheduleFlush();
+  if (immediate) {
+    flushActivityStats().catch(() => {});
+  } else {
+    scheduleFlush();
+  }
 }
 
 let voiceCacheInitialized = false;

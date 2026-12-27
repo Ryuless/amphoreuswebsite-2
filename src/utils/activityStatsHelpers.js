@@ -127,6 +127,7 @@ export function buildInitialActivityStats(now = new Date()) {
     weekly: {},
     channels: {},
     liveFeed: [],
+    memberFlowFeed: [],
     liveVoiceRooms: {
       totalActive: 0,
       peakToday: 0,
@@ -164,6 +165,8 @@ export function selectRealtimeAnalytics(activityStats, leaderboard = [], timefra
       chatMessages: Number(rec.chatMessages) || 0,
       voiceMinutes: Number(rec.voiceMinutes) || 0,
       xpEarned: Number(rec.xpEarned) || 0,
+      joins: Number(rec.joins) || 0,
+      leaves: Number(rec.leaves) || 0,
       isFuture: h > currentHourWib,
       isCurrent: h === currentHourWib,
     });
@@ -228,6 +231,8 @@ export function selectRealtimeAnalytics(activityStats, leaderboard = [], timefra
   const chatDelta = computeDeltaPct(chatTotal, baselineStats.chatMessages || 0);
   const voiceDelta = computeDeltaPct(voiceTotal, baselineStats.voiceMinutes || 0);
   const xpDelta = computeDeltaPct(xpTotal, baselineStats.xpEarned || 0);
+  const joinsDelta = computeDeltaPct(joinsTotal, baselineStats.joins || 0);
+  const leavesDelta = computeDeltaPct(leavesTotal, baselineStats.leaves || 0);
 
   // Peak hour today
   const peakHourEntry = hourlySeries.reduce(
@@ -294,6 +299,28 @@ export function selectRealtimeAnalytics(activityStats, leaderboard = [], timefra
     .sort((a, b) => new Date(b?.timestamp || 0).getTime() - new Date(a?.timestamp || 0).getTime())
     .slice(0, 8);
 
+  const explicitFlow = Array.isArray(activityStats?.memberFlowFeed) ? activityStats.memberFlowFeed : [];
+  const fallbackFlow =
+    explicitFlow.length > 0
+      ? []
+      : liveFeed
+          .filter((ev) => ev?.type === 'join' || ev?.type === 'leave')
+          .map((ev) => ({
+            id: ev.id,
+            type: ev.type,
+            discordId: '',
+            username: ev.actor,
+            displayName: ev.actor,
+            avatar: '',
+            isBot: ev.tier === 'Bot',
+            memberCountAfter: 0,
+            timestamp: ev.timestamp,
+          }));
+
+  const memberFlowFeed = [...explicitFlow, ...fallbackFlow]
+    .sort((a, b) => new Date(b?.timestamp || 0).getTime() - new Date(a?.timestamp || 0).getTime())
+    .slice(0, 12);
+
   return {
     todayKey,
     currentWeekKey,
@@ -303,6 +330,8 @@ export function selectRealtimeAnalytics(activityStats, leaderboard = [], timefra
     joinsTotal,
     leavesTotal,
     netGrowth: joinsTotal - leavesTotal,
+    joinsDelta,
+    leavesDelta,
     boostsTotal,
     commandsTotal,
     chatDelta,
@@ -321,6 +350,7 @@ export function selectRealtimeAnalytics(activityStats, leaderboard = [], timefra
     liveVoiceTotal: activityStats?.liveVoiceRooms?.totalActive ?? voiceChannels.reduce((s, c) => s + (c.liveActive || 0), 0),
     peakVoiceToday: activityStats?.liveVoiceRooms?.peakToday ?? 0,
     liveFeed,
+    memberFlowFeed,
   };
 }
 

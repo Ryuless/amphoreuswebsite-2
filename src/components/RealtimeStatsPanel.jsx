@@ -39,7 +39,14 @@ function DeltaBadge({ delta, suffix }) {
   );
 }
 
-function InteractiveActivityChart({ series, focusMode, modeLabel, isHourly }) {
+function InteractiveDualBarChart({
+  series,
+  focusMode,
+  modeLabel,
+  primarySpec,
+  secondarySpec,
+  renderExtraReadout = null,
+}) {
   const [hoveredIdx, setHoveredIdx] = useState(null);
 
   const width = 820;
@@ -51,30 +58,34 @@ function InteractiveActivityChart({ series, focusMode, modeLabel, isHourly }) {
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
+  const pKey = primarySpec.key;
+  const sKey = secondarySpec.key;
+  const pMinMax = primarySpec.minMax ?? 10;
+  const sMinMax = secondarySpec.minMax ?? 10;
+
   const normalized = useMemo(() => {
     const safe = series.length > 0 ? series : [];
-    const maxChat = Math.max(10, ...safe.map((d) => d.chatMessages || 0));
-    const maxVoice = Math.max(10, ...safe.map((d) => d.voiceMinutes || 0));
-    return { safe, maxChat, maxVoice };
-  }, [series]);
+    const maxPrimary = Math.max(pMinMax, ...safe.map((d) => d[pKey] || 0));
+    const maxSecondary = Math.max(sMinMax, ...safe.map((d) => d[sKey] || 0));
+    return { safe, maxPrimary, maxSecondary };
+  }, [series, pKey, sKey, pMinMax, sMinMax]);
 
-  const { safe, maxChat, maxVoice } = normalized;
+  const { safe, maxPrimary, maxSecondary } = normalized;
   const count = Math.max(1, safe.length);
   const colW = plotW / count;
 
   const defaultIdx = useMemo(() => {
     for (let i = safe.length - 1; i >= 0; i -= 1) {
-      if (!safe[i].isFuture && (safe[i].chatMessages > 0 || safe[i].voiceMinutes > 0)) {
+      if (!safe[i].isFuture && ((safe[i][pKey] || 0) > 0 || (safe[i][sKey] || 0) > 0)) {
         return i;
       }
     }
     return Math.max(0, safe.length - 1);
-  }, [safe]);
+  }, [safe, pKey, sKey]);
 
   const activeIdx = hoveredIdx !== null && safe[hoveredIdx] ? hoveredIdx : defaultIdx;
   const activePoint = safe[activeIdx];
 
-  // Build smooth SVG polyline path for active focus
   const buildPolyline = (metricKey, maxVal) =>
     safe
       .map((item, idx) => {
@@ -85,14 +96,14 @@ function InteractiveActivityChart({ series, focusMode, modeLabel, isHourly }) {
       })
       .join(' ');
 
-  const chatLinePoints = focusMode !== 'voice' ? buildPolyline('chatMessages', maxChat) : '';
-  const voiceLinePoints = focusMode !== 'chat' ? buildPolyline('voiceMinutes', maxVoice) : '';
-
+  const primaryLinePoints = focusMode !== 'secondary' ? buildPolyline(pKey, maxPrimary) : '';
+  const secondaryLinePoints = focusMode !== 'primary' ? buildPolyline(sKey, maxSecondary) : '';
   const gridLevels = [0, 0.33, 0.66, 1];
+  const primaryText = (val) => (primarySpec.formatVal ? primarySpec.formatVal(val) : (val || 0).toLocaleString());
+  const secondaryText = (val) => (secondarySpec.formatVal ? secondarySpec.formatVal(val) : (val || 0).toLocaleString());
 
   return (
     <div className="stats-chart-shell">
-      {/* Live Selection Readout Bar (Zero Popover Clipping, Instant Interactive Readout) */}
       {activePoint && (
         <div className="stats-readout-bar">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -106,34 +117,19 @@ function InteractiveActivityChart({ series, focusMode, modeLabel, isHourly }) {
           </div>
 
           <div className="stats-readout-metrics mono">
-            {focusMode !== 'voice' && (
+            {focusMode !== 'secondary' && (
               <span className="stats-readout-item">
-                <span className="stats-legend-dot is-chat" />
-                <strong>{(activePoint.chatMessages || 0).toLocaleString()}</strong> pesan
+                <span className={`stats-legend-dot ${primarySpec.dotClass}`} />
+                <strong>{primaryText(activePoint[pKey] || 0)}</strong> {primarySpec.label}
               </span>
             )}
-            {focusMode !== 'chat' && (
+            {focusMode !== 'primary' && (
               <span className="stats-readout-item">
-                <span className="stats-legend-dot is-voice" />
-                <strong>{formatVoiceDuration(activePoint.voiceMinutes)}</strong> voice
+                <span className={`stats-legend-dot ${secondarySpec.dotClass}`} />
+                <strong>{secondaryText(activePoint[sKey] || 0)}</strong> {secondarySpec.label}
               </span>
             )}
-            <span className="stats-readout-item">
-              <Sparkles size={12} style={{ color: 'var(--accent-bronze)' }} />
-              <strong>{(activePoint.xpEarned || 0).toLocaleString()}</strong> XP
-            </span>
-            {!isHourly && (
-              <>
-                <span className="stats-readout-item">
-                  <UserPlus size={12} style={{ color: 'var(--accent-laurel)' }} />
-                  <strong>+{activePoint.joins || 0}</strong> / -{activePoint.leaves || 0}
-                </span>
-                <span className="stats-readout-item">
-                  <Terminal size={12} />
-                  <strong>{activePoint.commandsRun || 0}</strong> cmd
-                </span>
-              </>
-            )}
+            {renderExtraReadout ? renderExtraReadout(activePoint) : null}
           </div>
         </div>
       )}
@@ -143,12 +139,11 @@ function InteractiveActivityChart({ series, focusMode, modeLabel, isHourly }) {
           viewBox={`0 0 ${width} ${height}`}
           className="stats-chart-svg"
           role="img"
-          aria-label={`Grafik aktivitas realtime ${modeLabel}`}
+          aria-label={`Grafik statistik realtime ${modeLabel}`}
         >
-          {/* Solid reference grid hairlines (Zero dashed lines) */}
           {gridLevels.map((lvl) => {
             const y = padTop + plotH - lvl * (plotH - 6);
-            const chatTick = Math.round(maxChat * lvl);
+            const tick = Math.round(maxPrimary * lvl);
             return (
               <g key={lvl}>
                 <line
@@ -167,21 +162,22 @@ function InteractiveActivityChart({ series, focusMode, modeLabel, isHourly }) {
                   fontSize="10"
                   fontFamily="var(--font-mono)"
                 >
-                  {chatTick >= 1000 ? `${(chatTick / 1000).toFixed(1)}k` : chatTick}
+                  {tick >= 1000 ? `${(tick / 1000).toFixed(1)}k` : tick}
                 </text>
               </g>
             );
           })}
 
-          {/* Hover highlight column + grouped rounded bars */}
           {safe.map((item, idx) => {
             const cx = padLeft + colW * idx;
             const centerX = cx + colW / 2;
             const isHovered = idx === activeIdx;
             const dimOpacity = item.isFuture ? 0.22 : 1;
 
-            const chatH = Math.max(item.chatMessages > 0 ? 3 : 0, ((item.chatMessages || 0) / maxChat) * (plotH - 6));
-            const voiceH = Math.max(item.voiceMinutes > 0 ? 3 : 0, ((item.voiceMinutes || 0) / maxVoice) * (plotH - 6));
+            const pVal = item[pKey] || 0;
+            const sVal = item[sKey] || 0;
+            const primaryH = Math.max(pVal > 0 ? 3 : 0, (pVal / maxPrimary) * (plotH - 6));
+            const secondaryH = Math.max(sVal > 0 ? 3 : 0, (sVal / maxSecondary) * (plotH - 6));
 
             const singleW = Math.min(26, Math.max(6, colW * 0.44));
             const dualW = Math.min(14, Math.max(4, colW * 0.28));
@@ -196,9 +192,8 @@ function InteractiveActivityChart({ series, focusMode, modeLabel, isHourly }) {
                 onClick={() => setHoveredIdx(idx)}
                 tabIndex={0}
                 role="button"
-                aria-label={`${item.label}: ${item.chatMessages} chat, ${item.voiceMinutes} menit voice`}
+                aria-label={`${item.label}: ${pVal} ${primarySpec.label}, ${sVal} ${secondarySpec.label}`}
               >
-                {/* Interactive column wash */}
                 <rect
                   x={cx + 1}
                   y={padTop - 4}
@@ -208,35 +203,32 @@ function InteractiveActivityChart({ series, focusMode, modeLabel, isHourly }) {
                   fill={isHovered ? 'var(--surface-nav-capsule)' : 'transparent'}
                 />
 
-                {/* Chat Bar */}
-                {focusMode !== 'voice' && (
+                {focusMode !== 'secondary' && (
                   <rect
                     x={focusMode === 'both' ? centerX - dualW - gap / 2 : centerX - singleW / 2}
-                    y={padTop + plotH - chatH}
+                    y={padTop + plotH - primaryH}
                     width={focusMode === 'both' ? dualW : singleW}
-                    height={chatH}
+                    height={primaryH}
                     rx="4"
-                    fill="var(--accent-cobalt)"
+                    fill={primarySpec.color}
                     opacity={isHovered ? 1 : 0.78}
                     className="stats-bar-rect"
                   />
                 )}
 
-                {/* Voice Bar */}
-                {focusMode !== 'chat' && (
+                {focusMode !== 'primary' && (
                   <rect
                     x={focusMode === 'both' ? centerX + gap / 2 : centerX - singleW / 2}
-                    y={padTop + plotH - voiceH}
+                    y={padTop + plotH - secondaryH}
                     width={focusMode === 'both' ? dualW : singleW}
-                    height={voiceH}
+                    height={secondaryH}
                     rx="4"
-                    fill="var(--accent-laurel)"
+                    fill={secondarySpec.color}
                     opacity={isHovered ? 1 : 0.78}
                     className="stats-bar-rect"
                   />
                 )}
 
-                {/* X-Axis label */}
                 {item.shortLabel && (
                   <text
                     x={centerX}
@@ -254,28 +246,27 @@ function InteractiveActivityChart({ series, focusMode, modeLabel, isHourly }) {
             );
           })}
 
-          {/* Continuous solid trend lines over bars */}
-          {focusMode === 'chat' && chatLinePoints && (
+          {focusMode === 'primary' && primaryLinePoints && (
             <polyline
               fill="none"
-              stroke="var(--accent-cobalt)"
+              stroke={primarySpec.color}
               strokeWidth="2"
               strokeLinejoin="round"
               strokeLinecap="round"
               opacity="0.9"
-              points={chatLinePoints}
+              points={primaryLinePoints}
               pointerEvents="none"
             />
           )}
-          {focusMode === 'voice' && voiceLinePoints && (
+          {focusMode === 'secondary' && secondaryLinePoints && (
             <polyline
               fill="none"
-              stroke="var(--accent-laurel)"
+              stroke={secondarySpec.color}
               strokeWidth="2"
               strokeLinejoin="round"
               strokeLinecap="round"
               opacity="0.9"
-              points={voiceLinePoints}
+              points={secondaryLinePoints}
               pointerEvents="none"
             />
           )}
@@ -358,6 +349,7 @@ export default function RealtimeStatsPanel() {
   const [timeframe, setTimeframe] = useState('daily'); // 'daily' | 'weekly'
   const [dailyGranularity, setDailyGranularity] = useState('hourly'); // 'hourly' | '7d'
   const [focusMode, setFocusMode] = useState('both'); // 'both' | 'chat' | 'voice'
+  const [memberFocusMode, setMemberFocusMode] = useState('both'); // 'both' | 'primary' | 'secondary'
 
   const analytics = useMemo(
     () => selectRealtimeAnalytics(activityStats, leaderboard, timeframe),
@@ -583,12 +575,262 @@ export default function RealtimeStatsPanel() {
           </div>
         </div>
 
-        <InteractiveActivityChart
+        <InteractiveDualBarChart
           series={chartSeries}
-          focusMode={focusMode}
+          focusMode={focusMode === 'chat' ? 'primary' : focusMode === 'voice' ? 'secondary' : 'both'}
           modeLabel={chartModeLabel}
-          isHourly={!isWeekly && dailyGranularity === 'hourly'}
+          primarySpec={{
+            key: 'chatMessages',
+            label: 'pesan',
+            dotClass: 'is-chat',
+            color: 'var(--accent-cobalt)',
+            minMax: 10,
+          }}
+          secondarySpec={{
+            key: 'voiceMinutes',
+            label: 'voice',
+            dotClass: 'is-voice',
+            color: 'var(--accent-laurel)',
+            minMax: 10,
+            formatVal: formatVoiceDuration,
+          }}
+          renderExtraReadout={(activePoint) => (
+            <>
+              <span className="stats-readout-item">
+                <Sparkles size={12} style={{ color: 'var(--accent-bronze)' }} />
+                <strong>{(activePoint.xpEarned || 0).toLocaleString()}</strong> XP
+              </span>
+              <span className="stats-readout-item">
+                <UserPlus size={12} style={{ color: 'var(--accent-laurel)' }} />
+                <strong>+{activePoint.joins || 0}</strong> / -{activePoint.leaves || 0}
+              </span>
+              {!(!isWeekly && dailyGranularity === 'hourly') && (
+                <span className="stats-readout-item">
+                  <Terminal size={12} />
+                  <strong>{activePoint.commandsRun || 0}</strong> cmd
+                </span>
+              )}
+            </>
+          )}
         />
+      </div>
+
+      {/* Statistik Join & Leave Member Realtime */}
+      <div style={{ paddingTop: '28px', marginTop: '24px', borderTop: '1px solid var(--rule-hairline)' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+            marginBottom: '16px',
+          }}
+        >
+          <div>
+            <span className="kicker">
+              <Users size={12} /> Pertumbuhan Populasi Server
+            </span>
+            <h3 style={{ fontSize: '1.6rem', marginTop: '4px' }}>
+              Statistik Join &amp; Leave Member Realtime
+            </h3>
+          </div>
+
+          <div className="stats-pill-group is-subtle" role="group" aria-label="Filter grafik join dan leave">
+            <button
+              type="button"
+              className={`stats-pill-btn ${memberFocusMode === 'both' ? 'active' : ''}`}
+              onClick={() => setMemberFocusMode('both')}
+            >
+              Join &amp; Leave
+            </button>
+            <button
+              type="button"
+              className={`stats-pill-btn ${memberFocusMode === 'primary' ? 'active' : ''}`}
+              onClick={() => setMemberFocusMode('primary')}
+            >
+              Join
+            </button>
+            <button
+              type="button"
+              className={`stats-pill-btn ${memberFocusMode === 'secondary' ? 'active' : ''}`}
+              onClick={() => setMemberFocusMode('secondary')}
+            >
+              Leave
+            </button>
+          </div>
+        </div>
+
+        <div className="stats-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginBottom: '20px' }}>
+          <div className="stats-kpi-cell">
+            <div className="stats-kpi-head">
+              <span className="field-label">
+                <UserPlus size={12} /> {isWeekly ? 'Member Join Minggu Ini' : 'Member Join Hari Ini'}
+              </span>
+            </div>
+            <div className="stats-kpi-value" style={{ color: 'var(--accent-laurel)' }}>
+              +<AnimatedNumber value={analytics.joinsTotal} />
+            </div>
+            <div className="stats-kpi-meta">
+              <DeltaBadge delta={analytics.joinsDelta} suffix={compareSuffix} />
+            </div>
+          </div>
+
+          <div className="stats-kpi-cell">
+            <div className="stats-kpi-head">
+              <span className="field-label">
+                <UserMinus size={12} /> {isWeekly ? 'Member Leave Minggu Ini' : 'Member Leave Hari Ini'}
+              </span>
+            </div>
+            <div className="stats-kpi-value" style={{ color: 'var(--accent-terracotta)' }}>
+              -<AnimatedNumber value={analytics.leavesTotal} />
+            </div>
+            <div className="stats-kpi-meta">
+              <DeltaBadge delta={analytics.leavesDelta} suffix={compareSuffix} />
+            </div>
+          </div>
+
+          <div className="stats-kpi-cell">
+            <div className="stats-kpi-head">
+              <span className="field-label">
+                <Activity size={12} /> {isWeekly ? 'Net Growth Mingguan' : 'Net Growth Hari Ini'}
+              </span>
+            </div>
+            <div
+              className="stats-kpi-value"
+              style={{
+                color:
+                  analytics.netGrowth > 0
+                    ? 'var(--accent-laurel)'
+                    : analytics.netGrowth < 0
+                      ? 'var(--accent-terracotta)'
+                      : 'var(--ink-primary)',
+              }}
+            >
+              {analytics.netGrowth > 0 ? '+' : ''}
+              <AnimatedNumber value={analytics.netGrowth} />
+            </div>
+            <div className="stats-kpi-meta">
+              <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                {botStatus.humanCount} human · {botStatus.botCount} bot ({botStatus.memberCount} total)
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="stats-split-grid">
+          <div>
+            <InteractiveDualBarChart
+              series={chartSeries}
+              focusMode={memberFocusMode}
+              modeLabel={chartModeLabel}
+              primarySpec={{
+                key: 'joins',
+                label: 'join',
+                dotClass: 'is-join',
+                color: 'var(--accent-laurel)',
+                minMax: 4,
+              }}
+              secondarySpec={{
+                key: 'leaves',
+                label: 'leave',
+                dotClass: 'is-leave',
+                color: 'var(--accent-terracotta)',
+                minMax: 4,
+              }}
+              renderExtraReadout={(activePoint) => {
+                const net = (activePoint.joins || 0) - (activePoint.leaves || 0);
+                return (
+                  <span
+                    className="stats-readout-item"
+                    style={{
+                      color:
+                        net > 0
+                          ? 'var(--accent-laurel)'
+                          : net < 0
+                            ? 'var(--accent-terracotta)'
+                            : 'var(--ink-secondary)',
+                    }}
+                  >
+                    <strong>Net: {net > 0 ? `+${net}` : net}</strong>
+                  </span>
+                );
+              }}
+            />
+          </div>
+
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '12px' }}>
+              <div>
+                <span className="kicker">Arus Member Langsung</span>
+                <h4 style={{ fontSize: '1.35rem', marginTop: '3px' }}>Log Join &amp; Leave Terbaru</h4>
+              </div>
+              <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                {analytics.memberFlowFeed.length} PERISTIWA
+              </span>
+            </div>
+
+            {analytics.memberFlowFeed.length === 0 ? (
+              <p style={{ color: 'var(--ink-muted)', fontSize: '0.88rem', padding: '14px 0' }}>
+                Belum ada log join/leave member tercatat sejak bot aktif. Data otomatis masuk setiap ada member bergabung atau keluar server.
+              </p>
+            ) : (
+              <div className="stream-list">
+                {analytics.memberFlowFeed.slice(0, 8).map((ev) => {
+                  const isJoin = ev.type !== 'leave';
+                  return (
+                    <div key={ev.id} className="stats-pulse-row">
+                      <div className="stats-pulse-icon">
+                        {isJoin ? (
+                          <UserPlus size={13} style={{ color: 'var(--accent-laurel)' }} />
+                        ) : (
+                          <UserMinus size={13} style={{ color: 'var(--accent-terracotta)' }} />
+                        )}
+                      </div>
+                      {ev.avatar && (
+                        <img
+                          src={ev.avatar}
+                          alt={ev.displayName}
+                          className="avatar-circle"
+                          style={{ width: '28px', height: '28px', flexShrink: 0 }}
+                        />
+                      )}
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: '0.9rem' }}>{ev.displayName}</strong>
+                          {ev.isBot && (
+                            <span className="tier-mark mono" style={{ '--tier-color': 'var(--accent-cobalt)' }}>
+                              Bot
+                            </span>
+                          )}
+                        </div>
+                        <p className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
+                          @{ev.username}
+                          {ev.memberCountAfter > 0 ? ` · Total ${ev.memberCountAfter} member` : ''}
+                        </p>
+                      </div>
+                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                        <div
+                          className="mono"
+                          style={{
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            color: isJoin ? 'var(--accent-laurel)' : 'var(--accent-terracotta)',
+                          }}
+                        >
+                          {isJoin ? '+Join' : '-Leave'}
+                        </div>
+                        <div className="mono" style={{ fontSize: '0.68rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
+                          {ev.timestamp ? formatWibClock(ev.timestamp) : ''}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Top Text & Voice Channels Breakdown */}

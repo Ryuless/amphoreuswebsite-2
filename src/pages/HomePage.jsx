@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ArrowUpRight, ChevronDown, Compass, Heart, Lock, Radio } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
+import { getLevelProgress } from '../utils/levelHelpers';
 import { GOD_HIERARCHY } from '../data/seedData';
 import { DISCORD_CONFIG } from '../utils/discordAuth';
 import { AnimatedNumber, ChaliceAstrolabe, FilmstripTrack, Reveal } from '../components/MotionPrimitives';
@@ -47,6 +48,7 @@ export default function HomePage() {
     leaderboard,
     chatLeaderboard,
     voiceLeaderboard,
+    levelLeaderboard,
     events,
     announcements,
     gallery,
@@ -77,10 +79,29 @@ export default function HomePage() {
       ? chatLeaderboard
       : homeLbMode === 'voice'
         ? voiceLeaderboard
-        : leaderboard;
+        : homeLbMode === 'level'
+          ? levelLeaderboard
+          : leaderboard;
   const homeLbMetric = homeLbMode === 'chat' ? 'chatXp' : homeLbMode === 'voice' ? 'voiceXp' : 'xp';
   const maxXp = homeLbList[0]?.[homeLbMetric] || 1;
   const topFive = homeLbList.slice(0, 5);
+
+  const getHomeLbCell = (member) => {
+    if (homeLbMode === 'level') {
+      const prog = getLevelProgress(member.xp, member.level);
+      return {
+        pct: Math.max(8, prog.percent),
+        text: `LV ${prog.level} · ${prog.percent}%`,
+        color: 'var(--accent-bronze)',
+      };
+    }
+    const val = member[homeLbMetric] || 0;
+    return {
+      pct: Math.max(8, Math.round((val / maxXp) * 100)),
+      text: `${val.toLocaleString()} XP`,
+      color: 'var(--accent-cobalt)',
+    };
+  };
 
   const tickerEntries = [
     `${botStatus.botTag} ONLINE (${botStatus.pingMs}ms)`,
@@ -515,6 +536,7 @@ export default function HomePage() {
                     ['chat', 'Chat'],
                     ['voice', 'Voice'],
                     ['both', 'Chat & Voice'],
+                    ['level', 'Level'],
                   ].map(([id, label]) => (
                     <button
                       key={id}
@@ -542,13 +564,13 @@ export default function HomePage() {
                   <th>Citizen</th>
                   <th>Order</th>
                   <th>Level</th>
-                  <th>{homeLbMode === 'chat' ? 'Chat XP' : homeLbMode === 'voice' ? 'Voice XP' : 'Chat & Voice XP'}</th>
+                  <th>{homeLbMode === 'chat' ? 'Chat XP' : homeLbMode === 'voice' ? 'Voice XP' : homeLbMode === 'level' ? 'Level Progress' : 'Chat & Voice XP'}</th>
                   <th>Voice Time</th>
                 </tr>
               </thead>
               <tbody>
                 {topFive.map((member, index) => {
-                  const pct = Math.max(8, Math.round(((member[homeLbMetric] || 0) / maxXp) * 100));
+                  const cell = getHomeLbCell(member);
                   return (
                     <tr key={member.id} className="clickable-row" onClick={() => navigate('leaderboard')}>
                       <td className="mono" style={{ fontWeight: 600, color: index === 0 ? 'var(--accent-terracotta)' : 'var(--ink-muted)' }}>
@@ -571,10 +593,10 @@ export default function HomePage() {
                       <td className="mono">LV {member.level}</td>
                       <td>
                         <div className="mono" style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '5px' }}>
-                          {(member[homeLbMetric] || 0).toLocaleString()} XP
+                          {cell.text}
                         </div>
                         <div className="xp-track">
-                          <div className="xp-fill" style={{ width: `${pct}%` }} />
+                          <div className="xp-fill" style={{ width: `${cell.pct}%` }} />
                         </div>
                       </td>
                       <td className="mono">{Math.floor((member.voiceMinutes || 0) / 60)}h {(member.voiceMinutes || 0) % 60}m</td>
@@ -587,7 +609,7 @@ export default function HomePage() {
 
           <div className="mobile-ledger-list" role="list" aria-label="Vanguard Standings mobile list">
             {topFive.map((member, index) => {
-              const pct = Math.max(8, Math.round(((member[homeLbMetric] || 0) / maxXp) * 100));
+              const cell = getHomeLbCell(member);
               const voiceH = Math.floor((member.voiceMinutes || 0) / 60);
               const voiceM = (member.voiceMinutes || 0) % 60;
               return (
@@ -619,11 +641,11 @@ export default function HomePage() {
                       </div>
                     </div>
                     <div className="mobile-ledger-xp-col">
-                      <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent-cobalt)' }}>
-                        {(member[homeLbMetric] || 0).toLocaleString()} XP
+                      <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 700, color: cell.color }}>
+                        {cell.text}
                       </span>
                       <div className="xp-track" style={{ width: '74px', marginTop: '4px' }}>
-                        <div className="xp-fill" style={{ width: `${pct}%` }} />
+                        <div className="xp-fill" style={{ width: `${cell.pct}%` }} />
                       </div>
                     </div>
                   </div>

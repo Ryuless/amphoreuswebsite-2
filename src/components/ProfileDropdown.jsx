@@ -10,7 +10,6 @@ import {
   Gamepad2,
   Lock,
   LogOut,
-  MessageCircle,
   MessageSquare,
   Mic,
   Shield,
@@ -42,7 +41,6 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
     myFriends,
     incomingFriendRequests,
     totalUnreadChatMessages,
-    openChatWithUser,
     openProfilePage,
     navigate,
     logout,
@@ -254,6 +252,12 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
                 </span>
               </div>
               <div className="profile-dd-rank-item">
+                <span className="profile-dd-micro">Level</span>
+                <span className="profile-dd-rank-val mono" style={{ color: 'var(--accent-bronze)' }}>
+                  {standing.levelRank ? `#${standing.levelRank}` : '—'}
+                </span>
+              </div>
+              <div className="profile-dd-rank-item">
                 <span className="profile-dd-micro">Chat</span>
                 <span className="profile-dd-rank-val mono" style={{ color: 'var(--accent-cobalt)' }}>
                   {standing.chatRank ? `#${standing.chatRank}` : '—'}
@@ -379,25 +383,6 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
                 className={`profile-dd-link ${!isGuildRegistered ? 'is-muted' : ''}`}
                 onClick={() => {
                   setOpen(false);
-                  openChatWithUser();
-                }}
-              >
-                <span className="profile-dd-link-main">
-                  <MessageCircle size={14} color="var(--accent-cobalt)" aria-hidden="true" />
-                  <span>Live Chat</span>
-                </span>
-                {!isGuildRegistered ? (
-                  <Lock size={11} className="profile-dd-link-meta" aria-label="Terkunci" />
-                ) : totalUnreadChatMessages > 0 ? (
-                  <span className="profile-dd-link-meta is-alert mono">{totalUnreadChatMessages} Baru</span>
-                ) : null}
-              </button>
-
-              <button
-                type="button"
-                className={`profile-dd-link ${!isGuildRegistered ? 'is-muted' : ''}`}
-                onClick={() => {
-                  setOpen(false);
                   openProfilePage(currentUser.discordId, 'friends');
                 }}
                 title="Buka Friendlist & Cari User"
@@ -436,7 +421,7 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
 
               <button
                 type="button"
-                className={`profile-dd-link ${!isGuildRegistered ? 'is-muted' : ''} ${!canAccessAdmin ? 'is-span' : ''}`}
+                className={`profile-dd-link ${!isGuildRegistered ? 'is-muted' : ''}`}
                 onClick={() => {
                   setOpen(false);
                   navigate('wiki');
@@ -454,7 +439,7 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
               {canAccessAdmin && (
                 <button
                   type="button"
-                  className="profile-dd-link is-admin"
+                  className="profile-dd-link is-admin is-span"
                   onClick={() => {
                     setOpen(false);
                     setAdminTab('overview');

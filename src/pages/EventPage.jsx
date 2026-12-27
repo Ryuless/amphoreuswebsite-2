@@ -82,6 +82,11 @@ export default function EventPage() {
                   <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--accent-laurel)' }}>
                     {featured.status === 'live' ? 'ACTIVE SESSION' : `STARTS IN ${countdown}`}
                   </span>
+                  {featured.updatedAt && (
+                    <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)' }}>
+                      Diedit
+                    </span>
+                  )}
                   <TierBadge tier={featured.hostTier} />
                   <RetentionCountdown item={featured} />
                 </div>
@@ -206,6 +211,7 @@ export default function EventPage() {
                       <div>
                         <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 600, color: evt.status === 'live' ? 'var(--accent-laurel)' : 'var(--accent-terracotta)' }}>
                           {evt.status === 'live' ? 'LIVE NOW' : evt.category.toUpperCase()}
+                          {evt.updatedAt ? ' · DIEDIT' : ''}
                         </span>
                         <div className="mono" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
                           {formatEventDate(evt.startsAt)}

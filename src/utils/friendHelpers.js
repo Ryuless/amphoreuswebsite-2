@@ -13,6 +13,7 @@ export const DEFAULT_PRIVACY_SETTINGS = {
   showReadReceipts: true,
   hideOnlineInChat: false,
   muteChatAlerts: false,
+  autoClaimQuest: false,
 };
 
 export const USER_STATUS_META = {
@@ -101,6 +102,7 @@ export function resolveUserPrivacySettings(source) {
     showReadReceipts: raw.showReadReceipts !== false,
     hideOnlineInChat: Boolean(raw.hideOnlineInChat),
     muteChatAlerts: Boolean(raw.muteChatAlerts),
+    autoClaimQuest: Boolean(raw.autoClaimQuest),
   };
 }
 

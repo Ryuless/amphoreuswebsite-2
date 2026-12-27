@@ -116,19 +116,20 @@ export const WIKI_WEBSITE_MODULES = [
       'Pusat progres petualangan warga Amphoreus untuk melihat kartu identitas Ras & Class, tangga syarat promosi Rank F - SSS, papan Daily/Weekly/Sanctum/Dark Quest, serta klaim Coins & Reputasi.',
     highlights: [
       'Tampilan fitur otomatis mengikuti jalur reputasi user: user reputasi positif melihat Sanctum Stipend (cooldown 24 jam) & Sanctum Quests, sedangkan user bereputasi negatif melihat Black Market, Dark Contracts & ritual Atonement.',
+      'Bot Discord otomatis memberi tahu user saat Daily/Weekly Quest selesai tanpa auto-claim (default Manual); user bisa menyalakan Auto-Claim di Website Settings, Quest Board, atau /quest auto-claim agar hadiah & hitungan Quests Selesai langsung masuk ke syarat naik Rank.',
       'Pengajuan verifikasi promosi Rank ke Dewan GOD bisa dilakukan langsung begitu target Chat, Voice, Quest, dan EXP terpenuhi.',
     ],
   },
   {
     id: 'leaderboard',
     pageId: 'leaderboard',
-    name: 'Leaderboard Realtime (3 Divisi)',
+    name: 'Leaderboard Realtime (4 Divisi)',
     access: 'Terdaftar Guild',
     iconKey: 'Trophy',
     summary:
-      'Papan klasemen langsung dari aktivitas Discord yang dibagi menjadi 3 mode: Chat & Voice (Total), Chat, dan Voice, lengkap dengan paginasi tiap 10 user.',
+      'Papan klasemen langsung dari aktivitas Discord yang dibagi menjadi 4 mode: Chat, Voice, Chat & Voice (Total), serta Level, lengkap dengan paginasi tiap 10 user.',
     highlights: [
-      'Menampilkan posisi peringkat, Level, XP bar, durasi Voice, jumlah pesan Chat, Title aktif, serta aura Sanctified/Dark Veil.',
+      'Menampilkan posisi peringkat, Level & progress level berikutnya, XP bar, durasi Voice, jumlah pesan Chat, Title aktif, serta aura Sanctified/Dark Veil.',
       'Klik baris user mana saja untuk membuka halaman Profile lengkapnya dan menambah teman atau memulai chat.',
     ],
   },
@@ -228,7 +229,7 @@ export const WIKI_WEBSITE_MODULES = [
     access: 'Akun Discord Login',
     iconKey: 'Settings',
     summary:
-      'Dropdown profil di pojok kanan atas menampilkan posisi 3 leaderboard, total chat, total voice, XP, Coins, Reputasi, serta pintasan menuju Profile Page, Guild, Friendlist, Live Chat, dan Admin.',
+      'Dropdown profil di pojok kanan atas menampilkan posisi 4 leaderboard, total chat, total voice, XP, Coins, Reputasi, serta pintasan menuju Profile Page, Guild, Friendlist, Linked Games, Wiki, dan Admin.',
     highlights: [
       'Website Settings mengatur Tema (Dark, Light, atau Mengikuti Device), Animasi (Default / Reduced Motion), Status User (Auto Discord, Online, Idle, DND, Invisible), serta kontrol privasi penuh (Private Profile, Auto Reject Friends, DM Permission, Read Receipts).',
       'Dilengkapi pula loading scene adaptif yang membaca kecepatan jaringan client secara realtime.',
@@ -363,8 +364,8 @@ export const WIKI_BOT_COMMANDS = [
     name: '/leaderboard',
     role: 'citizen',
     category: 'Profil & Sosial',
-    syntax: '/leaderboard [division: both | chat | voice]',
-    summary: 'Menampilkan 10 peringkat teratas klasemen realtime untuk divisi Gabungan (Total EXP), Divisi Chat, atau Divisi Voice.',
+    syntax: '/leaderboard [division: both | level | chat | voice]',
+    summary: 'Menampilkan 10 peringkat teratas klasemen realtime untuk divisi Gabungan (Total EXP), Divisi Level, Divisi Chat, atau Divisi Voice.',
     subcommands: [],
   },
   {
@@ -379,10 +380,12 @@ export const WIKI_BOT_COMMANDS = [
     name: '/quest',
     role: 'citizen',
     category: 'Guild & Progres',
-    syntax: '/quest status',
-    summary: 'Memantau progres harian & mingguan pesan Chat, durasi Voice, dan daftar quest aktif Adventurer Guild.',
+    syntax: '/quest status | claim | auto-claim',
+    summary: 'Memantau progres Daily & Weekly Quest, mengklaim hadiah quest yang selesai, serta mengatur mode Auto-Claim pribadi.',
     subcommands: [
-      { cmd: '/quest status', role: 'citizen', desc: 'Lihat progres chat, voice, dan quest aktif Anda secara realtime.' },
+      { cmd: '/quest status', role: 'citizen', desc: 'Lihat progres Daily/Weekly Quest aktif, mode klaim, dan syarat naik Rank secara realtime.' },
+      { cmd: '/quest claim [quest_id]', role: 'citizen', desc: 'Klaim hadiah seluruh Daily/Weekly Quest yang sudah memenuhi target langsung di Discord.' },
+      { cmd: '/quest auto-claim [enabled]', role: 'citizen', desc: 'Aktifkan/matikan klaim otomatis saat quest selesai (bila aktif, langsung dihitung oleh syarat naik Tier/Rank).' },
     ],
   },
   {

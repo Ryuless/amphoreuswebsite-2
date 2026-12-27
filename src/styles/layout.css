@@ -547,8 +547,8 @@ html[data-theme='dark'] .profile-popover {
 
 .profile-dd-ranks {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   padding-bottom: 9px;
 }
 
@@ -570,7 +570,7 @@ html[data-theme='dark'] .profile-popover {
 }
 
 .profile-dd-rank-val {
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   font-weight: 700;
 }
 
@@ -3105,6 +3105,14 @@ body.modal-scroll-locked {
 
 .stats-legend-dot.is-voice {
   background: var(--accent-laurel);
+}
+
+.stats-legend-dot.is-join {
+  background: var(--accent-laurel);
+}
+
+.stats-legend-dot.is-leave {
+  background: var(--accent-terracotta);
 }
 
 .stats-svg-wrap {
@@ -6270,13 +6278,14 @@ html[data-theme='dark'] .live-chat-check.is-read {
 
   .leaderboard-mode-switch {
     width: 100%;
+    flex-wrap: wrap;
     justify-content: space-between;
   }
 
   .leaderboard-mode-btn {
-    flex: 1;
+    flex: 1 1 auto;
     justify-content: center;
-    padding: 7px 8px;
+    padding: 7px 10px;
     font-size: 0.74rem;
     gap: 5px;
   }

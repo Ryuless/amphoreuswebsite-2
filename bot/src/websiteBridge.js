@@ -30,6 +30,7 @@ import {
   trackLifecycleMetric,
 } from './activityTracker.js';
 import { notifyLevelUp, notifyTierUp } from './progressionNotifier.js';
+import { processAdventurerQuestCompletion, sendTestQuestNotification } from './questEngine.js';
 import { renderDiscordTemplate, setLiveGuildMetrics } from './templateEngine.js';
 
 const ONLINE_STATUSES = new Set(['online', 'idle', 'dnd']);
@@ -67,6 +68,7 @@ export function buildEventEmbed(evt, resolvedImageUrl = null) {
     fields.push({ name: '◆ Reward & Honor', value: `> ${evt.reward}`, inline: false });
   }
 
+  const editedTag = evt.updatedAt ? ' · Diedit' : '';
   return createAmphoreusEmbed({
     section: 'Event Archive',
     color: evt.status === 'live' ? LAUREL : GOLD,
@@ -74,7 +76,7 @@ export function buildEventEmbed(evt, resolvedImageUrl = null) {
     description: evt.description || 'Community gathering in Amphoreus Universe.',
     fields,
     imageUrl: resolvedImageUrl ?? evt.imageUrl,
-    footerText: `Event ID: ${evt.id || 'live'} · Aktif 30 Hari · Klik tombol untuk RSVP`,
+    footerText: `Event ID: ${evt.id || 'live'}${editedTag} · Aktif 30 Hari · Klik tombol untuk RSVP`,
     pagePath: 'event',
   });
 }
@@ -124,9 +126,10 @@ export function buildAnnouncementEmbed(ann, resolvedImageUrl = null) {
     ? `PINNED · ${catLabel.toUpperCase()}`
     : `${catLabel.toUpperCase()} · ANNOUNCEMENT`;
 
+  const editedTag = ann.updatedAt ? ' · Diedit' : '';
   const footerLabel = ann.authorName
-    ? `${ann.authorName} · Amphoreus Broadsheet`
-    : 'Amphoreus Broadsheet · Aktif 30 Hari';
+    ? `${ann.authorName} · Amphoreus Broadsheet${editedTag}`
+    : `Amphoreus Broadsheet${editedTag} · Aktif 30 Hari`;
 
   return createAmphoreusEmbed({
     section: catLabel,
@@ -142,7 +145,87 @@ export function buildAnnouncementEmbed(ann, resolvedImageUrl = null) {
   });
 }
 
+const DISCORD_CONTENT_SPEC = {
+  ANNOUNCEMENT_CREATED: { kind: 'announcement', collection: 'announcements', channelKind: 'announcements' },
+  ANNOUNCEMENT_UPDATED: { kind: 'announcement', collection: 'announcements', channelKind: 'announcements' },
+  EVENT_CREATED: { kind: 'event', collection: 'events', channelKind: 'events' },
+  EVENT_UPDATED: { kind: 'event', collection: 'events', channelKind: 'events' },
+  AGENDA_CREATED: { kind: 'agenda', collection: 'agenda', channelKind: 'agenda' },
+  AGENDA_UPDATED: { kind: 'agenda', collection: 'agenda', channelKind: 'agenda' },
+  GALLERY_CREATED: { kind: 'gallery', collection: 'gallery', channelKind: 'gallery' },
+  GALLERY_UPDATED: { kind: 'gallery', collection: 'gallery', channelKind: 'gallery' },
+};
+
+function normalizePublishedTitleKey(rawTitle = '') {
+  return String(rawTitle || '')
+    .replace(/^\[\s*(?:pinned|live session|upcoming event)\s*\]\s*/i, '')
+    .trim()
+    .toLowerCase();
+}
+
+async function findPublishedDiscordMessage(client, payload, fallbackChannelId) {
+  const channelIds = [
+    ...new Set(
+      [payload?.discordChannelId, fallbackChannelId]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean)
+    ),
+  ];
+  if (channelIds.length === 0) return null;
+
+  if (payload?.discordMessageId) {
+    for (const cid of channelIds) {
+      const ch = await client.channels.fetch(cid).catch(() => null);
+      if (!ch || !ch.isTextBased()) continue;
+      const exact = await ch.messages.fetch(String(payload.discordMessageId)).catch(() => null);
+      if (exact && exact.author?.id === client.user?.id) {
+        return exact;
+      }
+    }
+  }
+
+  const docId = String(payload?.id || '').trim();
+  const titleKeys = new Set(
+    [normalizePublishedTitleKey(payload?.previousTitle), normalizePublishedTitleKey(payload?.title)].filter(
+      Boolean
+    )
+  );
+  if (!docId && titleKeys.size === 0) return null;
+
+  for (const cid of channelIds) {
+    const ch = await client.channels.fetch(cid).catch(() => null);
+    if (!ch || !ch.isTextBased()) continue;
+
+    const [recent, pinned] = await Promise.all([
+      ch.messages.fetch({ limit: 100 }).catch(() => null),
+      ch.messages.fetchPinned().catch(() => null),
+    ]);
+    const candidates = new Map();
+    for (const msg of pinned?.values?.() || []) candidates.set(msg.id, msg);
+    for (const msg of recent?.values?.() || []) candidates.set(msg.id, msg);
+
+    const sorted = [...candidates.values()].sort(
+      (a, b) => (b.createdTimestamp || 0) - (a.createdTimestamp || 0)
+    );
+    const matched = sorted.find(
+      (msg) =>
+        msg.author?.id === client.user?.id &&
+        Array.isArray(msg.embeds) &&
+        msg.embeds.some((emb) => {
+          const footerText = String(emb?.footer?.text || '');
+          if (docId && footerText.includes(docId)) return true;
+          const k = normalizePublishedTitleKey(emb?.title);
+          return Boolean(k && titleKeys.has(k));
+        })
+    );
+    if (matched) return matched;
+  }
+
+  return null;
+}
+
 export function buildAgendaEmbed(slot, resolvedImageUrl = null) {
+  const editedTag = slot.updatedAt ? ' · Diedit' : '';
   return createAmphoreusEmbed({
     section: 'Community Agenda',
     color: LAUREL,
@@ -155,12 +238,13 @@ export function buildAgendaEmbed(slot, resolvedImageUrl = null) {
       { name: '▸ Steward', value: `**${slot.hostName}**\n${formatTierCrest(slot.hostTier, true)}`, inline: true },
     ],
     imageUrl: resolvedImageUrl ?? slot.imageUrl,
-    footerText: 'Amphoreus Weekly Timetable · Aktif 30 Hari',
+    footerText: `Amphoreus Weekly Timetable${editedTag} · Aktif 30 Hari`,
     pagePath: 'agenda',
   });
 }
 
 export function buildGalleryEmbed(plate, resolvedImageUrl = null) {
+  const editedTag = plate.updatedAt ? ' · Diedit' : '';
   return createAmphoreusEmbed({
     section: 'Painted Vault',
     color: GOLD,
@@ -175,7 +259,7 @@ export function buildGalleryEmbed(plate, resolvedImageUrl = null) {
       },
     ],
     imageUrl: resolvedImageUrl ?? plate.imageUrl,
-    footerText: 'Amphoreus Galery Exhibition · Aktif 30 Hari',
+    footerText: `Amphoreus Galery Exhibition${editedTag} · Aktif 30 Hari`,
     pagePath: 'galery',
   });
 }
@@ -649,14 +733,34 @@ export function startWebsiteBridge(client) {
       const isBot = Boolean(member.user?.bot);
       if (isBot) knownBotIds.add(member.id);
 
+      const joinName = member.displayName || member.user?.globalName || member.user?.username || 'Newcomer';
+      const joinAvatar =
+        typeof member.displayAvatarURL === 'function'
+          ? member.displayAvatarURL({ size: 128, extension: 'png' })
+          : typeof member.user?.displayAvatarURL === 'function'
+            ? member.user.displayAvatarURL({ size: 128, extension: 'png' })
+            : '';
+
       trackLifecycleMetric({
         field: 'joins',
         type: 'join',
-        actor: member.displayName || member.user?.username || 'Newcomer',
+        actor: joinName,
         tier: isBot ? 'Bot' : 'Mortal',
         detail: `${isBot ? 'Bot integration' : 'Member baru'} bergabung ke server`,
         metric: '+Join',
+        immediate: true,
+        memberFlow: {
+          type: 'join',
+          discordId: member.id,
+          username: member.user?.username || joinName,
+          displayName: joinName,
+          avatar: joinAvatar,
+          isBot,
+          memberCountAfter: Number(member.guild?.memberCount) || 0,
+        },
       });
+      lastHeartbeatWrite.writtenAt = 0;
+      publishStatusHeartbeat(client).catch(() => {});
 
       // Auto-role for human newcomers (never auto-assign member role to bots)
       if (!isBot) {
@@ -715,18 +819,40 @@ export function startWebsiteBridge(client) {
   const onMemberLeave = async (member) => {
     try {
       const cfg = getBotConfig();
-      if (!cfg.connected || !cfg.goodbyeMessageEnabled || !isGuildAuthorized(member.guild.id)) return;
+      if (!cfg.connected || !isGuildAuthorized(member.guild?.id)) return;
 
       const isBot = Boolean(member.user?.bot);
       if (isBot) knownBotIds.add(member.id);
+      const leaveName = member.displayName || member.user?.globalName || member.user?.username || `Member ${String(member.id || '').slice(-4)}`;
+      const leaveAvatar =
+        typeof member.displayAvatarURL === 'function'
+          ? member.displayAvatarURL({ size: 128, extension: 'png' })
+          : typeof member.user?.displayAvatarURL === 'function'
+            ? member.user.displayAvatarURL({ size: 128, extension: 'png' })
+            : '';
+
       trackLifecycleMetric({
         field: 'leaves',
         type: 'leave',
-        actor: member.displayName || member.user?.username || 'Member',
+        actor: leaveName,
         tier: isBot ? 'Bot' : 'Mortal',
         detail: `${isBot ? 'Bot integration' : 'Member'} keluar dari server`,
         metric: '-Leave',
+        immediate: true,
+        memberFlow: {
+          type: 'leave',
+          discordId: member.id,
+          username: member.user?.username || leaveName,
+          displayName: leaveName,
+          avatar: leaveAvatar,
+          isBot,
+          memberCountAfter: Number(member.guild?.memberCount) || 0,
+        },
       });
+      lastHeartbeatWrite.writtenAt = 0;
+      publishStatusHeartbeat(client).catch(() => {});
+
+      if (!cfg.goodbyeMessageEnabled) return;
       const botMode = cfg.goodbyeBotMode || 'ignore_bots';
       if (botMode === 'ignore_bots' && isBot) return;
 
@@ -1032,6 +1158,33 @@ export function startWebsiteBridge(client) {
               continue;
             }
 
+            if (type === 'TEST_QUEST_NOTIFY' || type === 'SYNC_USER_QUESTS') {
+              const guild = getActiveGuild(client);
+              const uid = String((type === 'TEST_QUEST_NOTIFY' ? payload?.requestedByDiscordId : payload?.discordId) || '').trim();
+              const targetMember =
+                guild && /^\d{17,22}$/.test(uid) ? await guild.members.fetch(uid).catch(() => null) : null;
+              if (type === 'TEST_QUEST_NOTIFY') {
+                await sendTestQuestNotification(client, {
+                  discordId: uid,
+                  member: targetMember,
+                  explicitChannelId: payload?.channelId || '',
+                  mentionUser: payload?.mentionUser ?? null,
+                });
+                await change.doc.ref.delete().catch(() =>
+                  change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() })
+                );
+              } else {
+                await processAdventurerQuestCompletion(client, {
+                  discordId: uid,
+                  member: targetMember,
+                  guild,
+                  triggerReason: payload?.triggerReason || 'Website Sync',
+                });
+                await change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() });
+              }
+              continue;
+            }
+
             if (type === 'LEVEL_UP_NOTIFY' || type === 'TIER_UP_NOTIFY') {
               if (!cfg.connected) {
                 await change.doc.ref.update({ status: 'skipped_paused', dispatchedAt: new Date().toISOString() });
@@ -1250,6 +1403,109 @@ export function startWebsiteBridge(client) {
               continue;
             }
 
+            const contentSpec = DISCORD_CONTENT_SPEC[type];
+            if (
+              contentSpec &&
+              (type === 'ANNOUNCEMENT_UPDATED' ||
+                type === 'EVENT_UPDATED' ||
+                type === 'AGENDA_UPDATED' ||
+                type === 'GALLERY_UPDATED')
+            ) {
+              const targetChannelId = getChannelId(contentSpec.channelKind);
+              const activeGuild = getActiveGuild(client);
+              const targetMsg = await findPublishedDiscordMessage(client, payload, targetChannelId);
+              if (!targetMsg) {
+                await change.doc.ref.update({
+                  status: 'skipped_not_found',
+                  dispatchedAt: new Date().toISOString(),
+                });
+                continue;
+              }
+
+              let resolvedImg = null;
+              let nextFiles = [];
+              let nextAttachments = [];
+              let mediaWasDataUpload = false;
+              const rawImgInput = String(payload?.imageUrl || '').trim();
+
+              if (rawImgInput === '[uploaded-media-unchanged]') {
+                const existingAtt = targetMsg.attachments?.first();
+                if (existingAtt) {
+                  resolvedImg = `attachment://${existingAtt.name}`;
+                  nextAttachments = null;
+                } else if (payload?.id) {
+                  const docSnap = await db.collection(contentSpec.collection).doc(payload.id).get().catch(() => null);
+                  const storedMedia = prepareDiscordMedia(docSnap?.data()?.imageUrl, `${payload.id}-${Date.now()}`);
+                  resolvedImg = storedMedia.imageUrl;
+                  nextFiles = storedMedia.files;
+                  mediaWasDataUpload = storedMedia.isDataUpload;
+                }
+              } else {
+                const editMedia = prepareDiscordMedia(rawImgInput, `${payload?.id || contentSpec.kind}-${Date.now()}`);
+                resolvedImg = editMedia.imageUrl;
+                nextFiles = editMedia.files;
+                mediaWasDataUpload = editMedia.isDataUpload;
+              }
+
+              let updatedEmbed;
+              const editOptions = {};
+              if (contentSpec.kind === 'announcement') {
+                const mentionTarget =
+                  payload?.mentionTarget !== undefined
+                    ? payload.mentionTarget
+                    : cfg.announcementMentionTarget || 'everyone';
+                const mentionOpts = resolveAnnouncementMentionPayload(mentionTarget, activeGuild);
+                updatedEmbed = buildAnnouncementEmbed(payload, resolvedImg);
+                editOptions.content = mentionOpts.content ?? '';
+                editOptions.allowedMentions = mentionOpts.allowedMentions || { parse: [] };
+              } else if (contentSpec.kind === 'event') {
+                updatedEmbed = buildEventEmbed(payload, resolvedImg);
+                editOptions.components = [buildEventRsvpRow(payload.id)];
+              } else if (contentSpec.kind === 'agenda') {
+                updatedEmbed = buildAgendaEmbed(payload, resolvedImg);
+              } else {
+                updatedEmbed = buildGalleryEmbed(payload, resolvedImg);
+              }
+
+              const preserveConfirmPrefix =
+                Array.isArray(targetMsg.embeds) &&
+                targetMsg.embeds.length >= 2 &&
+                Boolean(payload?.discordHasConfirmEmbed || String(targetMsg.embeds[0]?.author?.name || '').toUpperCase().includes('GOD DECREE'));
+              editOptions.embeds = preserveConfirmPrefix ? [targetMsg.embeds[0], updatedEmbed] : [updatedEmbed];
+
+              if (nextAttachments !== null) {
+                editOptions.attachments = nextAttachments;
+                editOptions.files = nextFiles;
+              }
+
+              await targetMsg.edit(editOptions);
+
+              if (payload?.id) {
+                await db
+                  .collection(contentSpec.collection)
+                  .doc(payload.id)
+                  .set(
+                    {
+                      discordMessageId: targetMsg.id,
+                      discordChannelId: targetMsg.channelId,
+                      discordUpdatedAt: new Date().toISOString(),
+                    },
+                    { merge: true }
+                  )
+                  .catch(() => {});
+              }
+
+              const outboxEditPatch = {
+                status: 'dispatched',
+                dispatchedAt: new Date().toISOString(),
+              };
+              if (mediaWasDataUpload) {
+                outboxEditPatch['payload.imageUrl'] = '[uploaded-media-dispatched]';
+              }
+              await change.doc.ref.update(outboxEditPatch);
+              continue;
+            }
+
             let channelId = null;
             let messageOptions = null;
             const media = prepareDiscordMedia(payload?.imageUrl, payload?.id || type.toLowerCase());
@@ -1291,7 +1547,21 @@ export function startWebsiteBridge(client) {
             if (channelId && messageOptions) {
               const ch = await client.channels.fetch(channelId).catch(() => null);
               if (ch && ch.isTextBased()) {
-                await ch.send(messageOptions);
+                const sentMsg = await ch.send(messageOptions);
+                if (contentSpec?.collection && payload?.id && sentMsg?.id) {
+                  await db
+                    .collection(contentSpec.collection)
+                    .doc(payload.id)
+                    .set(
+                      {
+                        discordMessageId: sentMsg.id,
+                        discordChannelId: sentMsg.channelId || channelId,
+                        discordUpdatedAt: new Date().toISOString(),
+                      },
+                      { merge: true }
+                    )
+                    .catch(() => {});
+                }
               }
             }
 

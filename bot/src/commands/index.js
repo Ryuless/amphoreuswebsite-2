@@ -62,6 +62,15 @@ import {
   notifyLevelUp,
   notifyTierUp,
 } from '../progressionNotifier.js';
+import {
+  claimReadyQuestsForUser,
+  ensureQuestsLoaded,
+  evaluateBotRankPromotion,
+  formatQuestStatusLines,
+  processAdventurerQuestCompletion,
+  setUserAutoClaimQuest,
+  syncAdventurerCommandProgress,
+} from '../questEngine.js';
 
 const REPUTATION_TIERS_BOT = [
   { label: 'Sanctified', min: 500, max: 1000 },
@@ -153,21 +162,38 @@ export const commandDefinitions = [
 
   new SlashCommandBuilder()
     .setName('quest')
-    .setDescription('Pantau progres Daily & Weekly Quest Adventurer Guild Anda secara realtime.')
+    .setDescription('Pantau progres, klaim hadiah, atau atur Auto-Claim Daily & Weekly Quest.')
     .addSubcommand((sub) =>
-      sub.setName('status').setDescription('Lihat progres pesan chat, voice, dan quest aktif Anda.')
+      sub.setName('status').setDescription('Lihat progres Daily & Weekly Quest serta syarat naik Rank Anda.')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('claim')
+        .setDescription('Klaim seluruh hadiah Daily & Weekly Quest yang sudah selesai.')
+        .addStringOption((opt) =>
+          opt.setName('quest_id').setDescription('ID quest spesifik (opsional — kosongkan untuk klaim semua yang siap)').setRequired(false)
+        )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('auto-claim')
+        .setDescription('Aktifkan atau matikan klaim otomatis saat Daily/Weekly Quest selesai.')
+        .addBooleanOption((opt) =>
+          opt.setName('enabled').setDescription('True = Auto-Claim aktif, False = Manual Claim (kosongkan untuk toggle)').setRequired(false)
+        )
     ),
 
   new SlashCommandBuilder()
     .setName('leaderboard')
-    .setDescription('Pantau klasemen realtime Amphoreus divisi Total EXP, Chat, atau Voice.')
+    .setDescription('Pantau klasemen realtime Amphoreus divisi Total EXP, Level, Chat, atau Voice.')
     .addStringOption((opt) =>
       opt
         .setName('division')
-        .setDescription('Pilih divisi leaderboard (Total, Chat, atau Voice)')
+        .setDescription('Pilih divisi leaderboard (Total, Level, Chat, atau Voice)')
         .setRequired(false)
         .addChoices(
           { name: 'Keduanya (Total EXP)', value: 'both' },
+          { name: 'Divisi Level', value: 'level' },
           { name: 'Divisi Chat', value: 'chat' },
           { name: 'Divisi Voice', value: 'voice' }
         )
@@ -608,6 +634,24 @@ function ensureConnectedEmbed(interaction) {
   return null;
 }
 
+async function saveDiscordContentMeta(collectionName, docId, { sentMsg = null, replyMsg = null, fallbackChannelId = '' } = {}) {
+  const msg = sentMsg || replyMsg;
+  if (!collectionName || !docId || !msg?.id) return;
+  await db
+    .collection(collectionName)
+    .doc(docId)
+    .set(
+      {
+        discordMessageId: msg.id,
+        discordChannelId: msg.channelId || fallbackChannelId,
+        discordHasConfirmEmbed: !sentMsg,
+        discordUpdatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    )
+    .catch(() => {});
+}
+
 export async function handleSlashCommand(interaction) {
   const { commandName } = interaction;
   const cfg = getBotConfig();
@@ -640,6 +684,9 @@ export async function handleSlashCommand(interaction) {
       detail: `Menjalankan slash command /${commandName}${subcommandName ? ` ${subcommandName}` : ''}`,
       metric: `/${commandName}`,
     });
+    if (!isGuildRegisterCommand && commandName !== 'quest') {
+      await syncAdventurerCommandProgress(interaction.client, interaction.member, interaction.channel);
+    }
   }
 
   // ---------------- /ping ----------------
@@ -902,12 +949,109 @@ export async function handleSlashCommand(interaction) {
     return;
   }
 
-  // ---------------- /quest ----------------
+  // ---------------- /quest (status | claim | auto-claim) ----------------
   if (commandName === 'quest') {
+    const sub = interaction.options.getSubcommand(false) || 'status';
     await interaction.deferReply({ ephemeral: true });
+    const guildRow = buildWebLinkRow([{ label: 'Buka Quest Board Website', pagePath: 'guild' }]);
+
+    if (sub === 'auto-claim') {
+      const explicitVal = interaction.options.getBoolean('enabled');
+      const res = await setUserAutoClaimQuest(
+        interaction.client,
+        interaction.user,
+        explicitVal === null ? null : explicitVal,
+        interaction.channel
+      );
+      const claimedNow = res.immediateClaimResult?.ok ? res.immediateClaimResult.items.length : 0;
+      const qc = res.rankEval?.questsCheck;
+      await interaction.editReply({
+        embeds: [
+          buildSuccessEmbed({
+            section: 'Quest Settings',
+            title: res.autoClaimQuest ? 'Auto-Claim Quest: AKTIF' : 'Auto-Claim Quest: NONAKTIF (Manual)',
+            description: [
+              res.autoClaimQuest
+                ? 'Saat Daily/Weekly Quest selesai, hadiah langsung diklaim otomatis dan hitungan **Quests Selesai** langsung masuk ke syarat naik Rank/Tier.'
+                : 'Mode kembali ke **Manual Claim**. Bot akan mengirim notifikasi ketika Daily/Weekly Quest selesai tanpa mengklaim otomatis.',
+              claimedNow > 0
+                ? `\n🎁 **${claimedNow} quest selesai** langsung terclaim otomatis sekarang!`
+                : '',
+              res.rankEval && !res.rankEval.isMaxRank && qc
+                ? `\n📊 Requirement **Rank ${res.rankEval.nextRank}**: Quests Selesai \`${qc.current}/${qc.required}\` ${qc.met ? '✅ `TERPENUHI`' : `(${qc.pct}%)`}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            pagePath: 'guild',
+          }),
+        ],
+        ...(guildRow ? { components: [guildRow] } : {}),
+      });
+      return;
+    }
+
+    if (sub === 'claim') {
+      const specificQuestId = interaction.options.getString('quest_id');
+      const res = await claimReadyQuestsForUser(interaction.client, interaction.user.id, {
+        questIdFilter: specificQuestId || null,
+        sourceChannel: interaction.channel,
+      });
+      if (!res?.ok) {
+        await interaction.editReply({
+          embeds: [
+            res?.reason === 'not_registered'
+              ? buildDeniedEmbed({
+                  section: 'Quest Ledger',
+                  title: 'Profil Adventurer Tidak Ditemukan',
+                  description: 'Anda belum memiliki kartu Adventurer.',
+                  hint: 'Jalankan `/guild register` terlebih dahulu.',
+                })
+              : buildNoticeEmbed({
+                  section: 'Quest Claim',
+                  color: EMBED_COLORS.COBALT,
+                  title: 'Belum Ada Quest Siap Klaim',
+                  description:
+                    'Belum ada Daily/Weekly Quest yang memenuhi syarat untuk diklaim saat ini, atau semuanya sudah diklaim.',
+                  pagePath: 'guild',
+                }),
+          ],
+          ...(guildRow ? { components: [guildRow] } : {}),
+        });
+        return;
+      }
+
+      const qc = res.rankEval?.questsCheck;
+      await interaction.editReply({
+        embeds: [
+          buildSuccessEmbed({
+            section: 'Quest Claimed',
+            title: `${res.items.length} Hadiah Quest Berhasil Diklaim`,
+            description: [
+              res.items.map((x) => `◆ **${x.quest.title}** (\`+${x.bonus.xpBonus} XP · +${x.bonus.coinsBonus} Coins\`)`).join('\n'),
+              '',
+              `**Total Reward:** \`+${res.totalXpBonus} XP\` · \`+${res.totalCoinsBonus} Coins\` · \`${res.totalRepBonus >= 0 ? `+${res.totalRepBonus}` : res.totalRepBonus} Rep\``,
+              res.rankEval && !res.rankEval.isMaxRank && qc
+                ? `📊 Requirement **Rank ${res.rankEval.nextRank}**: Quests Selesai \`${qc.current}/${qc.required}\` ${qc.met ? '✅ `TERPENUHI`' : `(${qc.pct}%)`}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            pagePath: 'guild',
+          }),
+        ],
+        ...(guildRow ? { components: [guildRow] } : {}),
+      });
+      return;
+    }
+
     const dayKey = getDayKey();
     const weekKey = getIsoWeekKey();
-    const advSnap = await db.collection('adventurers').doc(interaction.user.id).get();
+    const [advSnap, lbSnap, questsList] = await Promise.all([
+      db.collection('adventurers').doc(interaction.user.id).get(),
+      db.collection('leaderboard').doc(interaction.user.id).get(),
+      ensureQuestsLoaded(),
+    ]);
     const adv = advSnap.exists ? advSnap.data() : null;
     if (!adv) {
       await interaction.editReply({
@@ -923,52 +1067,67 @@ export async function handleSlashCommand(interaction) {
       return;
     }
 
-    const daily =
-      adv.dailyProgress?.dateKey === dayKey
-        ? adv.dailyProgress
-        : { chatCount: 0, voiceMinutes: 0, claimedIds: [] };
-    const weekly =
-      adv.weeklyProgress?.weekKey === weekKey
-        ? adv.weeklyProgress
-        : { chatCount: 0, voiceMinutes: 0, claimedIds: [] };
+    const lb = lbSnap.exists ? lbSnap.data() : {};
+    const autoClaimOn = Boolean(lb?.privacySettings?.autoClaimQuest);
+    const rankEval = evaluateBotRankPromotion(adv, lb);
+    const { dailyText, weeklyText, readyCount } = formatQuestStatusLines(questsList, lb, adv);
 
-    const dChatPct = Math.min(100, Math.round(((daily.chatCount || 0) / 25) * 100));
-    const dVoicePct = Math.min(100, Math.round(((daily.voiceMinutes || 0) / 20) * 100));
-    const wChatPct = Math.min(100, Math.round(((weekly.chatCount || 0) / 220) * 100));
-    const wVoicePct = Math.min(100, Math.round(((weekly.voiceMinutes || 0) / 150) * 100));
+    const qc = rankEval.questsCheck;
+    const rankSummary = rankEval.isMaxRank
+      ? 'Rank Tertinggi (`Rank SSS`) tercapai.'
+      : `Next **Rank ${rankEval.nextRank}** (${rankEval.overallPct}%) · Quests Selesai: \`${qc?.current ?? adv.questsCompleted ?? 0}/${qc?.required ?? 0}\` ${qc?.met ? '✅' : ''}`;
 
     const embed = createAmphoreusEmbed({
       section: 'Quest Ledger',
-      color: EMBED_COLORS.GOLD,
+      color: autoClaimOn ? EMBED_COLORS.LAUREL : EMBED_COLORS.GOLD,
       title: `Progres Misi · ${adv.displayName || interaction.user.username}`,
-      description: `**Identitas:** ${adv.guildRace} · ${adv.guildClass}  |  **Rank:** \`${adv.guildRank || 'F'}\`  |  **Quest Selesai:** \`${adv.questsCompleted || 0}\``,
+      description: `**Identitas:** ${adv.guildRace} · ${adv.guildClass}  |  **Rank:** \`${adv.guildRank || 'F'}\`  |  **Quest Selesai:** \`${adv.questsCompleted || 0}\`\n**Mode Klaim:** ${autoClaimOn ? '`AUTO-CLAIM AKTIF`' : '`MANUAL CLAIM (Default)`'} · ${rankSummary}`,
       fields: [
         {
-          name: `▸ Progres Harian (${dayKey})`,
-          value: [
-            `Chat: \`${daily.chatCount || 0}/25\` ${buildMeterBar(dChatPct, 8)}`,
-            `Voice: \`${daily.voiceMinutes || 0}/20 mnt\` ${buildMeterBar(dVoicePct, 8)}`,
-            `Diklaim hari ini: \`${(daily.claimedIds || []).length}\``,
-          ].join('\n'),
+          name: `▸ Daily Quests (${dayKey})`,
+          value: dailyText,
           inline: false,
         },
         {
-          name: `▸ Progres Mingguan (${weekKey})`,
-          value: [
-            `Chat: \`${weekly.chatCount || 0}/220\` ${buildMeterBar(wChatPct, 8)}`,
-            `Voice: \`${weekly.voiceMinutes || 0}/150 mnt\` ${buildMeterBar(wVoicePct, 8)}`,
-            `Diklaim minggu ini: \`${(weekly.claimedIds || []).length}\``,
-          ].join('\n'),
+          name: `▸ Weekly Quests (${weekKey})`,
+          value: weeklyText,
           inline: false,
         },
       ],
       thumbnailUrl: getMemberAvatarUrl(interaction.member, interaction.user),
-      footerText: 'Klaim hadiah quest di halaman Adventurer Guild website',
+      footerText: 'Gunakan tombol di bawah, /quest claim, atau Website Settings untuk mengatur Auto-Claim',
       pagePath: 'guild',
     });
 
-    const row = buildWebLinkRow([{ label: 'Klaim Quest di Website', pagePath: 'guild' }]);
-    await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
+    const actionBtnRow = new ActionRowBuilder();
+    if (readyCount > 0) {
+      actionBtnRow.addComponents(
+        new ButtonBuilder()
+          .setCustomId(`quest_claim_all:${interaction.user.id}`)
+          .setLabel(`Klaim ${readyCount} Quest Siap`)
+          .setStyle(ButtonStyle.Success)
+      );
+    }
+    actionBtnRow.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`quest_toggle_auto:${interaction.user.id}:${autoClaimOn ? 'off' : 'on'}`)
+        .setLabel(autoClaimOn ? 'Matikan Auto-Claim' : 'Aktifkan Auto-Claim')
+        .setStyle(autoClaimOn ? ButtonStyle.Secondary : ButtonStyle.Primary)
+    );
+    const pubSite = getPublicSiteUrl();
+    if (pubSite) {
+      actionBtnRow.addComponents(
+        new ButtonBuilder()
+          .setLabel('Buka Quest Board')
+          .setStyle(ButtonStyle.Link)
+          .setURL(`${pubSite}/#guild`)
+      );
+    }
+
+    await interaction.editReply({
+      embeds: [embed],
+      components: [actionBtnRow],
+    });
     return;
   }
 
@@ -1136,8 +1295,8 @@ export async function handleSlashCommand(interaction) {
           name: '◆ Aktivitas Citizen, Guild & Komunitas',
           value: [
             '▸ `/daily` — Klaim bonus harian Coins & Reputasi Guild',
-            '▸ `/quest status` — Cek progres Daily & Weekly Quest',
-            '▸ `/leaderboard [division]` — Klasemen Chat, Voice & Total',
+            '▸ `/quest status|claim|auto-claim` — Progres, klaim & mode Auto-Claim Quest',
+            '▸ `/leaderboard [division]` — Klasemen Level, Chat, Voice & Total',
             '▸ `/profile [member]` — Dossier lengkap, Title & ranking',
             '▸ `/stats [member]` — Ringkasan cepat Level & perolehan XP',
             '▸ `/guild register|status|info|request-rank` — Adventurer Guild',
@@ -1310,13 +1469,20 @@ export async function handleSlashCommand(interaction) {
     return;
   }
 
-  // ---------------- /leaderboard (Public, 3 Divisions) ----------------
+  // ---------------- /leaderboard (Public, 4 Divisions) ----------------
   if (commandName === 'leaderboard') {
     const division = interaction.options.getString('division') || 'both';
     const orderField = division === 'chat' ? 'chatXp' : division === 'voice' ? 'voiceXp' : 'xp';
     await interaction.deferReply();
 
-    const snap = await db.collection('leaderboard').orderBy(orderField, 'desc').limit(10).get();
+    const lbQuery = db.collection('leaderboard');
+    const snap = await (
+      division === 'level'
+        ? lbQuery.orderBy('level', 'desc').orderBy('xp', 'desc')
+        : lbQuery.orderBy(orderField, 'desc')
+    )
+      .limit(10)
+      .get();
     const row = buildWebLinkRow([{ label: 'Buka Leaderboard Lengkap', pagePath: 'leaderboard' }]);
 
     if (snap.empty) {
@@ -1341,17 +1507,36 @@ export async function handleSlashCommand(interaction) {
       const rankNum = String(idx + 1).padStart(2, '0');
       const marker = idx < 3 ? '◆' : '◇';
       const tierTag = m.hasGodRole ? `GOD · ${m.tier || 'Mortal'}` : m.tier || 'Mortal';
+      const lvl = Math.max(1, Number(m.level) || computeLevelFromXp(m.xp || 0));
+      if (division === 'level') {
+        const lvlProg = formatLevelProgress(m.xp || 0, lvl);
+        return `${marker} \`#${rankNum}\` **${m.displayName || m.username}** · \`${tierTag}\`\n   \`LV.${lvl}\` ┃ **${lvlProg.pct}%** ke \`LV.${lvl + 1}\` · ${(m.xp || 0).toLocaleString()} XP`;
+      }
       const score =
         division === 'chat'
           ? `**${(m.chatXp || 0).toLocaleString()} XP** · ${(m.messages || 0).toLocaleString()} msgs`
           : division === 'voice'
             ? `**${(m.voiceXp || 0).toLocaleString()} XP** · ${Math.floor((m.voiceMinutes || 0) / 60)}h ${(m.voiceMinutes || 0) % 60}m`
             : `**${(m.xp || 0).toLocaleString()} XP**`;
-      return `${marker} \`#${rankNum}\` **${m.displayName || m.username}** · \`${tierTag}\`\n   \`LV.${m.level || 1}\` ┃ ${score}`;
+      return `${marker} \`#${rankNum}\` **${m.displayName || m.username}** · \`${tierTag}\`\n   \`LV.${lvl}\` ┃ ${score}`;
     });
 
-    const titleSuffix = division === 'chat' ? 'Divisi Chat' : division === 'voice' ? 'Divisi Voice' : 'Divisi Chat & Voice';
-    const divColor = division === 'chat' ? EMBED_COLORS.COBALT : division === 'voice' ? EMBED_COLORS.LAUREL : EMBED_COLORS.GOLD;
+    const titleSuffix =
+      division === 'chat'
+        ? 'Divisi Chat'
+        : division === 'voice'
+          ? 'Divisi Voice'
+          : division === 'level'
+            ? 'Divisi Level'
+            : 'Divisi Chat & Voice';
+    const divColor =
+      division === 'chat'
+        ? EMBED_COLORS.COBALT
+        : division === 'voice'
+          ? EMBED_COLORS.LAUREL
+          : division === 'level'
+            ? EMBED_COLORS.BRONZE
+            : EMBED_COLORS.GOLD;
     const leaderAvatar = filterPublicUrl(snap.docs[0]?.data()?.avatar);
 
     const embed = createAmphoreusEmbed({
@@ -1382,14 +1567,23 @@ export async function handleSlashCommand(interaction) {
       const data = d.data();
       const chatXp = data.chatXp ?? Math.round((data.xp || 0) * 0.56);
       const voiceXp = data.voiceXp ?? Math.max(0, (data.xp || 0) - chatXp);
-      return { ...data, chatXp, voiceXp, xp: data.xp ?? chatXp + voiceXp };
+      const totalXp = data.xp ?? chatXp + voiceXp;
+      return {
+        ...data,
+        chatXp,
+        voiceXp,
+        xp: totalXp,
+        level: Math.max(1, Number(data.level) || computeLevelFromXp(totalXp)),
+      };
     });
 
     const byCombined = [...allRows].sort((a, b) => (b.xp || 0) - (a.xp || 0));
+    const byLevel = [...allRows].sort((a, b) => (b.level || 1) - (a.level || 1) || (b.xp || 0) - (a.xp || 0));
     const byChat = [...allRows].sort((a, b) => (b.chatXp || 0) - (a.chatXp || 0));
     const byVoice = [...allRows].sort((a, b) => (b.voiceXp || 0) - (a.voiceXp || 0));
 
     const combinedIdx = byCombined.findIndex((r) => r.discordId === targetUser.id);
+    const levelIdx = byLevel.findIndex((r) => r.discordId === targetUser.id);
     const chatIdx = byChat.findIndex((r) => r.discordId === targetUser.id);
     const voiceIdx = byVoice.findIndex((r) => r.discordId === targetUser.id);
     const record = combinedIdx >= 0 ? byCombined[combinedIdx] : null;
@@ -1441,7 +1635,7 @@ export async function handleSlashCommand(interaction) {
         },
         {
           name: '▸ Posisi Peringkat',
-          value: `Total **${combinedIdx >= 0 ? `#${combinedIdx + 1}` : '—'}** ┃ Chat **${chatIdx >= 0 ? `#${chatIdx + 1}` : '—'}** ┃ Voice **${voiceIdx >= 0 ? `#${voiceIdx + 1}` : '—'}**`,
+          value: `Total **${combinedIdx >= 0 ? `#${combinedIdx + 1}` : '—'}** ┃ Level **${levelIdx >= 0 ? `#${levelIdx + 1}` : '—'}** ┃ Chat **${chatIdx >= 0 ? `#${chatIdx + 1}` : '—'}** ┃ Voice **${voiceIdx >= 0 ? `#${voiceIdx + 1}` : '—'}**`,
           inline: false,
         },
         {
@@ -1676,10 +1870,11 @@ export async function handleSlashCommand(interaction) {
     };
 
     let broadcastNote = 'Diterbitkan ke MongoDB & halaman Event website.';
+    let sentMsg = null;
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
       if (ch && ch.isTextBased()) {
-        await ch.send(payload);
+        sentMsg = await ch.send(payload);
         broadcastNote = `Diterbitkan ke <#${targetChannelId}>, MongoDB & halaman Event website.`;
       }
     }
@@ -1691,7 +1886,12 @@ export async function handleSlashCommand(interaction) {
       pagePath: 'event',
     });
 
-    await interaction.editReply({ embeds: [confirmEmbed, eventEmbed], components: [buildEventRsvpRow(id)] });
+    const replyMsg = await interaction.editReply({ embeds: [confirmEmbed, eventEmbed], components: [buildEventRsvpRow(id)] });
+    await saveDiscordContentMeta('events', id, {
+      sentMsg,
+      replyMsg,
+      fallbackChannelId: sentMsg ? targetChannelId : interaction.channelId,
+    });
     return;
   }
 
@@ -1778,10 +1978,11 @@ export async function handleSlashCommand(interaction) {
 
     const targetChannelId = getChannelId('agenda');
     let broadcastNote = 'Agenda baru tersimpan ke MongoDB & website.';
+    let sentMsg = null;
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
       if (ch && ch.isTextBased()) {
-        await ch.send({ embeds: [embed] });
+        sentMsg = await ch.send({ embeds: [embed] });
         broadcastNote = `Agenda dikirim ke <#${targetChannelId}> dan disinkronkan ke website.`;
       }
     }
@@ -1793,7 +1994,12 @@ export async function handleSlashCommand(interaction) {
       pagePath: 'agenda',
     });
 
-    await interaction.editReply({ embeds: [confirmEmbed, embed], ...(row ? { components: [row] } : {}) });
+    const replyMsg = await interaction.editReply({ embeds: [confirmEmbed, embed], ...(row ? { components: [row] } : {}) });
+    await saveDiscordContentMeta('agenda', id, {
+      sentMsg,
+      replyMsg,
+      fallbackChannelId: sentMsg ? targetChannelId : interaction.channelId,
+    });
     return;
   }
 
@@ -1845,12 +2051,20 @@ export async function handleSlashCommand(interaction) {
     const targetChannelId = getChannelId('announcements');
     let broadcastNote = 'Pengumuman tersinkronisasi ke MongoDB & halaman Announcement website.';
     let sentCrossChannel = false;
+    let postedMessageMeta = null;
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
       if (ch && ch.isTextBased()) {
-        await ch.send({ ...mentionOpts, embeds: [embed] });
+        const sentMsg = await ch.send({ ...mentionOpts, embeds: [embed] });
         sentCrossChannel = true;
         broadcastNote = `Dikirim ke <#${targetChannelId}> dan disinkronkan ke website.`;
+        if (sentMsg?.id) {
+          postedMessageMeta = {
+            discordMessageId: sentMsg.id,
+            discordChannelId: sentMsg.channelId || targetChannelId,
+            discordUpdatedAt: new Date().toISOString(),
+          };
+        }
       }
     }
 
@@ -1861,11 +2075,23 @@ export async function handleSlashCommand(interaction) {
       pagePath: 'annocement',
     });
 
-    await interaction.editReply({
+    const replyMsg = await interaction.editReply({
       ...(sentCrossChannel ? {} : mentionOpts),
       embeds: [confirmEmbed, embed],
       ...(row ? { components: [row] } : {}),
     });
+
+    if (!postedMessageMeta && replyMsg?.id) {
+      postedMessageMeta = {
+        discordMessageId: replyMsg.id,
+        discordChannelId: replyMsg.channelId || interaction.channelId,
+        discordUpdatedAt: new Date().toISOString(),
+      };
+    }
+
+    if (postedMessageMeta) {
+      await db.collection('announcements').doc(id).set(postedMessageMeta, { merge: true }).catch(() => {});
+    }
     return;
   }
 
@@ -1956,10 +2182,11 @@ export async function handleSlashCommand(interaction) {
 
     const targetChannelId = getChannelId('gallery');
     let broadcastNote = 'Karya visual berhasil diterbitkan ke halaman Galery website.';
+    let sentMsg = null;
     if (targetChannelId && targetChannelId !== interaction.channelId) {
       const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
       if (ch && ch.isTextBased()) {
-        await ch.send({ embeds: [embed] });
+        sentMsg = await ch.send({ embeds: [embed] });
         broadcastNote = `Dipublikasikan ke <#${targetChannelId}> dan halaman Galery website.`;
       }
     }
@@ -1971,7 +2198,12 @@ export async function handleSlashCommand(interaction) {
       pagePath: 'galery',
     });
 
-    await interaction.editReply({ embeds: [confirmEmbed, embed], ...(row ? { components: [row] } : {}) });
+    const replyMsg = await interaction.editReply({ embeds: [confirmEmbed, embed], ...(row ? { components: [row] } : {}) });
+    await saveDiscordContentMeta('gallery', id, {
+      sentMsg,
+      replyMsg,
+      fallbackChannelId: sentMsg ? targetChannelId : interaction.channelId,
+    });
     return;
   }
 
@@ -2327,6 +2559,16 @@ export async function handleSlashCommand(interaction) {
       'XP Adjusted (/xp-manage grant)',
       `<@${interaction.user.id}> menerapkan \`${amount} XP\` (${division}) kepada <@${targetUser.id}>.`
     );
+
+    if (amount > 0) {
+      processAdventurerQuestCompletion(interaction.client, {
+        discordId: targetUser.id,
+        member,
+        guild: interaction.guild,
+        sourceChannel: interaction.channel,
+        triggerReason: 'GOD XP Grant (/xp-manage grant)',
+      }).catch(() => {});
+    }
 
     const lvlProg = formatLevelProgress(nextXp, nextLevel);
     const row = buildWebLinkRow([{ label: 'Buka Leaderboard', pagePath: 'leaderboard' }]);
@@ -2791,10 +3033,12 @@ export async function handleSlashCommand(interaction) {
       }
       const targetRank = ladder[Math.max(1, idx + 1)];
       const lb = lbSnap.exists ? lbSnap.data() : {};
+      const rankEval = evaluateBotRankPromotion(adv, lb);
       const rankRequest = {
         targetRank,
         status: 'pending',
         requestedAt: new Date().toISOString(),
+        allMet: rankEval.allMet,
         activitySnapshot: {
           messages: lb.messages || 0,
           voiceMinutes: lb.voiceMinutes || 0,

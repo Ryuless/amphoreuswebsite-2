@@ -366,12 +366,12 @@ export function evaluateQuestState(quest, memberStats, adventurer, reputation = 
   const dailyProg =
     adventurer?.dailyProgress?.dateKey === todayKey
       ? adventurer.dailyProgress
-      : { dateKey: todayKey, chatCount: Math.min(Number(memberStats?.messages) || 0, 42), voiceMinutes: Math.min(Number(memberStats?.voiceMinutes) || 0, 28), commandsCount: 2, claimedIds: [] };
+      : { dateKey: todayKey, chatCount: 0, voiceMinutes: 0, commandsCount: 0, claimedIds: [] };
 
   const weeklyProg =
     adventurer?.weeklyProgress?.weekKey === weekKey
       ? adventurer.weeklyProgress
-      : { weekKey, chatCount: Math.min(Number(memberStats?.messages) || 0, 290), voiceMinutes: Math.min(Number(memberStats?.voiceMinutes) || 0, 195), commandsCount: 9, claimedIds: [] };
+      : { weekKey, chatCount: 0, voiceMinutes: 0, commandsCount: 0, claimedIds: [] };
 
   const claimedList =
     quest.cycle === 'weekly'
