@@ -71,6 +71,12 @@ import {
   setUserAutoClaimQuest,
   syncAdventurerCommandProgress,
 } from '../questEngine.js';
+import {
+  BOT_AVATAR_FRAMES,
+  BOT_COIN_SHOP_ITEMS,
+  executeBotCoinShopPurchase,
+  transferBotCoins,
+} from '../coinShop.js';
 
 const REPUTATION_TIERS_BOT = [
   { label: 'Sanctified', min: 500, max: 1000 },
@@ -182,6 +188,52 @@ export const commandDefinitions = [
           opt.setName('enabled').setDescription('True = Auto-Claim aktif, False = Manual Claim (kosongkan untuk toggle)').setRequired(false)
         )
     ),
+
+  new SlashCommandBuilder()
+    .setName('shop')
+    .setDescription('Belanjakan Coins untuk EXP Scroll, +25% XP Blessing, Civic Offering, Frame & Title.')
+    .addSubcommand((sub) =>
+      sub.setName('catalog').setDescription('Lihat saldo Coins dan seluruh daftar barang Treasury Shop.')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('buy')
+        .setDescription('Tukar Coins untuk membeli Scroll EXP, XP Blessing 24j, Civic Offering, atau Frame.')
+        .addStringOption((opt) =>
+          opt
+            .setName('item')
+            .setDescription('Pilih item Treasury yang ingin dibeli')
+            .setRequired(true)
+            .addChoices(
+              { name: "Scholar's Study Scroll (+240 XP · 200 Coins)", value: 'scroll_small' },
+              { name: 'Vanguard Mastery Tome (+850 XP · 650 Coins)', value: 'scroll_medium' },
+              { name: 'Celestial Chronicle Tome (+2,500 XP · 1,800 Coins)', value: 'scroll_large' },
+              { name: "Oracle's Wisdom Blessing (+25% XP 24j · 1,000 Coins)", value: 'xp_boost_24h' },
+              { name: 'Sanctum Civic Offering (+60 Rep · 350 Coins)', value: 'civic_offering' },
+              { name: 'Frame: Bronze Laurel Rim (500 Coins)', value: 'frame_bronze' },
+              { name: 'Frame: Astrolabe Cobalt Arc (950 Coins)', value: 'frame_cobalt' },
+              { name: 'Frame: Chrysos Vanguard Halo (1,600 Coins)', value: 'frame_crimson' },
+              { name: 'Frame: Amphoreus Sovereign Aureole (3,000 Coins)', value: 'frame_sovereign' }
+            )
+        )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('buy-title')
+        .setDescription('Beli Title berharga Coins dari katalog Title Atelier.')
+        .addStringOption((opt) =>
+          opt.setName('title_name').setDescription('Nama atau ID Title yang ingin dibeli').setRequired(true)
+        )
+    ),
+
+  new SlashCommandBuilder()
+    .setName('transfer')
+    .setDescription('Kirim / hadiahkan Coins Anda kepada member Discord lain.')
+    .addUserOption((opt) => opt.setName('member').setDescription('Member penerima Coins').setRequired(true))
+    .addIntegerOption((opt) =>
+      opt.setName('amount').setDescription('Jumlah Coins yang dikirim (minimal 10 Coins)').setRequired(true).setMinValue(10)
+    )
+    .addStringOption((opt) => opt.setName('note').setDescription('Catatan hadiah (opsional)').setRequired(false)),
 
   new SlashCommandBuilder()
     .setName('leaderboard')
@@ -304,6 +356,13 @@ export const commandDefinitions = [
               { name: 'Oathbound', value: 'Oathbound' },
               { name: 'Abyssal', value: 'Abyssal' }
             )
+        )
+        .addIntegerOption((o) =>
+          o
+            .setName('coin_price')
+            .setDescription('Harga Coins jika bisa dibeli warga di Shop (0 = khusus anugerah GOD)')
+            .setRequired(false)
+            .setMinValue(0)
         )
     )
     .addSubcommand((sub) =>
@@ -1131,6 +1190,179 @@ export async function handleSlashCommand(interaction) {
     return;
   }
 
+  // ---------------- /shop (catalog | buy | buy-title) ----------------
+  if (commandName === 'shop') {
+    const sub = interaction.options.getSubcommand(false) || 'catalog';
+    await interaction.deferReply({ ephemeral: true });
+    const guildRow = buildWebLinkRow([{ label: 'Buka Treasury Website', pagePath: 'guild' }]);
+
+    if (sub === 'catalog') {
+      const [lbSnap, titlesSnap] = await Promise.all([
+        db.collection('leaderboard').doc(interaction.user.id).get(),
+        db.collection('titles').get(),
+      ]);
+      const cur = lbSnap.exists ? lbSnap.data() : {};
+      const balance = Math.max(0, Number(cur.coins ?? 250) || 0);
+      const ownedFrames = Array.isArray(cur.unlockedFrames) ? cur.unlockedFrames : [];
+      const ownedTitles = Array.isArray(cur.unlockedTitles) ? cur.unlockedTitles : [];
+
+      const boostExpMs = cur.xpBoostExpiresAt ? new Date(cur.xpBoostExpiresAt).getTime() : 0;
+      const boostRemMs = Number.isFinite(boostExpMs) ? Math.max(0, boostExpMs - Date.now()) : 0;
+      const boostText =
+        boostRemMs > 0
+          ? `Aktif (+25% XP Discord · ${Math.floor(boostRemMs / 3600000)}j ${Math.ceil((boostRemMs % 3600000) / 60000)}m)`
+          : 'Tidak Aktif';
+
+      const itemsText = BOT_COIN_SHOP_ITEMS.map(
+        (i) => `◆ **${i.name}** · \`${i.cost.toLocaleString()} Coins\`\n   ${i.summary}`
+      ).join('\n');
+
+      const framesText = BOT_AVATAR_FRAMES.map((f) => {
+        const tag = cur.equippedFrameId === f.id ? 'TERPASANG' : ownedFrames.includes(f.id) ? 'DIMILIKI' : `${f.cost.toLocaleString()} Coins`;
+        return `▸ **${f.name}** (\`${tag}\`)`;
+      }).join('\n');
+
+      const pricedTitles = titlesSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((t) => Number(t.coinPrice) > 0);
+      const titlesText =
+        pricedTitles.length > 0
+          ? pricedTitles
+              .slice(0, 8)
+              .map((t) => {
+                const tag = ownedTitles.includes(t.id) ? 'DIMILIKI' : `${Number(t.coinPrice).toLocaleString()} Coins`;
+                return `▸ **${t.name}** (\`${t.rarity}\`) · \`${tag}\``;
+              })
+              .join('\n')
+          : '_Belum ada Title berbayar Coins saat ini._';
+
+      const embed = createAmphoreusEmbed({
+        section: 'Amphoreus Treasury',
+        color: EMBED_COLORS.GOLD,
+        title: `Treasury Coin Exchange · Saldo: ${balance.toLocaleString()} Coins`,
+        description: `Gunakan \`/shop buy <item>\` atau \`/shop buy-title <title_name>\` untuk menukar Coins Anda.\n**XP Blessing Status:** \`${boostText}\``,
+        fields: [
+          { name: '▸ EXP Scroll, Blessing & Offering', value: itemsText, inline: false },
+          { name: '▸ Avatar Frames (Website)', value: framesText, inline: false },
+          { name: '▸ Title Marketplace', value: titlesText, inline: false },
+        ],
+        thumbnailUrl: getMemberAvatarUrl(interaction.member, interaction.user),
+        pagePath: 'guild',
+        footerText: 'Gunakan /transfer untuk mengirim Coins ke member lain',
+      });
+
+      await interaction.editReply({ embeds: [embed], ...(guildRow ? { components: [guildRow] } : {}) });
+      return;
+    }
+
+    const itemKey =
+      sub === 'buy-title'
+        ? interaction.options.getString('title_name', true)
+        : interaction.options.getString('item', true);
+
+    const res = await executeBotCoinShopPurchase(
+      interaction.client,
+      interaction.member || interaction.user,
+      itemKey,
+      { sourceChannel: interaction.channel }
+    );
+
+    if (!res?.ok) {
+      let msg = 'Transaksi gagal diproses.';
+      if (res?.reason === 'insufficient_coins') {
+        msg = `Saldo Coins Anda (**${res.balance.toLocaleString()}**) belum cukup (butuh **${res.needed.toLocaleString()} Coins**).`;
+      } else if (res?.reason === 'cooldown') {
+        msg = `Item ini sedang cooldown (**${res.cooldownLabel}** lagi).`;
+      } else if (res?.reason === 'title_not_for_sale') {
+        msg = `Title **${res.titleName}** tidak dijual bebas dan hanya dianugerahkan oleh Dewan GOD.`;
+      } else if (res?.reason === 'rep_locked') {
+        msg = `Butuh Reputasi minimal **${res.minRep}** untuk membeli Title ini.`;
+      } else if (res?.reason === 'already_owned') {
+        msg = `Anda sudah memiliki **${res.itemName}**. Gunakan \`/title equip\` untuk memasangnya.`;
+      } else if (res?.reason === 'item_not_found') {
+        msg = `Item atau Title \`${itemKey}\` tidak ditemukan di Treasury Shop.`;
+      }
+      await interaction.editReply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Treasury Shop',
+            title: 'Pembelian Tidak Dapat Diproses',
+            description: msg,
+            pagePath: 'guild',
+          }),
+        ],
+        ...(guildRow ? { components: [guildRow] } : {}),
+      });
+      return;
+    }
+
+    await interaction.editReply({
+      embeds: [
+        buildSuccessEmbed({
+          section: 'Treasury Shop',
+          title: res.reEquipped ? `Dipasang · ${res.itemName}` : `Berhasil Membeli · ${res.itemName}`,
+          description: res.reEquipped
+            ? `Kosmetik **${res.itemName}** kini terpasang di profil website Anda.`
+            : `Transaksi sukses sebesar **${res.cost.toLocaleString()} Coins**.`,
+          fields: [
+            { name: '▸ Efek / Item', value: `\`${res.rewardLabel}\``, inline: true },
+            { name: '▸ Sisa Saldo Coins', value: `**${res.balanceAfter.toLocaleString()} Coins**`, inline: true },
+          ],
+          pagePath: 'guild',
+        }),
+      ],
+      ...(guildRow ? { components: [guildRow] } : {}),
+    });
+    return;
+  }
+
+  // ---------------- /transfer (Coin Gifting) ----------------
+  if (commandName === 'transfer') {
+    await interaction.deferReply();
+    const targetUser = interaction.options.getUser('member', true);
+    const amount = interaction.options.getInteger('amount', true);
+    const note = interaction.options.getString('note') || '';
+    const guildRow = buildWebLinkRow([{ label: 'Buka Treasury Website', pagePath: 'guild' }]);
+
+    const res = await transferBotCoins(interaction.user, targetUser, amount, note);
+    if (!res?.ok) {
+      let errMsg = 'Transfer Coins gagal.';
+      if (res?.reason === 'self_transfer') errMsg = 'Anda tidak dapat mengirim Coins ke akun sendiri.';
+      else if (res?.reason === 'target_bot') errMsg = 'Akun Bot tidak dapat menerima transfer Coins.';
+      else if (res?.reason === 'min_amount') errMsg = `Minimal transfer adalah **${res.minAmount} Coins**.`;
+      else if (res?.reason === 'insufficient_coins') {
+        errMsg = `Saldo Coins Anda (**${res.balance.toLocaleString()}**) tidak mencukupi untuk mengirim **${res.needed.toLocaleString()} Coins**.`;
+      }
+      await interaction.editReply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Treasury Transfer',
+            title: 'Transfer Coins Ditolak',
+            description: errMsg,
+          }),
+        ],
+      });
+      return;
+    }
+
+    await interaction.editReply({
+      embeds: [
+        buildSuccessEmbed({
+          section: 'Treasury Transfer',
+          title: `Transfer Berhasil · ${res.amount.toLocaleString()} Coins`,
+          description: `<@${interaction.user.id}> mengirimkan **${res.amount.toLocaleString()} Coins** kepada <@${targetUser.id}>!${res.note ? `\n> *${res.note}*` : ''}`,
+          fields: [
+            { name: '▸ Sisa Saldo Pengirim', value: `\`${res.senderBalanceAfter.toLocaleString()} Coins\``, inline: true },
+            { name: '▸ Saldo Penerima', value: `\`${res.targetBalanceAfter.toLocaleString()} Coins\``, inline: true },
+          ],
+          pagePath: 'guild',
+        }),
+      ],
+      ...(guildRow ? { components: [guildRow] } : {}),
+    });
+    return;
+  }
+
   // ---------------- /server-connect (High GOD) ----------------
   if (commandName === 'server-connect') {
     if (!interaction.guild) {
@@ -1295,6 +1527,8 @@ export async function handleSlashCommand(interaction) {
           name: '◆ Aktivitas Citizen, Guild & Komunitas',
           value: [
             '▸ `/daily` — Klaim bonus harian Coins & Reputasi Guild',
+            '▸ `/shop catalog|buy|buy-title` — Belanjakan Coins (XP, Boost, Frame, Title)',
+            '▸ `/transfer <member> <amount>` — Kirim Coins antar warga',
             '▸ `/quest status|claim|auto-claim` — Progres, klaim & mode Auto-Claim Quest',
             '▸ `/leaderboard [division]` — Klasemen Level, Chat, Voice & Total',
             '▸ `/profile [member]` — Dossier lengkap, Title & ranking',
@@ -2656,6 +2890,7 @@ export async function handleSlashCommand(interaction) {
       const name = interaction.options.getString('name', true);
       const description = interaction.options.getString('description', true);
       const rarity = interaction.options.getString('rarity') || 'Celestial';
+      const coinPrice = Math.max(0, Number(interaction.options.getInteger('coin_price')) || 0);
       const id = `ttl-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36).slice(-4)}`;
       const titleDoc = {
         id,
@@ -2663,12 +2898,13 @@ export async function handleSlashCommand(interaction) {
         description,
         rarity,
         iconKey: 'Award',
+        coinPrice,
         createdBy: interaction.member.displayName || interaction.user.username,
         createdAt: new Date().toISOString(),
         _serverSyncedAt: FieldValue.serverTimestamp(),
       };
       await db.collection('titles').doc(id).set(titleDoc);
-      await publishBotLog(interaction.client, 'Title Created (/title create)', `<@${interaction.user.id}> membuat Title **${name}** (${rarity}).`);
+      await publishBotLog(interaction.client, 'Title Created (/title create)', `<@${interaction.user.id}> membuat Title **${name}** (${rarity}${coinPrice > 0 ? ` · ${coinPrice} Coins` : ''}).`);
 
       await interaction.editReply({
         embeds: [
@@ -2678,7 +2914,7 @@ export async function handleSlashCommand(interaction) {
             description: `> *${description}*`,
             fields: [
               { name: '▸ Kelangkaan', value: `\`${rarity}\``, inline: true },
-              { name: '▸ Penempa', value: titleDoc.createdBy, inline: true },
+              { name: '▸ Harga Shop', value: coinPrice > 0 ? `\`${coinPrice.toLocaleString()} Coins\`` : '`Khusus GOD`', inline: true },
               { name: '▸ Title ID', value: `\`${id}\``, inline: true },
             ],
             pagePath: 'profile',
@@ -2852,7 +3088,7 @@ export async function handleSlashCommand(interaction) {
         const isEquipped = d.id === equipped;
         const isOwned = owned.includes(d.id);
         const marker = isEquipped ? '◆' : isOwned ? '▸' : '◇';
-        const tag = isEquipped ? 'TERPASANG' : isOwned ? 'DIMILIKI' : 'TERKUNCI';
+        const tag = isEquipped ? 'TERPASANG' : isOwned ? 'DIMILIKI' : Number(t.coinPrice) > 0 ? `${Number(t.coinPrice).toLocaleString()} COINS` : 'TERKUNCI';
         return `${marker} **${t.name}** · \`${t.rarity}\` · \`[${tag}]\`\n   *${t.description}*`;
       });
 

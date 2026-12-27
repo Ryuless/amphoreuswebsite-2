@@ -3747,6 +3747,26 @@ html[data-theme='dark'] .rep-badge {
   box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.48);
 }
 
+.avatar-frame-bronze {
+  border-color: #a46e26 !important;
+  box-shadow: 0 0 0 3px rgba(164, 110, 38, 0.36);
+}
+
+.avatar-frame-cobalt {
+  border-color: #6aa6e8 !important;
+  box-shadow: 0 0 0 3px rgba(106, 166, 232, 0.38);
+}
+
+.avatar-frame-crimson {
+  border-color: #e66e5e !important;
+  box-shadow: 0 0 0 3px rgba(230, 110, 94, 0.38), 0 0 12px rgba(226, 172, 87, 0.25);
+}
+
+.avatar-frame-sovereign {
+  border-color: #e2ac57 !important;
+  box-shadow: 0 0 0 3px rgba(226, 172, 87, 0.55), 0 0 14px rgba(106, 166, 232, 0.32);
+}
+
 @media (max-width: 1380px) {
   .nav-link {
     padding: 7px 10px;

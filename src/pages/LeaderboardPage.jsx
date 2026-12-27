@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Award, Check, Clock, Lock, MessageCircle, MessageSquare, Mic, Radio, Search, Trophy, User, UserCheck, UserPlus, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { canViewTargetProfile } from '../utils/friendHelpers';
+import { getAvatarFrameClass } from '../utils/coinShopHelpers';
 import { getLevelProgress } from '../utils/levelHelpers';
 import { RadialProgress, Reveal } from '../components/MotionPrimitives';
 import ModalPortal from '../components/ModalPortal';
@@ -202,7 +203,7 @@ export default function LeaderboardPage() {
                       <img
                         src={member.avatar}
                         alt={member.displayName}
-                        className="avatar-circle standing-avatar"
+                        className={`avatar-circle standing-avatar ${getAvatarFrameClass(member)}`}
                       />
                       <span className="avatar-status-corner">
                         <UserStatusDot status={memberStatus.status} size="md" />
@@ -308,7 +309,7 @@ export default function LeaderboardPage() {
                             <img
                               src={m.avatar}
                               alt={m.displayName}
-                              className={`avatar-circle ${(m.reputation ?? 0) >= 500 ? 'avatar-sanctified' : (m.reputation ?? 0) <= -50 ? 'avatar-dark-veil' : ''}`}
+                              className={`avatar-circle ${getAvatarFrameClass(m)}`}
                             />
                             <span className="avatar-status-corner">
                               <UserStatusDot status={rowStatus.status} size="sm" />
@@ -393,7 +394,7 @@ export default function LeaderboardPage() {
                         <img
                           src={m.avatar}
                           alt={m.displayName}
-                          className={`avatar-circle ${(m.reputation ?? 0) >= 500 ? 'avatar-sanctified' : (m.reputation ?? 0) <= -50 ? 'avatar-dark-veil' : ''}`}
+                          className={`avatar-circle ${getAvatarFrameClass(m)}`}
                           style={{ width: '40px', height: '40px' }}
                         />
                         <span className="avatar-status-corner">
@@ -470,7 +471,7 @@ export default function LeaderboardPage() {
                       <img
                         src={selectedCitizen.avatar}
                         alt={selectedCitizen.displayName}
-                        className="avatar-circle"
+                        className={`avatar-circle ${getAvatarFrameClass(selectedCitizen)}`}
                         style={{ width: '54px', height: '54px' }}
                       />
                       <span className="avatar-status-corner">

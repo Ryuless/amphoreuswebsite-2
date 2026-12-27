@@ -7,6 +7,13 @@ import {
   isGodTier,
 } from '../data/seedData';
 import { applyRealtimeActivityPulse, getDayKey, getIsoWeekKey } from '../utils/activityStatsHelpers';
+import {
+  CIVIC_OFFERING_COOLDOWN_MS,
+  MIN_COIN_TRANSFER,
+  XP_BOOST_DURATION_MS,
+  getAvatarFrameMeta,
+  getCoinShopItem,
+} from '../utils/coinShopHelpers';
 import { computeLevelFromXp } from '../utils/levelHelpers';
 import {
   GUILD_RANK_LADDER,
@@ -827,6 +834,10 @@ export function AmphoreusProvider({ children }) {
       hasGodRole,
       discordRoleIds: mergedRoleIds,
       equippedTitleId: lbMatch?.equippedTitleId || currentUser.equippedTitleId || '',
+      unlockedFrames: Array.isArray(lbMatch?.unlockedFrames) ? lbMatch.unlockedFrames : [],
+      equippedFrameId: lbMatch?.equippedFrameId || currentUser.equippedFrameId || '',
+      xpBoostExpiresAt: lbMatch?.xpBoostExpiresAt || '',
+      lastCivicOfferingAt: lbMatch?.lastCivicOfferingAt || '',
       reputation: lbMatch?.reputation ?? currentUser.reputation ?? 0,
       coins: lbMatch?.coins ?? currentUser.coins ?? 250,
     };
@@ -1156,6 +1167,10 @@ export function AmphoreusProvider({ children }) {
           reputation: clampReputation(m.reputation ?? 0),
           unlockedTitles: Array.isArray(m.unlockedTitles) ? m.unlockedTitles : [],
           equippedTitleId: m.equippedTitleId || '',
+          unlockedFrames: Array.isArray(m.unlockedFrames) ? m.unlockedFrames : [],
+          equippedFrameId: m.equippedFrameId || '',
+          xpBoostExpiresAt: m.xpBoostExpiresAt || '',
+          lastCivicOfferingAt: m.lastCivicOfferingAt || '',
         };
       }),
     [leaderboard]
@@ -2270,6 +2285,11 @@ export function AmphoreusProvider({ children }) {
           : Array.isArray(base.unlockedTitles)
             ? base.unlockedTitles
             : [],
+        unlockedFrames: Array.isArray(patch.unlockedFrames)
+          ? patch.unlockedFrames
+          : Array.isArray(base.unlockedFrames)
+            ? base.unlockedFrames
+            : [],
         updatedAt: new Date().toISOString(),
       };
 
@@ -2353,6 +2373,7 @@ export function AmphoreusProvider({ children }) {
         category: input.category || 'GOD Decree',
         iconKey: input.iconKey || 'Award',
         minReputation: Number(input.minReputation) || 0,
+        coinPrice: Math.max(0, Math.round(Number(input.coinPrice) || 0)),
         createdBy: resolvedUser?.displayName || 'GOD Council',
         createdAt: new Date().toISOString(),
       };
@@ -3195,6 +3216,297 @@ export function AmphoreusProvider({ children }) {
     });
     notify('Penebusan berhasil! Reputasi pulih +120 poin.', 'success');
   }, [leaderboard, mutateLeaderboardRecord, notify, recordReputationLog, resolvedUser]);
+
+  const purchaseCoinShopItem = useCallback(
+    async (itemId) => {
+      if (!resolvedUser) {
+        setAuthModalOpen(true);
+        return false;
+      }
+      const member = leaderboard.find((m) => m.discordId === resolvedUser.discordId);
+      const curCoins = member?.coins ?? 250;
+
+      const frameMeta = getAvatarFrameMeta(itemId);
+      if (frameMeta) {
+        const owned = Array.isArray(member?.unlockedFrames) ? member.unlockedFrames : [];
+        if (owned.includes(frameMeta.id)) {
+          await mutateLeaderboardRecord(
+            resolvedUser.discordId,
+            () => ({ equippedFrameId: frameMeta.id }),
+            resolvedUser
+          );
+          notify(`Bingkai "${frameMeta.name}" dipasang di Profil Anda.`, 'success');
+          return true;
+        }
+        if (curCoins < frameMeta.cost) {
+          notify(`Butuh ${frameMeta.cost.toLocaleString()} Coins untuk membeli "${frameMeta.name}".`, 'error');
+          return false;
+        }
+        await mutateLeaderboardRecord(
+          resolvedUser.discordId,
+          (cur) => ({
+            coins: Math.max(0, (cur.coins ?? 250) - frameMeta.cost),
+            unlockedFrames: [...new Set([...(cur.unlockedFrames || []), frameMeta.id])],
+            equippedFrameId: frameMeta.id,
+          }),
+          resolvedUser
+        );
+        setActivityStats((prev) =>
+          applyRealtimeActivityPulse(prev, {
+            pulse: {
+              type: 'boost',
+              actor: resolvedUser.displayName,
+              tier: resolvedUser.tier,
+              detail: `Membeli Avatar Frame "${frameMeta.name}"`,
+              metric: `-${frameMeta.cost} Coins`,
+            },
+          })
+        );
+        notify(`Avatar Frame "${frameMeta.name}" dibeli dan langsung terpasang!`, 'success');
+        return true;
+      }
+
+      const item = getCoinShopItem(itemId);
+      if (!item) return false;
+      if (curCoins < item.cost) {
+        notify(`Butuh ${item.cost.toLocaleString()} Coins untuk "${item.name}".`, 'error');
+        return false;
+      }
+
+      if (item.kind === 'xp_scroll') {
+        const chatPart = Math.round(item.xpGain / 2);
+        const voicePart = item.xpGain - chatPart;
+        await mutateLeaderboardRecord(
+          resolvedUser.discordId,
+          (cur) => ({
+            coins: Math.max(0, (cur.coins ?? 250) - item.cost),
+            chatXp: (cur.chatXp ?? 0) + chatPart,
+            voiceXp: (cur.voiceXp ?? 0) + voicePart,
+            xp: (cur.xp ?? 0) + item.xpGain,
+          }),
+          resolvedUser
+        );
+        setActivityStats((prev) =>
+          applyRealtimeActivityPulse(prev, {
+            xpDelta: item.xpGain,
+            pulse: {
+              type: 'boost',
+              actor: resolvedUser.displayName,
+              tier: resolvedUser.tier,
+              detail: `Menukar ${item.name} (+${item.xpGain} XP)`,
+              metric: `-${item.cost} Coins`,
+            },
+          })
+        );
+        notify(`${item.name} digunakan! +${item.xpGain.toLocaleString()} XP ditambahkan ke profil & Rank.`, 'success');
+        return true;
+      }
+
+      if (item.kind === 'xp_boost') {
+        const now = Date.now();
+        const prevMs = member?.xpBoostExpiresAt ? new Date(member.xpBoostExpiresAt).getTime() : 0;
+        const baseStart = Number.isFinite(prevMs) && prevMs > now ? prevMs : now;
+        const nextExp = Math.min(now + 72 * 60 * 60 * 1000, baseStart + XP_BOOST_DURATION_MS);
+        await mutateLeaderboardRecord(
+          resolvedUser.discordId,
+          (cur) => ({
+            coins: Math.max(0, (cur.coins ?? 250) - item.cost),
+            xpBoostExpiresAt: new Date(nextExp).toISOString(),
+          }),
+          resolvedUser
+        );
+        setActivityStats((prev) =>
+          applyRealtimeActivityPulse(prev, {
+            pulse: {
+              type: 'boost',
+              actor: resolvedUser.displayName,
+              tier: resolvedUser.tier,
+              detail: 'Mengaktifkan +25% Discord XP Blessing (24 Jam)',
+              metric: `-${item.cost} Coins`,
+            },
+          })
+        );
+        notify('Blessing +25% XP Discord aktif selama 24 jam!', 'success');
+        return true;
+      }
+
+      if (item.kind === 'reputation') {
+        const now = Date.now();
+        const prevOfferMs = member?.lastCivicOfferingAt ? new Date(member.lastCivicOfferingAt).getTime() : 0;
+        if (Number.isFinite(prevOfferMs) && prevOfferMs + CIVIC_OFFERING_COOLDOWN_MS > now) {
+          const remMin = Math.ceil((prevOfferMs + CIVIC_OFFERING_COOLDOWN_MS - now) / 60000);
+          const hrs = Math.floor(remMin / 60);
+          const mins = remMin % 60;
+          notify(`Sanctum Civic Offering masih cooldown (${hrs}j ${mins}m lagi).`, 'info');
+          return false;
+        }
+        const updated = await mutateLeaderboardRecord(
+          resolvedUser.discordId,
+          (cur) => ({
+            coins: Math.max(0, (cur.coins ?? 250) - item.cost),
+            reputation: clampReputation((cur.reputation ?? 0) + item.repGain),
+            lastCivicOfferingAt: new Date(now).toISOString(),
+          }),
+          resolvedUser
+        );
+        await recordReputationLog({
+          discordId: resolvedUser.discordId,
+          updated,
+          delta: item.repGain,
+          reason: 'Sanctum Civic Offering (Treasury Coins)',
+          mode: 'commend',
+        });
+        notify(`Civic Offering berhasil! Reputasi bertambah +${item.repGain} poin.`, 'success');
+        return true;
+      }
+      return false;
+    },
+    [leaderboard, mutateLeaderboardRecord, notify, recordReputationLog, resolvedUser]
+  );
+
+  const equipAvatarFrame = useCallback(
+    async (frameId) => {
+      if (!resolvedUser) {
+        setAuthModalOpen(true);
+        return false;
+      }
+      const cleanId = String(frameId || '').trim();
+      const member = leaderboard.find((m) => m.discordId === resolvedUser.discordId);
+      const owned = Array.isArray(member?.unlockedFrames) ? member.unlockedFrames : [];
+      if (cleanId && !owned.includes(cleanId)) {
+        notify('Beli bingkai ini terlebih dahulu di Treasury Exchange.', 'error');
+        return false;
+      }
+      await mutateLeaderboardRecord(
+        resolvedUser.discordId,
+        () => ({ equippedFrameId: cleanId }),
+        resolvedUser
+      );
+      const meta = cleanId ? getAvatarFrameMeta(cleanId) : null;
+      notify(meta ? `Bingkai "${meta.name}" terpasang.` : 'Kembali ke bingkai avatar default.', 'success');
+      return true;
+    },
+    [leaderboard, mutateLeaderboardRecord, notify, resolvedUser]
+  );
+
+  const purchaseTitleWithCoins = useCallback(
+    async (titleId) => {
+      if (!resolvedUser) {
+        setAuthModalOpen(true);
+        return false;
+      }
+      const titleObj = titles.find((t) => t.id === titleId);
+      if (!titleObj) return false;
+      const price = Math.max(0, Number(titleObj.coinPrice) || 0);
+      if (price <= 0) {
+        notify('Title ini hanya dianugerahkan oleh Dewan GOD.', 'info');
+        return false;
+      }
+      const member = leaderboard.find((m) => m.discordId === resolvedUser.discordId);
+      const curCoins = member?.coins ?? 250;
+      const curRep = member?.reputation ?? 0;
+      const owned = Array.isArray(member?.unlockedTitles) ? member.unlockedTitles : [];
+      if (owned.includes(titleId)) {
+        await equipMemberTitle(resolvedUser.discordId, titleId);
+        return true;
+      }
+      if (typeof titleObj.minReputation === 'number' && curRep < titleObj.minReputation) {
+        notify(`Butuh minimal Reputasi ${titleObj.minReputation} untuk membeli Title ini.`, 'error');
+        return false;
+      }
+      if (curCoins < price) {
+        notify(`Butuh ${price.toLocaleString()} Coins untuk membeli Title "${titleObj.name}".`, 'error');
+        return false;
+      }
+      await mutateLeaderboardRecord(
+        resolvedUser.discordId,
+        (cur) => ({
+          coins: Math.max(0, (cur.coins ?? 250) - price),
+          unlockedTitles: [...new Set([...(cur.unlockedTitles || []), titleId])],
+          equippedTitleId: titleId,
+        }),
+        resolvedUser
+      );
+      setActivityStats((prev) =>
+        applyRealtimeActivityPulse(prev, {
+          pulse: {
+            type: 'boost',
+            actor: resolvedUser.displayName,
+            tier: resolvedUser.tier,
+            detail: `Membeli Title "${titleObj.name}" (${titleObj.rarity})`,
+            metric: `-${price} Coins`,
+          },
+        })
+      );
+      notify(`Title "${titleObj.name}" berhasil dibeli dan dipasang di Profile!`, 'success');
+      return true;
+    },
+    [equipMemberTitle, leaderboard, mutateLeaderboardRecord, notify, resolvedUser, titles]
+  );
+
+  const transferCoins = useCallback(
+    async (targetDiscordId, rawAmount, note = '') => {
+      if (!resolvedUser) {
+        setAuthModalOpen(true);
+        return false;
+      }
+      const tid = String(targetDiscordId || '').trim();
+      const amount = Math.round(Number(rawAmount) || 0);
+      if (!tid || tid === resolvedUser.discordId) {
+        notify('Pilih warga penerima lain yang valid.', 'error');
+        return false;
+      }
+      if (amount < MIN_COIN_TRANSFER) {
+        notify(`Minimal transfer Coins adalah ${MIN_COIN_TRANSFER} Coins.`, 'error');
+        return false;
+      }
+      const senderRec = leaderboard.find((m) => m.discordId === resolvedUser.discordId);
+      const senderCoins = senderRec?.coins ?? 250;
+      if (senderCoins < amount) {
+        notify(`Saldo Coins Anda (${senderCoins.toLocaleString()}) tidak mencukupi.`, 'error');
+        return false;
+      }
+      const targetRec =
+        leaderboard.find((m) => m.discordId === tid || m.id === tid) ||
+        adventurers.find((a) => a.discordId === tid) ||
+        staff.find((s) => s.discordId === tid);
+      const targetFallback = targetRec
+        ? {
+            discordId: tid,
+            username: targetRec.username || String(targetRec.handle || '').replace(/^@/, '') || `citizen_${tid.slice(-4)}`,
+            displayName: targetRec.displayName || targetRec.name || 'Citizen',
+            avatar: targetRec.avatar || '',
+            tier: targetRec.tier || 'Mortal',
+          }
+        : null;
+
+      await mutateLeaderboardRecord(
+        resolvedUser.discordId,
+        (cur) => ({ coins: Math.max(0, (cur.coins ?? 250) - amount) }),
+        resolvedUser
+      );
+      const updatedTarget = await mutateLeaderboardRecord(
+        tid,
+        (cur) => ({ coins: Math.max(0, (cur.coins ?? 250) + amount) }),
+        targetFallback
+      );
+
+      setActivityStats((prev) =>
+        applyRealtimeActivityPulse(prev, {
+          pulse: {
+            type: 'boost',
+            actor: resolvedUser.displayName,
+            tier: resolvedUser.tier,
+            detail: `Mengirim ${amount.toLocaleString()} Coins ke ${updatedTarget.displayName}${note ? ` (${String(note).trim()})` : ''}`,
+            metric: `${amount.toLocaleString()} Coins`,
+          },
+        })
+      );
+      notify(`Berhasil mengirim ${amount.toLocaleString()} Coins kepada ${updatedTarget.displayName}!`, 'success');
+      return true;
+    },
+    [adventurers, leaderboard, mutateLeaderboardRecord, notify, resolvedUser, staff]
+  );
 
   // ---------------- Citizen Search Directory & Friendlist System ----------------
   const citizenDirectory = useMemo(
@@ -4626,6 +4938,10 @@ export function AmphoreusProvider({ children }) {
     myLastStipendAt,
     exchangeDarkRelic,
     performAtonement,
+    purchaseCoinShopItem,
+    equipAvatarFrame,
+    purchaseTitleWithCoins,
+    transferCoins,
     sendFriendRequest,
     acceptFriendRequest,
     declineOrCancelFriendRequest,

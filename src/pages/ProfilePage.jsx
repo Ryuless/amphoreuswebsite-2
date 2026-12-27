@@ -4,6 +4,7 @@ import { useAmphoreus } from '../context/AmphoreusContext';
 import { isGodTier } from '../data/seedData';
 import { pickHighestTier } from '../utils/discordAuth';
 import { canViewTargetProfile, getAcceptedFriendIds, getMutualFriendIds, getSharedGamesList, searchCitizens } from '../utils/friendHelpers';
+import { AVATAR_FRAMES, MIN_COIN_TRANSFER, getActiveXpBoostStatus, getAvatarFrameClass } from '../utils/coinShopHelpers';
 import { computeGuildRank, evaluateReputationAccess } from '../utils/reputationHelpers';
 import { AnimatedNumber, FilmstripTrack, RadialProgress, Reveal } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
@@ -29,6 +30,8 @@ export default function ProfilePage() {
     titles,
     reputationLogs,
     equipMemberTitle,
+    equipAvatarFrame,
+    transferCoins,
     gamesConnections,
     events,
     gallery,
@@ -153,7 +156,20 @@ export default function ProfilePage() {
   const [socialTab, setSocialTab] = useState('friends');
   const [socialQuery, setSocialQuery] = useState('');
   const [socialPage, setSocialPage] = useState(1);
+  const [giftOpen, setGiftOpen] = useState(false);
+  const [giftCoinsAmount, setGiftCoinsAmount] = useState(50);
+  const [giftCoinsNote, setGiftCoinsNote] = useState('');
+  const [sendingGiftCoins, setSendingGiftCoins] = useState(false);
+  const [boostNowMs, setBoostNowMs] = useState(() => Date.now());
   const friendsHubRef = useRef(null);
+
+  const memberBoostStatus = getActiveXpBoostStatus(member?.xpBoostExpiresAt, boostNowMs);
+
+  useEffect(() => {
+    if (!memberBoostStatus.active) return undefined;
+    const id = window.setInterval(() => setBoostNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [memberBoostStatus.active]);
 
   useEffect(() => {
     if (profileSectionTab === 'friends' && friendsHubRef.current) {
@@ -412,12 +428,12 @@ export default function ProfilePage() {
                   <img
                     src={member.avatar}
                     alt={member.displayName}
-                    className={`avatar-circle ${repAccess.canAccessCelestialHalo ? 'avatar-sanctified' : repAccess.canAccessShadowVeil ? 'avatar-dark-veil' : ''}`}
+                    className={`avatar-circle ${getAvatarFrameClass(member)}`}
                     style={{ width: '92px', height: '92px', borderWidth: '2px' }}
                   />
                 ) : (
                   <span
-                    className={`admin-operator-fallback ${repAccess.canAccessCelestialHalo ? 'avatar-sanctified' : repAccess.canAccessShadowVeil ? 'avatar-dark-veil' : ''}`}
+                    className={`admin-operator-fallback ${getAvatarFrameClass(member)}`}
                     style={{ width: '92px', height: '92px', fontSize: '2rem', borderWidth: '2px' }}
                   >
                     {member.displayName?.charAt(0).toUpperCase() || 'C'}
@@ -640,6 +656,14 @@ export default function ProfilePage() {
                     </button>
                     <button
                       type="button"
+                      className={`profile-dock-btn ${giftOpen ? 'is-active' : ''}`}
+                      onClick={() => setGiftOpen((v) => !v)}
+                    >
+                      <Coins size={14} aria-hidden="true" />
+                      <span>Kirim Coins</span>
+                    </button>
+                    <button
+                      type="button"
                       className="profile-dock-btn"
                       onClick={() => openProfilePage(currentUser.discordId, 'overview')}
                     >
@@ -650,6 +674,60 @@ export default function ProfilePage() {
               </div>
             </div>
           </div>
+
+          {!isOwnProfile && currentUser && giftOpen && (
+            <form
+              style={{
+                marginTop: '18px',
+                paddingTop: '16px',
+                borderTop: '1px solid var(--rule-hairline)',
+                display: 'flex',
+                alignItems: 'flex-end',
+                gap: '14px',
+                flexWrap: 'wrap',
+              }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (sendingGiftCoins) return;
+                setSendingGiftCoins(true);
+                try {
+                  const ok = await transferCoins(member.discordId, giftCoinsAmount, giftCoinsNote);
+                  if (ok) {
+                    setGiftCoinsNote('');
+                    setGiftOpen(false);
+                  }
+                } finally {
+                  setSendingGiftCoins(false);
+                }
+              }}
+            >
+              <div className="field-stack" style={{ minWidth: '140px' }}>
+                <label className="field-label" htmlFor="prof-gift-amt">Jumlah Coins (Min {MIN_COIN_TRANSFER})</label>
+                <input
+                  id="prof-gift-amt"
+                  type="number"
+                  min={MIN_COIN_TRANSFER}
+                  className="field-line mono"
+                  value={giftCoinsAmount}
+                  onChange={(e) => setGiftCoinsAmount(e.target.value)}
+                />
+              </div>
+              <div className="field-stack" style={{ flex: '1 1 200px' }}>
+                <label className="field-label" htmlFor="prof-gift-note">Pesan (Opsional)</label>
+                <input
+                  id="prof-gift-note"
+                  className="field-line"
+                  placeholder={`Hadiah untuk ${member.displayName}`}
+                  value={giftCoinsNote}
+                  onChange={(e) => setGiftCoinsNote(e.target.value)}
+                />
+              </div>
+              <button type="submit" className="action-primary" disabled={sendingGiftCoins}>
+                <Coins size={14} />
+                <span>{sendingGiftCoins ? 'Mengirim...' : 'Kirim Coins'}</span>
+              </button>
+            </form>
+          )}
 
           {member.bio && (
             <p style={{ marginTop: '20px', maxWidth: '68ch', color: 'var(--ink-secondary)', fontSize: '1.02rem', lineHeight: 1.65 }}>
@@ -862,6 +940,44 @@ export default function ProfilePage() {
                   })}
                 </div>
               )}
+              {isOwnProfile && (
+                <div style={{ marginTop: '28px', paddingTop: '20px', borderTop: '1px solid var(--rule-hairline)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                    <div>
+                      <span className="kicker">Kosmetik Avatar Frame</span>
+                      <h3 style={{ fontSize: '1.35rem', marginTop: '3px' }}>Bingkai Profil Saya</h3>
+                    </div>
+                    <button type="button" className="action-subtle mono" style={{ fontSize: '0.74rem' }} onClick={() => navigate('guild')}>
+                      Beli Frame di Treasury
+                    </button>
+                  </div>
+                  {(member.unlockedFrames || []).length === 0 ? (
+                    <p style={{ color: 'var(--ink-muted)', fontSize: '0.84rem' }}>
+                      Belum memiliki Avatar Frame khusus. Beli menggunakan Coins di Adventurer Guild &rarr; Treasury Exchange.
+                    </p>
+                  ) : (
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className={`stats-pill-btn ${!member.equippedFrameId ? 'active' : ''}`}
+                        onClick={() => equipAvatarFrame('')}
+                      >
+                        Default
+                      </button>
+                      {AVATAR_FRAMES.filter((f) => (member.unlockedFrames || []).includes(f.id)).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          className={`stats-pill-btn ${member.equippedFrameId === f.id ? 'active' : ''}`}
+                          onClick={() => equipAvatarFrame(f.id)}
+                        >
+                          {f.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </Reveal>
           </div>
 
@@ -886,13 +1002,33 @@ export default function ProfilePage() {
                     {advRecord ? `Rank ${memberGuildRank} (${advRecord.guildRace || 'Human'} · ${advRecord.guildClass})` : 'Belum Terdaftar'}
                   </span>
                 </div>
-                <div className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
+                <div className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', gap: '10px', flexWrap: 'wrap' }}>
                   <span style={{ color: 'var(--ink-muted)' }}>Amphoreus Coins</span>
-                  <span className="mono" style={{ fontWeight: 700, color: 'var(--accent-bronze)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <Coins size={13} />
-                    <AnimatedNumber value={member.coins ?? 250} /> Coins
-                  </span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                    <span className="mono" style={{ fontWeight: 700, color: 'var(--accent-bronze)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <Coins size={13} />
+                      <AnimatedNumber value={member.coins ?? 250} /> Coins
+                    </span>
+                    {isOwnProfile && (
+                      <button
+                        type="button"
+                        className="action-subtle mono"
+                        style={{ fontSize: '0.72rem' }}
+                        onClick={() => navigate('guild')}
+                      >
+                        Gunakan Coins &rarr;
+                      </button>
+                    )}
+                  </div>
                 </div>
+                {memberBoostStatus.active && (
+                  <div className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
+                    <span style={{ color: 'var(--ink-muted)' }}>Active XP Blessing</span>
+                    <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent-laurel)' }}>
+                      +25% Discord XP · {memberBoostStatus.label}
+                    </span>
+                  </div>
+                )}
                 <div className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0' }}>
                   <span style={{ color: 'var(--ink-muted)' }}>Reputation Standing</span>
                   <ReputationBadge reputation={memberRep} />

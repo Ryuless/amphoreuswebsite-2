@@ -54,6 +54,7 @@ export function TitleAtelierPanel() {
     category: 'GOD Decree',
     iconKey: 'Flame',
     minReputation: 0,
+    coinPrice: 0,
   });
 
   const [targetUserId, setTargetUserId] = useState(leaderboard[0]?.discordId || '');
@@ -94,6 +95,7 @@ export function TitleAtelierPanel() {
           category: 'GOD Decree',
           iconKey: 'Flame',
           minReputation: 0,
+          coinPrice: 0,
         });
       }
     } finally {
@@ -205,6 +207,17 @@ export function TitleAtelierPanel() {
               options={ICON_OPTIONS}
             />
           </div>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="ttl-price">Harga Coins (0 = Anugerah GOD)</label>
+            <input
+              id="ttl-price"
+              type="number"
+              min="0"
+              className="field-line mono"
+              value={form.coinPrice}
+              onChange={(e) => setForm({ ...form, coinPrice: e.target.value })}
+            />
+          </div>
         </div>
 
         <div className="field-stack" style={{ marginBottom: '18px' }}>
@@ -242,6 +255,7 @@ export function TitleAtelierPanel() {
                       <TitleChip title={t} />
                       <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
                         {t.category} | dibuat oleh {t.createdBy} | {holders.length} pemegang
+                        {Number(t.coinPrice) > 0 ? ` | Harga: ${Number(t.coinPrice).toLocaleString()} Coins` : ''}
                       </span>
                     </div>
                     <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: '6px' }}>

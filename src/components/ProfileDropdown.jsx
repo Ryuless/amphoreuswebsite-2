@@ -19,6 +19,7 @@ import {
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { isGodTier } from '../data/seedData';
 import { USER_STATUS_META, normalizeUserPresenceStatus } from '../utils/friendHelpers';
+import { getAvatarFrameClass } from '../utils/coinShopHelpers';
 import { getReputationMeta } from '../utils/reputationHelpers';
 import TierBadge from './TierBadge';
 import TitleChip from './TitleChip';
@@ -100,6 +101,7 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
     coins: currentUser.coins ?? 250,
     reputation: currentUser.reputation ?? 0,
     equippedTitleId: currentUser.equippedTitleId || '',
+    equippedFrameId: currentUser.equippedFrameId || '',
   };
   const equippedTitle = getTitleById(stats.equippedTitleId || currentUser.equippedTitleId);
   const advRecord = getMemberAdventurer(currentUser.discordId, currentUser.username);
@@ -145,7 +147,7 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
         aria-label={`Menu akun ${currentUser.displayName}`}
       >
         <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
-          <img src={currentUser.avatar} alt={currentUser.displayName} className="avatar-circle" />
+          <img src={currentUser.avatar} alt={currentUser.displayName} className={`avatar-circle ${getAvatarFrameClass(stats)}`} />
           <span className="avatar-status-corner">
             <UserStatusDot status={safeStatus} size="sm" />
           </span>
@@ -190,7 +192,7 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
               <img
                 src={currentUser.avatar}
                 alt={currentUser.displayName}
-                className="avatar-circle profile-dd-avatar"
+                className={`avatar-circle profile-dd-avatar ${getAvatarFrameClass(stats)}`}
               />
               <span className="avatar-status-corner">
                 <UserStatusDot status={safeStatus} size="md" />

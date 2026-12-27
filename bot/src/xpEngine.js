@@ -21,6 +21,7 @@ import {
   notifyTierUp,
 } from './progressionNotifier.js';
 import { processAdventurerQuestCompletion } from './questEngine.js';
+import { BOT_XP_BOOST_MULT } from './coinShop.js';
 
 const messageCooldowns = new Map();
 const voiceSessions = new Map();
@@ -119,6 +120,7 @@ async function awardMemberStats(
   let nextRep = 0;
   let guildRank = 'F';
   let hasPriorRecord = false;
+  let boostActiveNow = false;
 
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(userRef);
@@ -129,9 +131,14 @@ async function awardMemberStats(
     const prevVoice = existing.voiceXp ?? Math.max(0, (existing.xp || 0) - prevChat);
     const prevTotal = existing.xp ?? prevChat + prevVoice;
 
+    const boostExpMs = existing.xpBoostExpiresAt ? new Date(existing.xpBoostExpiresAt).getTime() : 0;
+    boostActiveNow = Number.isFinite(boostExpMs) && boostExpMs > Date.now();
+    const effChatDelta = boostActiveNow && chatXpDelta > 0 ? Math.round(chatXpDelta * BOT_XP_BOOST_MULT) : chatXpDelta;
+    const effVoiceDelta = boostActiveNow && voiceXpDelta > 0 ? Math.round(voiceXpDelta * BOT_XP_BOOST_MULT) : voiceXpDelta;
+
     prevLevel = existing.level || computeLevelFromXp(prevTotal);
-    const nextChat = Math.max(0, prevChat + chatXpDelta);
-    const nextVoice = Math.max(0, prevVoice + voiceXpDelta);
+    const nextChat = Math.max(0, prevChat + effChatDelta);
+    const nextVoice = Math.max(0, prevVoice + effVoiceDelta);
     nextXp = nextChat + nextVoice;
     nextLevel = computeLevelFromXp(nextXp);
     guildRank = existing.guildRank || 'F';
@@ -191,7 +198,7 @@ async function awardMemberStats(
       oldLevel: prevLevel,
       newLevel: nextLevel,
       totalXp: nextXp,
-      source,
+      source: boostActiveNow ? `${source} (XP Boost +25%)` : source,
       sourceChannel,
       userStats,
     }).catch(() => {});
