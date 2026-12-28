@@ -43,6 +43,7 @@ import {
   fetchDbSnapshot,
   getClientDbStats,
   getServerTimestampSentinel,
+  getUnsetFieldSentinel,
   isDatabaseConfigured,
   queueBotOutbox,
   resetDbTelemetry as resetMongoMetricsApi,
@@ -852,6 +853,8 @@ export function AmphoreusProvider({ children }) {
       equippedLeaderboardBannerId: lbMatch?.equippedLeaderboardBannerId || currentUser.equippedLeaderboardBannerId || '',
       unlockedNameEffects: Array.isArray(lbMatch?.unlockedNameEffects) ? lbMatch.unlockedNameEffects : [],
       equippedNameEffectId: lbMatch?.equippedNameEffectId || currentUser.equippedNameEffectId || '',
+      unlockedDrawerThemes: Array.isArray(lbMatch?.unlockedDrawerThemes) ? lbMatch.unlockedDrawerThemes : [],
+      equippedDrawerThemeId: lbMatch?.equippedDrawerThemeId || currentUser.equippedDrawerThemeId || '',
       xpBoostExpiresAt: lbMatch?.xpBoostExpiresAt || '',
       xpBoostRate: lbMatch?.xpBoostRate || null,
       lastCivicOfferingAt: lbMatch?.lastCivicOfferingAt || '',
@@ -1193,6 +1196,8 @@ export function AmphoreusProvider({ children }) {
           equippedLeaderboardBannerId: m.equippedLeaderboardBannerId || '',
           unlockedNameEffects: Array.isArray(m.unlockedNameEffects) ? m.unlockedNameEffects : [],
           equippedNameEffectId: m.equippedNameEffectId || '',
+          unlockedDrawerThemes: Array.isArray(m.unlockedDrawerThemes) ? m.unlockedDrawerThemes : [],
+          equippedDrawerThemeId: m.equippedDrawerThemeId || '',
           xpBoostExpiresAt: m.xpBoostExpiresAt || '',
           xpBoostRate: m.xpBoostRate || null,
           lastCivicOfferingAt: m.lastCivicOfferingAt || '',
@@ -2316,6 +2321,11 @@ export function AmphoreusProvider({ children }) {
           : Array.isArray(base.unlockedFrames)
             ? base.unlockedFrames
             : [],
+        unlockedDrawerThemes: Array.isArray(patch.unlockedDrawerThemes)
+          ? patch.unlockedDrawerThemes
+          : Array.isArray(base.unlockedDrawerThemes)
+            ? base.unlockedDrawerThemes
+            : [],
         updatedAt: new Date().toISOString(),
       };
 
@@ -2761,7 +2771,7 @@ export function AmphoreusProvider({ children }) {
         persistAndBroadcast({ adventurers: nextAdvList });
         if (databaseEnabled) {
           try {
-            await dbSetDoc('adventurers', adv.id, { rankRequest: rejectedReq });
+            await dbUpdateDoc('adventurers', adv.id, { rankRequest: rejectedReq });
             setDatabaseError(null);
           } catch (err) {
             setAdventurers(prevAdvList);
@@ -2864,25 +2874,62 @@ export function AmphoreusProvider({ children }) {
     [adventurers, databaseEnabled, leaderboard, mutateLeaderboardRecord, notify, persistAndBroadcast, resolvedUser]
   );
 
+  const buildNormalizedQuest = useCallback((input, id, existing = null) => {
+    const cycle = ['daily', 'weekly', 'sanctum', 'dark'].includes(input?.cycle)
+      ? input.cycle
+      : existing?.cycle || 'daily';
+    const metricType = ['chat', 'voice', 'commands', 'xp', 'manual'].includes(input?.metricType)
+      ? input.metricType
+      : existing?.metricType || 'manual';
+    const rawXp = Number(input?.rewardXp);
+    const rawCoins = Number(input?.rewardCoins);
+    const rawRep = Number(input?.rewardRep);
+    const category =
+      cycle === 'dark'
+        ? 'Dark Contract'
+        : cycle === 'sanctum'
+          ? 'Sanctum Exclusive'
+          : cycle === 'weekly'
+            ? 'Weekly'
+            : 'Daily';
+
+    const base = {
+      id,
+      title: String(input?.title ?? existing?.title ?? '').trim(),
+      description: String(input?.description ?? existing?.description ?? '').trim(),
+      cycle,
+      metricType,
+      targetCount: Math.max(1, Number(input?.targetCount ?? existing?.targetCount) || 1),
+      rewardXp: Number.isFinite(rawXp) ? Math.max(0, rawXp) : (existing?.rewardXp ?? 150),
+      rewardCoins: Number.isFinite(rawCoins) ? Math.max(0, rawCoins) : (existing?.rewardCoins ?? 100),
+      rewardRep: Number.isFinite(rawRep) ? rawRep : (existing?.rewardRep ?? 15),
+      requiredGuild: existing?.requiredGuild ?? true,
+      category,
+    };
+
+    if (cycle === 'dark') {
+      const rawMaxRep = Number(input?.maxReputation);
+      base.maxReputation = Number.isFinite(rawMaxRep)
+        ? rawMaxRep
+        : typeof existing?.maxReputation === 'number'
+          ? existing.maxReputation
+          : -50;
+    } else {
+      const fallbackMin = cycle === 'sanctum' ? 200 : -1000;
+      const rawMinRep = Number(input?.minReputation);
+      base.minReputation = Number.isFinite(rawMinRep)
+        ? rawMinRep
+        : typeof existing?.minReputation === 'number' && existing.cycle === cycle
+          ? existing.minReputation
+          : fallbackMin;
+    }
+    return base;
+  }, []);
+
   const createQuest = useCallback(
     async (input) => {
       const id = `qst-${Date.now()}`;
-      const newQuest = {
-        id,
-        title: input.title,
-        description: input.description,
-        cycle: input.cycle || 'daily',
-        metricType: input.metricType || 'manual',
-        targetCount: Math.max(1, Number(input.targetCount) || 1),
-        rewardXp: Math.max(0, Number(input.rewardXp) || 150),
-        rewardCoins: Math.max(0, Number(input.rewardCoins) || 100),
-        rewardRep: Number(input.rewardRep) || 15,
-        ...(input.cycle === 'dark'
-          ? { maxReputation: Number(input.maxReputation ?? -50) }
-          : { minReputation: Number(input.minReputation ?? -1000) }),
-        requiredGuild: true,
-        category: input.cycle === 'dark' ? 'Dark Contract' : input.cycle === 'sanctum' ? 'Sanctum Exclusive' : input.cycle === 'weekly' ? 'Weekly' : 'Daily',
-      };
+      const newQuest = buildNormalizedQuest(input, id);
       const prev = quests;
       const next = [...quests, newQuest];
       setQuests(next);
@@ -2902,7 +2949,47 @@ export function AmphoreusProvider({ children }) {
       notify(`Quest "${newQuest.title}" ditambahkan ke Guild Board.`, 'success');
       return true;
     },
-    [databaseEnabled, notify, persistAndBroadcast, quests]
+    [buildNormalizedQuest, databaseEnabled, notify, persistAndBroadcast, quests]
+  );
+
+  const updateQuest = useCallback(
+    async (questId, input) => {
+      const target = quests.find((q) => q.id === questId);
+      if (!target) {
+        notify('Quest tidak ditemukan untuk diedit.', 'error');
+        return false;
+      }
+      const nextQuest = {
+        ...buildNormalizedQuest(input, questId, target),
+        updatedAt: new Date().toISOString(),
+        editedBy: currentUser?.displayName || 'Amphoreus GOD',
+      };
+      const prev = quests;
+      const next = quests.map((q) => (q.id === questId ? nextQuest : q));
+      setQuests(next);
+      persistAndBroadcast({ quests: next });
+      if (databaseEnabled) {
+        try {
+          const mongoPatch = {
+            ...nextQuest,
+            ...(nextQuest.cycle === 'dark'
+              ? { minReputation: getUnsetFieldSentinel() }
+              : { maxReputation: getUnsetFieldSentinel() }),
+          };
+          await dbUpdateDoc('quests', questId, mongoPatch);
+          setDatabaseError(null);
+        } catch (err) {
+          setQuests(prev);
+          const msg = err?.message || 'Gagal memperbarui Quest di MongoDB.';
+          setDatabaseError(msg);
+          notify(`Gagal edit Quest: ${msg}`, 'error');
+          return false;
+        }
+      }
+      notify(`Quest "${nextQuest.title}" diperbarui.`, 'success');
+      return true;
+    },
+    [buildNormalizedQuest, currentUser?.displayName, databaseEnabled, notify, persistAndBroadcast, quests]
   );
 
   const deleteQuest = useCallback(
@@ -5175,6 +5262,7 @@ export function AmphoreusProvider({ children }) {
     adjustReputation,
     verifyPromoteAdventurer,
     createQuest,
+    updateQuest,
     deleteQuest,
     updateBotConfig,
     triggerBotAction,

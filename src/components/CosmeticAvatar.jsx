@@ -1,8 +1,10 @@
 import { useEffect, useId, useMemo, useRef } from 'react';
 import { getAvatarFrameClass, getAvatarFrameMeta } from '../utils/coinShopHelpers';
 import { mountRealisticCosmeticCanvas } from '../utils/realisticVfxEngine';
+import useReducedMotionPref from '../utils/useReducedMotionPref';
 
 function resolveFrameTheme(frameClass = '', frameId = '') {
+  if (frameClass.includes('avatar-frame-kny') || frameId.includes('kny')) return 'kny';
   if (frameClass.includes('avatar-frame-api') || frameId.includes('api')) return 'api';
   if (frameClass.includes('avatar-frame-galaksi') || frameId.includes('galaksi')) return 'galaksi';
   if (frameClass.includes('avatar-frame-soul') || frameId.includes('soul')) return 'soul';
@@ -19,9 +21,10 @@ function seedFromUid(uid) {
 }
 
 /**
- * Discord-style Avatar + Photorealistic Volumetric Cosmetic Decoration wrapper.
- * Renders real blackbody plasma corona (api), inclined accretion halo (galaksi),
- * or coiling spectral caustic vortex (soul) around circular avatars without clipping faces.
+ * Discord-style Avatar + Volumetric / Genuine Anime Decoration wrapper.
+ * Renders real blackbody corona (api), inclined accretion halo (galaksi),
+ * spectral caustic vortex (soul), or tight Discord-style Tanjiro Nichirin katana
+ * fire-slash overlay (kny).
  */
 export default function CosmeticAvatar({
   member = null,
@@ -35,11 +38,13 @@ export default function CosmeticAvatar({
 }) {
   const uid = useId();
   const canvasRef = useRef(null);
+  const reducedMotion = useReducedMotionPref();
   const resolvedSrc = src || member?.avatar || '';
   const explicitFrame = frameId ? getAvatarFrameMeta(frameId) : null;
   const frameClass = explicitFrame ? explicitFrame.cssClass : getAvatarFrameClass(member);
   const theme = resolveFrameTheme(frameClass, explicitFrame?.id || member?.equippedFrameId || '');
-  const isThemed = theme === 'api' || theme === 'galaksi' || theme === 'soul';
+  const isShaderRing = theme === 'api' || theme === 'galaksi' || theme === 'soul';
+  const isAnimeRing = theme === 'kny';
   const seed = useMemo(() => seedFromUid(uid), [uid]);
 
   const numericSize = typeof size === 'number' ? size : parseFloat(size) || 40;
@@ -51,14 +56,14 @@ export default function CosmeticAvatar({
   };
 
   useEffect(() => {
-    if (!isThemed || !canvasRef.current) return undefined;
+    if (!isShaderRing || !canvasRef.current) return undefined;
     return mountRealisticCosmeticCanvas(canvasRef.current, {
       theme,
       surfaceKind: 'ring',
       compact: numericSize <= 46,
       seed,
     });
-  }, [isThemed, theme, numericSize, seed]);
+  }, [isShaderRing, theme, numericSize, seed]);
 
   return (
     <span
@@ -84,12 +89,28 @@ export default function CosmeticAvatar({
         </span>
       )}
 
-      {isThemed && (
+      {isShaderRing && (
         <canvas
           ref={canvasRef}
           className={`cosmetic-avatar-deco deco-${theme}`}
           aria-hidden="true"
         />
+      )}
+
+      {isAnimeRing && (
+        <span className="cosmetic-avatar-deco-media deco-kny" aria-hidden="true">
+          <img
+            src={
+              reducedMotion
+                ? '/cosmetics/kny/kny-avatar-frame-still.webp'
+                : '/cosmetics/kny/kny-avatar-frame.webp'
+            }
+            alt=""
+            className="cosmetic-avatar-frame-img"
+            loading="eager"
+            decoding="async"
+          />
+        </span>
       )}
 
       {statusDot && <span className="avatar-status-corner">{statusDot}</span>}

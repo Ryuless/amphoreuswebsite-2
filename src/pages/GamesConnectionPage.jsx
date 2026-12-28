@@ -8,6 +8,16 @@ import {
   resolveGameMeta,
 } from '../data/gameCatalog';
 import { canViewTargetProfile } from '../utils/friendHelpers';
+import {
+  getDrawerThemeClass,
+  getDrawerThemeMeta,
+  getNameEffectClass,
+  getProfileBannerClass,
+  getProfileBannerMeta,
+  handleInteractiveBannerPointerMove,
+} from '../utils/coinShopHelpers';
+import BannerEffectLayer from '../components/BannerEffectLayer';
+import CosmeticAvatar from '../components/CosmeticAvatar';
 import CustomSelect from '../components/CustomSelect';
 import ModalPortal from '../components/ModalPortal';
 import TierBadge, { GodBadge } from '../components/TierBadge';
@@ -143,6 +153,7 @@ function renderDetailSummary(item) {
 export default function GamesConnectionPage() {
   const {
     gamesConnections,
+    leaderboard,
     upsertGameConnection,
     deleteGameConnection,
     openProfilePage,
@@ -1073,23 +1084,64 @@ export default function GamesConnectionPage() {
         </ModalPortal>
       )}
 
-      {inspectPlayer && (
+      {inspectPlayer && (() => {
+        const inspectLbMember =
+          leaderboard.find((m) => m.discordId === inspectPlayer.discordId) || inspectPlayer;
+        const drawerThemeClass = getDrawerThemeClass(inspectLbMember);
+        const drawerThemeMeta = getDrawerThemeMeta(inspectLbMember?.equippedDrawerThemeId);
+        const profileBannerMeta = getProfileBannerMeta(inspectLbMember?.equippedProfileBannerId);
+        const drawerHasShader =
+          drawerThemeMeta &&
+          (drawerThemeMeta.theme === 'api' ||
+            drawerThemeMeta.theme === 'galaksi' ||
+            drawerThemeMeta.theme === 'soul' ||
+            drawerThemeMeta.theme === 'kny');
+        const profileBannerHasShader =
+          profileBannerMeta &&
+          (profileBannerMeta.theme === 'api' ||
+            profileBannerMeta.theme === 'galaksi' ||
+            profileBannerMeta.theme === 'soul' ||
+            profileBannerMeta.theme === 'kny');
+        const showHeaderProfileBanner = !(drawerHasShader && profileBannerHasShader);
+
+        return (
         <ModalPortal>
           <div className="scrim-backdrop" role="dialog" aria-modal="true" onClick={() => setInspectPlayer(null)}>
-            <aside className="side-drawer" onClick={(e) => e.stopPropagation()}>
+            <aside
+              className={`side-drawer ${drawerThemeClass}`.trim()}
+              onMouseMove={handleInteractiveBannerPointerMove}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <BannerEffectLayer member={inspectLbMember} surface="drawer" />
+              <div className={drawerThemeClass ? 'side-drawer-body' : undefined}>
             {(() => {
               const drawerStatus = getMemberStatus(inspectPlayer.discordId);
               return (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div
+                  className={showHeaderProfileBanner ? getProfileBannerClass(inspectLbMember) : ''}
+                  onMouseMove={showHeaderProfileBanner ? handleInteractiveBannerPointerMove : undefined}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    margin: '-12px -12px 0',
+                    padding: '14px 12px',
+                    borderRadius: '10px',
+                  }}
+                >
+                  {showHeaderProfileBanner && (
+                    <BannerEffectLayer member={inspectLbMember} surface="profile" compact />
+                  )}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    <span className="avatar-status-anchor" style={{ flexShrink: 0 }}>
-                      <img src={inspectPlayer.avatar} alt={inspectPlayer.username} className="avatar-circle" style={{ width: '48px', height: '48px' }} />
-                      <span className="avatar-status-corner">
-                        <UserStatusDot status={drawerStatus.status} size="md" />
-                      </span>
-                    </span>
+                    <CosmeticAvatar
+                      member={inspectLbMember}
+                      src={inspectPlayer.avatar}
+                      alt={inspectPlayer.username}
+                      size={48}
+                      statusDot={<UserStatusDot status={drawerStatus.status} size="md" />}
+                    />
                     <div>
-                      <h2 style={{ fontSize: '1.9rem', lineHeight: 1 }}>@{inspectPlayer.username}</h2>
+                      <h2 className={getNameEffectClass(inspectLbMember)} style={{ fontSize: '1.9rem', lineHeight: 1 }}>@{inspectPlayer.username}</h2>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
                         <GodBadge hasGodRole={inspectPlayer.hasGodRole} tier={inspectPlayer.tier} compact />
                         <TierBadge tier={inspectPlayer.tier} showRank />
@@ -1222,10 +1274,12 @@ export default function GamesConnectionPage() {
                 </button>
               )}
             </div>
+              </div>
             </aside>
           </div>
         </ModalPortal>
-      )}
+        );
+      })()}
     </div>
   );
 }

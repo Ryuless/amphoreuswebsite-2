@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, RotateCcw, Sparkles, Store, X } from 'lucide-react';
+import { Check, Eye, RotateCcw, Sparkles, Store, X } from 'lucide-react';
 import {
   AVATAR_FRAMES,
   COSMETIC_GROUPS,
+  DRAWER_THEMES,
   LEADERBOARD_BANNERS,
   NAME_EFFECTS,
   PROFILE_BANNERS,
@@ -13,6 +14,7 @@ import {
   handleInteractiveBannerPointerMove,
 } from '../utils/coinShopHelpers';
 import BannerEffectLayer from './BannerEffectLayer';
+import CitizenDrawerContent from './CitizenDrawerContent';
 import CosmeticAvatar from './CosmeticAvatar';
 import ModalPortal from './ModalPortal';
 import ReputationBadge from './ReputationBadge';
@@ -25,6 +27,7 @@ const COSMETIC_CATALOG_MAP = {
   profile_banners: PROFILE_BANNERS,
   leaderboard_banners: LEADERBOARD_BANNERS,
   name_effects: NAME_EFFECTS,
+  drawer_themes: DRAWER_THEMES,
 };
 
 function buildInitialDraft(member) {
@@ -36,11 +39,14 @@ function buildInitialDraft(member) {
     equippedProfileBannerId: member?.equippedProfileBannerId || '',
     equippedLeaderboardBannerId: member?.equippedLeaderboardBannerId || '',
     equippedNameEffectId: member?.equippedNameEffectId || '',
+    equippedDrawerThemeId: member?.equippedDrawerThemeId || '',
   };
 }
 
 export default function EditProfileModal({
   member,
+  standing = null,
+  adventurer = null,
   combinedRank = 1,
   effectiveTier,
   hasGodBadge,
@@ -56,14 +62,20 @@ export default function EditProfileModal({
   const [draft, setDraft] = useState(() => buildInitialDraft(member));
   const [cosmeticTab, setCosmeticTab] = useState('frames');
   const [saving, setSaving] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key === 'Escape' && !saving) onClose();
+      if (e.key !== 'Escape') return;
+      if (mobileDrawerOpen) {
+        setMobileDrawerOpen(false);
+        return;
+      }
+      if (!saving) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, saving]);
+  }, [mobileDrawerOpen, onClose, saving]);
 
   const savedSnapshot = useMemo(() => buildInitialDraft(member), [member]);
 
@@ -74,11 +86,15 @@ export default function EditProfileModal({
     draft.equippedFrameId !== savedSnapshot.equippedFrameId ||
     draft.equippedProfileBannerId !== savedSnapshot.equippedProfileBannerId ||
     draft.equippedLeaderboardBannerId !== savedSnapshot.equippedLeaderboardBannerId ||
-    draft.equippedNameEffectId !== savedSnapshot.equippedNameEffectId;
+    draft.equippedNameEffectId !== savedSnapshot.equippedNameEffectId ||
+    draft.equippedDrawerThemeId !== savedSnapshot.equippedDrawerThemeId;
 
   const previewMember = useMemo(
     () => ({
       ...member,
+      tier: effectiveTier || member?.tier || 'Mortal',
+      hasGodRole: Boolean(hasGodBadge),
+      reputation: memberRep,
       favoriteGame: draft.favoriteGame.trim() || 'Amphoreus',
       bio: draft.bio,
       equippedTitleId: draft.equippedTitleId,
@@ -86,8 +102,9 @@ export default function EditProfileModal({
       equippedProfileBannerId: draft.equippedProfileBannerId,
       equippedLeaderboardBannerId: draft.equippedLeaderboardBannerId,
       equippedNameEffectId: draft.equippedNameEffectId,
+      equippedDrawerThemeId: draft.equippedDrawerThemeId,
     }),
-    [member, draft]
+    [member, effectiveTier, hasGodBadge, memberRep, draft]
   );
 
   const previewTitleObj = useMemo(() => {
@@ -156,9 +173,9 @@ export default function EditProfileModal({
           if (!saving) onClose();
         }}
       >
+        <div className="edit-profile-studio-shell" onClick={(e) => e.stopPropagation()}>
         <div
-          className="center-sheet"
-          style={{ width: 'min(920px, 100%)', padding: '28px 28px 24px' }}
+          className="center-sheet edit-profile-modal-sheet"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Modal Header */}
@@ -186,19 +203,37 @@ export default function EditProfileModal({
           <form onSubmit={handleSubmit}>
             {/* LIVE FULL PREVIEW */}
             <div style={{ marginTop: '20px' }}>
-              <span
+              <div
                 style={{
-                  display: 'block',
-                  fontSize: '0.72rem',
-                  fontWeight: 600,
-                  letterSpacing: '0.07em',
-                  textTransform: 'uppercase',
-                  color: 'var(--ink-muted)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '10px',
+                  flexWrap: 'wrap',
                   marginBottom: '10px',
                 }}
               >
-                Pratinjau Live (Memuat Seluruh Perubahan)
-              </span>
+                <span
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    letterSpacing: '0.07em',
+                    textTransform: 'uppercase',
+                    color: 'var(--ink-muted)',
+                  }}
+                >
+                  Pratinjau Live (Citizen Drawer Aktif di Samping)
+                </span>
+                <button
+                  type="button"
+                  className="action-outline edit-profile-mobile-drawer-trigger"
+                  style={{ padding: '6px 12px', fontSize: '0.75rem' }}
+                  onClick={() => setMobileDrawerOpen(true)}
+                >
+                  <Eye size={13} />
+                  <span>Pratinjau Citizen Drawer Penuh</span>
+                </button>
+              </div>
 
               <div className="cosmetic-stage-grid" style={{ gap: '16px' }}>
                 {/* Profile Hero Live Preview */}
@@ -412,12 +447,12 @@ export default function EditProfileModal({
               )}
             </div>
 
-            {/* SECTION 3: COSMETICS CUSTOMIZER (4 SLOTS) */}
+            {/* SECTION 3: COSMETICS CUSTOMIZER (5 SLOTS) */}
             <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '1px solid var(--rule-hairline)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
                 <div>
                   <span className="section-sublabel" style={{ color: 'var(--ink-primary)' }}>
-                    Kosmetik Profil &amp; Leaderboard
+                    Kosmetik Profil, Leaderboard &amp; Drawer
                   </span>
                 </div>
                 <button
@@ -442,6 +477,7 @@ export default function EditProfileModal({
                     profile_banners: 'Banner Profil',
                     leaderboard_banners: 'Banner Leaderboard',
                     name_effects: 'Efek Nama',
+                    drawer_themes: 'Drawer Profil',
                   };
                   const hasPicked = Boolean(draft[grp.equippedField]);
                   return (
@@ -587,6 +623,22 @@ export default function EditProfileModal({
                               Abc
                             </span>
                           )}
+                          {cos.cosmeticKind === 'drawer_theme' && (
+                            <span
+                              className={`cosmetic-drawer-preview ${cos.cssClass}`}
+                              aria-hidden="true"
+                              style={{
+                                width: '72px',
+                                height: '38px',
+                                borderRadius: '7px',
+                                padding: 0,
+                                display: 'block',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <BannerEffectLayer bannerId={cos.id} surface="drawer" compact />
+                            </span>
+                          )}
 
                           <div style={{ minWidth: 0 }}>
                             <strong style={{ fontSize: '0.96rem', display: 'block' }}>{cos.name}</strong>
@@ -666,7 +718,44 @@ export default function EditProfileModal({
             </div>
           </form>
         </div>
+
+        <CitizenDrawerContent
+          isPreview
+          isSideDock
+          member={previewMember}
+          standing={standing}
+          adventurer={adventurer}
+          titleObj={previewTitleObj}
+          memberStatus={memberStatus}
+          previewBadgeLabel={hasChanges ? 'BELUM DISIMPAN' : 'LIVE SYNC'}
+          showBioPreview
+        />
+        </div>
       </div>
+
+      {mobileDrawerOpen && (
+        <ModalPortal>
+          <div
+            className="scrim-backdrop is-preview-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pratinjau Penuh Citizen Drawer"
+            onClick={() => setMobileDrawerOpen(false)}
+          >
+            <CitizenDrawerContent
+              isPreview
+              member={previewMember}
+              standing={standing}
+              adventurer={adventurer}
+              titleObj={previewTitleObj}
+              memberStatus={memberStatus}
+              previewBadgeLabel={hasChanges ? 'BELUM DISIMPAN' : 'LIVE SYNC'}
+              showBioPreview
+              onClose={() => setMobileDrawerOpen(false)}
+            />
+          </div>
+        </ModalPortal>
+      )}
     </ModalPortal>
   );
 }

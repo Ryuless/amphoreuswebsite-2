@@ -1,23 +1,22 @@
 import { useMemo, useRef, useState } from 'react';
-import { Award, Check, Clock, Lock, MessageCircle, MessageSquare, Mic, Search, Trophy, User, UserCheck, UserPlus, X } from 'lucide-react';
+import { Award, Check, Clock, Lock, MessageCircle, MessageSquare, Mic, Search, Trophy, User, UserCheck, UserPlus } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { canViewTargetProfile } from '../utils/friendHelpers';
 import {
   getLeaderboardBannerClass,
   getNameEffectClass,
-  getProfileBannerClass,
-  handleInteractiveBannerPointerMove,
 } from '../utils/coinShopHelpers';
 import { getLevelProgress } from '../utils/levelHelpers';
 import BannerEffectLayer from '../components/BannerEffectLayer';
+import CitizenDrawerContent from '../components/CitizenDrawerContent';
 import CosmeticAvatar from '../components/CosmeticAvatar';
-import { RadialProgress, Reveal } from '../components/MotionPrimitives';
+import { Reveal } from '../components/MotionPrimitives';
 import ModalPortal from '../components/ModalPortal';
 import PaginationBar from '../components/PaginationBar';
 import ReputationBadge from '../components/ReputationBadge';
 import TierBadge, { GodBadge } from '../components/TierBadge';
 import TitleChip from '../components/TitleChip';
-import { UserStatusDot, UserStatusPill } from '../components/UserStatusDot';
+import { UserStatusDot } from '../components/UserStatusDot';
 
 const PAGE_SIZE = 10;
 
@@ -476,273 +475,174 @@ export default function LeaderboardPage() {
       </section>
 
       {/* Citizen Chronicle Inspection Drawer */}
-      {selectedCitizen && selectedStanding && (
-        <ModalPortal>
-          <div className="scrim-backdrop" role="dialog" aria-modal="true" onClick={() => setSelectedCitizen(null)}>
-            <aside className="side-drawer" onClick={(e) => e.stopPropagation()}>
-            {(() => {
-              const drawerStatus = getMemberStatus(selectedCitizen.discordId);
-              return (
-                <div
-                  className={getProfileBannerClass(selectedCitizen)}
-                  onMouseMove={handleInteractiveBannerPointerMove}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'flex-start',
-                    margin: '-12px -12px 0',
-                    padding: '14px 12px',
-                    borderRadius: '10px',
+      {selectedCitizen && selectedStanding && (() => {
+        const selPrivacy = getUserPrivacy(selectedCitizen.discordId);
+        const selRel = getFriendRelation(selectedCitizen.discordId);
+        const selIsSelf = currentUser?.discordId === selectedCitizen.discordId;
+        const selCanView = canViewTargetProfile({
+          targetPrivacy: selPrivacy,
+          isOwnProfile: selIsSelf,
+          isFriend: selRel.kind === 'friends',
+        });
+        const selCanViewUids =
+          selIsSelf || (selCanView && (!selPrivacy.hideGameUids || selRel.kind === 'friends'));
+
+        const footerNode = (
+          <>
+            <div style={{ display: 'flex', gap: '10px', marginTop: '22px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="action-primary"
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => {
+                  const id = selectedCitizen.discordId || selectedCitizen.id;
+                  setSelectedCitizen(null);
+                  openProfilePage(id, 'overview');
+                }}
+              >
+                <User size={15} />
+                <span>Open Full Profile</span>
+              </button>
+
+              {currentUser && currentUser.discordId !== selectedCitizen.discordId && (
+                <button
+                  type="button"
+                  className="action-outline"
+                  onClick={() => {
+                    const target = selectedCitizen;
+                    setSelectedCitizen(null);
+                    openChatWithUser(target);
                   }}
                 >
-                  <BannerEffectLayer member={selectedCitizen} surface="profile" compact />
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    <CosmeticAvatar
-                      member={selectedCitizen}
-                      alt={selectedCitizen.displayName}
-                      size={54}
-                      statusDot={<UserStatusDot status={drawerStatus.status} size="md" />}
-                    />
-                    <div>
-                      <h2 className={getNameEffectClass(selectedCitizen)} style={{ fontSize: '2.1rem', lineHeight: 1 }}>
-                        {selectedCitizen.displayName}
-                      </h2>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
-                        <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                          @{selectedCitizen.username}
-                        </span>
-                        <UserStatusPill
-                          status={drawerStatus.status}
-                          mode={drawerStatus.mode}
-                          activityText={drawerStatus.activityText}
-                          showMode
-                          compact
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <button type="button" onClick={() => setSelectedCitizen(null)} aria-label="Close drawer">
-                    <X size={20} color="var(--ink-secondary)" />
-                  </button>
-                </div>
-              );
-            })()}
+                  <MessageCircle size={15} />
+                  <span>Live Chat</span>
+                </button>
+              )}
 
-            {(() => {
-              const selPrivacy = getUserPrivacy(selectedCitizen.discordId);
-              const selRel = getFriendRelation(selectedCitizen.discordId);
-              const selIsSelf = currentUser?.discordId === selectedCitizen.discordId;
-              const selCanView = canViewTargetProfile({
-                targetPrivacy: selPrivacy,
-                isOwnProfile: selIsSelf,
-                isFriend: selRel.kind === 'friends',
-              });
-              const selCanViewUids =
-                selIsSelf || (selCanView && (!selPrivacy.hideGameUids || selRel.kind === 'friends'));
-
-              return (
-                <>
-                  {!selCanView ? (
-                    <div style={{ marginTop: '24px', padding: '20px 0', borderTop: '1px solid var(--rule-hairline)', borderBottom: '1px solid var(--rule-hairline)' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', color: 'var(--accent-bronze)' }}>
-                        <Lock size={14} aria-hidden="true" />
-                        <strong style={{ fontSize: '0.9rem' }}>Private Profile</strong>
-                      </div>
-                      <p style={{ color: 'var(--ink-secondary)', marginTop: '8px', fontSize: '0.88rem', lineHeight: 1.6 }}>
-                        Warga ini mengaktifkan mode Private Profile. Statistik rinci dan riwayat aktivitas disembunyikan.
-                      </p>
-                    </div>
-                  ) : (
-                    <>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '24px', padding: '18px 0', borderTop: '1px solid var(--rule-hairline)', borderBottom: '1px solid var(--rule-hairline)' }}>
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                            <GodBadge hasGodRole={selectedCitizen.hasGodRole} tier={selectedCitizen.tier} compact />
-                            <TierBadge tier={selectedCitizen.tier} showRank />
-                            {getTitleById(selectedCitizen.equippedTitleId) && (
-                              <TitleChip title={getTitleById(selectedCitizen.equippedTitleId)} compact />
-                            )}
-                            <ReputationBadge reputation={selectedCitizen.reputation ?? 0} />
-                          </div>
-                          <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.5rem', marginTop: '6px' }}>
-                            {(selectedCitizen.xp || 0).toLocaleString()} XP
-                          </div>
-                          <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                            Combined #{selectedStanding.combinedRank || '—'} | Level #{selectedStanding.levelRank || '—'} | Chat #{selectedStanding.chatRank || '—'} | Voice #{selectedStanding.voiceRank || '—'}
-                          </span>
-                        </div>
-                        <RadialProgress
-                          progress={getLevelProgress(selectedCitizen.xp, selectedCitizen.level).ratio}
-                          label={`LV ${selectedCitizen.level}`}
-                        />
-                      </div>
-
-                      <div className="stream-list" style={{ marginTop: '8px' }}>
-                        {[
-                          ['Chat Points', `${(selectedCitizen.chatXp || 0).toLocaleString()} XP`],
-                          ['Total Messages', (selectedCitizen.messages || 0).toLocaleString()],
-                          ['Voice Points', `${(selectedCitizen.voiceXp || 0).toLocaleString()} XP`],
-                          ['Voice Lounge Time', `${Math.floor((selectedCitizen.voiceMinutes || 0) / 60)}h ${(selectedCitizen.voiceMinutes || 0) % 60}m`],
-                          ['Amphoreus Coins', `${(selectedCitizen.coins ?? 250).toLocaleString()} Coins`],
-                          [
-                            'Adventurer Guild',
-                            (() => {
-                              const adv = getMemberAdventurer(selectedCitizen.discordId, selectedCitizen.username);
-                              return adv ? `${adv.guildRace || 'Human'} · ${adv.guildClass}` : 'Not Registered';
-                            })(),
-                          ],
-                          ['Daily Streak', `${selectedCitizen.streakDays || 1} Days`],
-                          ['Primary Realm Game', selectedCitizen.favoriteGame],
-                        ].map(([k, v]) => (
-                          <div key={k} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
-                            <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>{k}</span>
-                            <span className="mono" style={{ fontWeight: 600, fontSize: '0.86rem' }}>{v}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </>
-                  )}
-
-                  <div style={{ display: 'flex', gap: '10px', marginTop: '22px', flexWrap: 'wrap' }}>
+              {(() => {
+                if (selRel.kind === 'self' || !currentUser) return null;
+                if (selRel.kind === 'friends') {
+                  return (
                     <button
                       type="button"
-                      className="action-primary"
-                      style={{ flex: 1, justifyContent: 'center' }}
+                      className="action-outline"
                       onClick={() => {
                         const id = selectedCitizen.discordId || selectedCitizen.id;
                         setSelectedCitizen(null);
-                        openProfilePage(id, 'overview');
+                        openProfilePage(id, 'friends');
                       }}
                     >
-                      <User size={15} />
-                      <span>Open Full Profile</span>
+                      <UserCheck size={15} color="var(--accent-laurel)" />
+                      <span>Teman</span>
                     </button>
+                  );
+                }
+                if (selRel.kind === 'outgoing_pending') {
+                  return (
+                    <button
+                      type="button"
+                      className="action-outline"
+                      onClick={() => declineOrCancelFriendRequest(selectedCitizen.discordId)}
+                    >
+                      <Clock size={15} />
+                      <span>Batalkan</span>
+                    </button>
+                  );
+                }
+                if (selRel.kind === 'incoming_pending') {
+                  return (
+                    <button
+                      type="button"
+                      className="action-primary"
+                      onClick={() => acceptFriendRequest(selectedCitizen.discordId)}
+                    >
+                      <Check size={15} />
+                      <span>Terima Teman</span>
+                    </button>
+                  );
+                }
+                if (selRel.kind === 'blocked_by_me' || selRel.kind === 'blocked_by_them') {
+                  return null;
+                }
+                if (selPrivacy.autoRejectFriends) {
+                  return (
+                    <span className="friend-chip mono" style={{ color: 'var(--ink-muted)' }}>
+                      <Lock size={12} aria-hidden="true" />
+                      <span>Auto-Reject</span>
+                    </span>
+                  );
+                }
+                return (
+                  <button
+                    type="button"
+                    className="action-outline"
+                    onClick={() => sendFriendRequest(selectedCitizen)}
+                  >
+                    <UserPlus size={15} />
+                    <span>Add Friend</span>
+                  </button>
+                );
+              })()}
+            </div>
 
-                    {currentUser && currentUser.discordId !== selectedCitizen.discordId && (
-                      <button
-                        type="button"
-                        className="action-outline"
-                        onClick={() => {
-                          const target = selectedCitizen;
-                          setSelectedCitizen(null);
-                          openChatWithUser(target);
-                        }}
-                      >
-                        <MessageCircle size={15} />
-                        <span>Live Chat</span>
-                      </button>
-                    )}
+            {currentUser && currentUser.discordId !== selectedCitizen.discordId && (
+              <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '8px' }}>
+                {(() => {
+                  const mutualCount = friendships.filter(
+                    (f) =>
+                      f.status === 'accepted' &&
+                      Array.isArray(f.users) &&
+                      f.users.includes(currentUser.discordId) &&
+                      friendships.some(
+                        (f2) =>
+                          f2.status === 'accepted' &&
+                          Array.isArray(f2.users) &&
+                          f2.users.includes(selectedCitizen.discordId) &&
+                          f2.users.find((u) => u !== selectedCitizen.discordId) ===
+                            f.users.find((u) => u !== currentUser.discordId)
+                      )
+                  ).length;
+                  return `${mutualCount} mutual friends di Amphoreus`;
+                })()}
+              </div>
+            )}
+          </>
+        );
 
-                    {(() => {
-                      if (selRel.kind === 'self' || !currentUser) return null;
-                      if (selRel.kind === 'friends') {
-                        return (
-                          <button
-                            type="button"
-                            className="action-outline"
-                            onClick={() => {
-                              const id = selectedCitizen.discordId || selectedCitizen.id;
-                              setSelectedCitizen(null);
-                              openProfilePage(id, 'friends');
-                            }}
-                          >
-                            <UserCheck size={15} color="var(--accent-laurel)" />
-                            <span>Teman</span>
-                          </button>
-                        );
-                      }
-                      if (selRel.kind === 'outgoing_pending') {
-                        return (
-                          <button
-                            type="button"
-                            className="action-outline"
-                            onClick={() => declineOrCancelFriendRequest(selectedCitizen.discordId)}
-                          >
-                            <Clock size={15} />
-                            <span>Batalkan</span>
-                          </button>
-                        );
-                      }
-                      if (selRel.kind === 'incoming_pending') {
-                        return (
-                          <button
-                            type="button"
-                            className="action-primary"
-                            onClick={() => acceptFriendRequest(selectedCitizen.discordId)}
-                          >
-                            <Check size={15} />
-                            <span>Terima Teman</span>
-                          </button>
-                        );
-                      }
-                      if (selRel.kind === 'blocked_by_me' || selRel.kind === 'blocked_by_them') {
-                        return null;
-                      }
-                      if (selPrivacy.autoRejectFriends) {
-                        return (
-                          <span className="friend-chip mono" style={{ color: 'var(--ink-muted)' }}>
-                            <Lock size={12} aria-hidden="true" />
-                            <span>Auto-Reject</span>
-                          </span>
-                        );
-                      }
-                      return (
-                        <button
-                          type="button"
-                          className="action-outline"
-                          onClick={() => sendFriendRequest(selectedCitizen)}
-                        >
-                          <UserPlus size={15} />
-                          <span>Add Friend</span>
-                        </button>
-                      );
-                    })()}
-                  </div>
-
-                  {currentUser && currentUser.discordId !== selectedCitizen.discordId && (
-                    <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '8px' }}>
-                      {(() => {
-                        const mutualCount = friendships.filter(
-                          (f) =>
-                            f.status === 'accepted' &&
-                            Array.isArray(f.users) &&
-                            f.users.includes(currentUser.discordId) &&
-                            friendships.some(
-                              (f2) =>
-                                f2.status === 'accepted' &&
-                                Array.isArray(f2.users) &&
-                                f2.users.includes(selectedCitizen.discordId) &&
-                                f2.users.find((u) => u !== selectedCitizen.discordId) ===
-                                  f.users.find((u) => u !== currentUser.discordId)
-                            )
-                        ).length;
-                        return `${mutualCount} mutual friends di Amphoreus`;
-                      })()}
-                    </div>
-                  )}
-
-                  {selCanView && citizenGames.length > 0 && (
-                    <div style={{ marginTop: '26px' }}>
-                      <strong style={{ fontSize: '0.92rem', color: 'var(--ink-primary)' }}>Linked Game Accounts</strong>
-                      <div className="stream-list" style={{ marginTop: '8px' }}>
-                        {citizenGames.map((g) => (
-                          <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
-                            <span>{g.game}</span>
-                            <span className="mono" style={{ color: selCanViewUids ? 'var(--accent-cobalt)' : 'var(--ink-muted)', fontWeight: 600 }}>
-                              {selCanViewUids ? g.uid : 'Terlindungi Privasi'}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-            </aside>
+        const extraSection = selCanView && citizenGames.length > 0 ? (
+          <div style={{ marginTop: '26px' }}>
+            <strong style={{ fontSize: '0.92rem', color: 'var(--ink-primary)' }}>Linked Game Accounts</strong>
+            <div className="stream-list" style={{ marginTop: '8px' }}>
+              {citizenGames.map((g) => (
+                <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
+                  <span>{g.game}</span>
+                  <span className="mono" style={{ color: selCanViewUids ? 'var(--accent-cobalt)' : 'var(--ink-muted)', fontWeight: 600 }}>
+                    {selCanViewUids ? g.uid : 'Terlindungi Privasi'}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
-        </ModalPortal>
-      )}
+        ) : null;
+
+        return (
+          <ModalPortal>
+            <div className="scrim-backdrop" role="dialog" aria-modal="true" onClick={() => setSelectedCitizen(null)}>
+              <CitizenDrawerContent
+                member={selectedCitizen}
+                standing={selectedStanding}
+                adventurer={getMemberAdventurer(selectedCitizen.discordId, selectedCitizen.username)}
+                titleObj={getTitleById(selectedCitizen.equippedTitleId)}
+                memberStatus={getMemberStatus(selectedCitizen.discordId)}
+                canViewDetails={selCanView}
+                onClose={() => setSelectedCitizen(null)}
+                footerNode={footerNode}
+                extraSection={extraSection}
+              />
+            </div>
+          </ModalPortal>
+        );
+      })()}
     </div>
   );
 }

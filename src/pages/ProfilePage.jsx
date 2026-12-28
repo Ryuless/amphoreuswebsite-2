@@ -5,12 +5,7 @@ import { isGodTier } from '../data/seedData';
 import { pickHighestTier } from '../utils/discordAuth';
 import { canViewTargetProfile, getAcceptedFriendIds, getMutualFriendIds, getSharedGamesList, searchCitizens } from '../utils/friendHelpers';
 import {
-  AVATAR_FRAMES,
-  COSMETIC_GROUPS,
-  LEADERBOARD_BANNERS,
   MIN_COIN_TRANSFER,
-  NAME_EFFECTS,
-  PROFILE_BANNERS,
   getActiveXpBoostStatus,
   getNameEffectClass,
   getProfileBannerClass,
@@ -41,10 +36,7 @@ export default function ProfilePage() {
     getMemberStanding,
     getTitleById,
     getMemberAdventurer,
-    titles,
     reputationLogs,
-    equipMemberTitle,
-    equipCosmetic,
     transferCoins,
     gamesConnections,
     events,
@@ -173,7 +165,6 @@ export default function ProfilePage() {
   const [giftCoinsAmount, setGiftCoinsAmount] = useState(50);
   const [giftCoinsNote, setGiftCoinsNote] = useState('');
   const [sendingGiftCoins, setSendingGiftCoins] = useState(false);
-  const [cosmeticTab, setCosmeticTab] = useState('frames');
   const [boostNowMs, setBoostNowMs] = useState(() => Date.now());
   const friendsHubRef = useRef(null);
 
@@ -841,136 +832,12 @@ export default function ProfilePage() {
         </div>
       </section>
 
-      {/* Titles, Adventurer Guild & Reputation Section */}
+      {/* Adventurer Guild & Reputation Section */}
       <section className="band-deep">
-        <div className="wrap stats-split-grid">
-          {/* Left: Title Arsenal */}
+        <div className="wrap">
+          {/* Guild Standing & Reputation Ledger */}
           <div>
             <Reveal>
-              <h2 className="section-title" style={{ marginBottom: '10px' }}>
-                Title Arsenal ({unlockedTitleObjects.length})
-              </h2>
-              <p style={{ color: 'var(--ink-secondary)', fontSize: '0.92rem', marginBottom: '18px' }}>
-                Title dapat dibuat dan dianugerahkan oleh Dewan GOD atau dibuka melalui pencapaian Adventurer Guild.
-                Total {titles.length} Title terdaftar di seluruh realm.
-              </p>
-
-              {unlockedTitleObjects.length === 0 ? (
-                <p style={{ color: 'var(--ink-muted)', padding: '14px 0', borderTop: '1px solid var(--rule-hairline)' }}>
-                  Belum ada Title yang dimiliki. Daftarkan diri ke Adventurer Guild untuk membuka Title perdana!
-                </p>
-              ) : (
-                <div className="stream-list">
-                  {unlockedTitleObjects.map((t) => {
-                    const isEquipped = member.equippedTitleId === t.id;
-                    return (
-                      <div key={t.id} className="stream-row" style={{ padding: '14px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                            <TitleChip title={t} />
-                            <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
-                              {t.rarity} | oleh {t.createdBy}
-                            </span>
-                          </div>
-                          <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '5px' }}>
-                            {t.description}
-                          </p>
-                        </div>
-
-                        {isOwnProfile && (
-                          <button
-                            type="button"
-                            className={isEquipped ? 'action-primary' : 'action-outline'}
-                            style={{ padding: '6px 12px', fontSize: '0.76rem' }}
-                            onClick={() => equipMemberTitle(member.discordId, isEquipped ? '' : t.id)}
-                          >
-                            {isEquipped ? 'Lepas Title' : 'Pasang Title'}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {isOwnProfile && (() => {
-                const groupMap = {
-                  frames: AVATAR_FRAMES,
-                  profile_banners: PROFILE_BANNERS,
-                  leaderboard_banners: LEADERBOARD_BANNERS,
-                  name_effects: NAME_EFFECTS,
-                };
-                const activeGroup =
-                  COSMETIC_GROUPS.find((g) => g.id === cosmeticTab) || COSMETIC_GROUPS[0];
-                const allInGroup = groupMap[activeGroup.id] || [];
-                const ownedIds = Array.isArray(member[activeGroup.unlockedField])
-                  ? member[activeGroup.unlockedField]
-                  : [];
-                const equippedCosId = member[activeGroup.equippedField] || '';
-                const unlockedItems = allInGroup.filter((it) => ownedIds.includes(it.id));
-
-                return (
-                  <div style={{ marginTop: '28px', paddingTop: '20px', borderTop: '1px solid var(--rule-hairline)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
-                      <div>
-                        <h3 style={{ fontSize: '1.35rem' }}>Koleksi Kosmetik Saya</h3>
-                      </div>
-                      <button type="button" className="action-subtle mono" style={{ fontSize: '0.74rem' }} onClick={() => navigate('shop')}>
-                        Beli Kosmetik di Treasury Shop
-                      </button>
-                    </div>
-
-                    <div className="stats-pill-group" style={{ flexWrap: 'wrap', borderRadius: '14px', marginBottom: '14px' }}>
-                      {[
-                        ['frames', 'Border Profil'],
-                        ['profile_banners', 'Banner Profil'],
-                        ['leaderboard_banners', 'Banner Leaderboard'],
-                        ['name_effects', 'Efek Nama'],
-                      ].map(([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          className={`stats-pill-btn ${cosmeticTab === id ? 'active' : ''}`}
-                          onClick={() => setCosmeticTab(id)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {unlockedItems.length === 0 ? (
-                      <p style={{ color: 'var(--ink-muted)', fontSize: '0.84rem' }}>
-                        {activeGroup.emptyText} Dapatkan di halaman Treasury Shop.
-                      </p>
-                    ) : (
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className={`stats-pill-btn ${!equippedCosId ? 'active' : ''}`}
-                          onClick={() => equipCosmetic(activeGroup.kind, '')}
-                        >
-                          Default
-                        </button>
-                        {unlockedItems.map((it) => (
-                          <button
-                            key={it.id}
-                            type="button"
-                            className={`stats-pill-btn ${equippedCosId === it.id ? 'active' : ''}`}
-                            onClick={() => equipCosmetic(activeGroup.kind, it.id)}
-                          >
-                            {it.name}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-            </Reveal>
-          </div>
-
-          {/* Right: Guild Standing & Reputation Ledger */}
-          <div>
-            <Reveal delay={90}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
                 <div>
                   <h2 className="section-title">Reputation &amp; Guild</h2>
@@ -1574,6 +1441,8 @@ export default function ProfilePage() {
         <EditProfileModal
           key={member.discordId}
           member={member}
+          standing={standing}
+          adventurer={advRecord}
           combinedRank={standing?.combinedRank || 1}
           effectiveTier={effectiveTier}
           hasGodBadge={hasGodBadge}

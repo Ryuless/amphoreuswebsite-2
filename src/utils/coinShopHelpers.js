@@ -27,6 +27,7 @@ export const COSMETIC_THEME_META = {
   api: { id: 'api', label: 'Tema Api', accent: '#f97316' },
   galaksi: { id: 'galaksi', label: 'Tema Galaksi', accent: '#6aa6e8' },
   soul: { id: 'soul', label: 'Tema Soul', accent: '#2dd4bf' },
+  kny: { id: 'kny', label: 'Kimetsu no Yaiba', accent: '#dc2626' },
   classic_anim: { id: 'classic_anim', label: 'Klasik Beranimasi', accent: '#e2ac57' },
   non_animasi: { id: 'non_animasi', label: 'Non-Animasi (Terpisah)', accent: '#8b94a8' },
 };
@@ -106,6 +107,17 @@ export const COSMETIC_GROUPS = [
     unlockedField: 'unlockedNameEffects',
     equippedField: 'equippedNameEffectId',
     emptyText: 'Belum memiliki Efek Nama khusus.',
+  },
+  {
+    id: 'drawer_themes',
+    kind: 'drawer_theme',
+    kicker: 'List 09 · Latar & Aura Drawer Profil',
+    title: 'Citizen Drawer Themes',
+    description:
+      'Dekorasi penuh untuk Panel Drawer Detail Warga saat dibuka di Leaderboard maupun Games Directory.',
+    unlockedField: 'unlockedDrawerThemes',
+    equippedField: 'equippedDrawerThemeId',
+    emptyText: 'Belum memiliki Drawer Profil khusus.',
   },
 ];
 
@@ -464,6 +476,21 @@ export const AVATAR_FRAMES = [
     cssClass: 'avatar-frame-laurel',
   },
   {
+    id: 'frame_kny_nichirin',
+    cosmeticKind: 'frame',
+    theme: 'kny',
+    packageId: 'pkg_kny',
+    animated: true,
+    interactive: false,
+    priceTier: 2,
+    name: 'Hinokami Flame Nichirin Rim',
+    subtitle: 'Bingkai ink-crescent kompak dengan animasi pedang api Tanjiro Hinokami Kagura menebas (Set Kimetsu no Yaiba · Beranimasi · Non-Interaktif)',
+    cost: 1350,
+    badge: 'Kimetsu no Yaiba · Beranimasi',
+    accent: '#dc2626',
+    cssClass: 'avatar-frame-kny',
+  },
+  {
     id: 'frame_galaksi_orbit',
     cosmeticKind: 'frame',
     theme: 'galaksi',
@@ -586,6 +613,21 @@ export const PROFILE_BANNERS = [
     badge: 'Beranimasi · Klasik',
     accent: '#48c78e',
     cssClass: 'profile-banner-canopy',
+  },
+  {
+    id: 'pbanner_kny_hinokami',
+    cosmeticKind: 'profile_banner',
+    theme: 'kny',
+    packageId: 'pkg_kny',
+    animated: true,
+    interactive: false,
+    priceTier: 2,
+    name: 'Hinokami Kagura: Sun Waltz Banner',
+    subtitle: 'Adegan animasi asli Tanjiro Kamado memutar katana Nichirin dengan tarian api Hinokami Kagura di latar Hero Profil (Set Kimetsu no Yaiba · Beranimasi · Non-Interaktif)',
+    cost: 1550,
+    badge: 'Kimetsu no Yaiba · Beranimasi',
+    accent: '#dc2626',
+    cssClass: 'profile-banner-kny',
   },
   {
     id: 'pbanner_api_forge',
@@ -712,6 +754,21 @@ export const LEADERBOARD_BANNERS = [
     cssClass: 'lb-banner-verdant',
   },
   {
+    id: 'lbanner_kny_water',
+    cosmeticKind: 'leaderboard_banner',
+    theme: 'kny',
+    packageId: 'pkg_kny',
+    animated: true,
+    interactive: false,
+    priceTier: 2,
+    name: 'Mizu no Kokyu: Woodblock Surge',
+    subtitle: 'Adegan animasi Naga Air Mizu no Kokyu yang bertransformasi menjadi Naga Api Hinokami melintasi baris Leaderboard Anda (Set Kimetsu no Yaiba · Beranimasi · Non-Interaktif)',
+    cost: 1650,
+    badge: 'Kimetsu no Yaiba · Beranimasi',
+    accent: '#38bdf8',
+    cssClass: 'lb-banner-kny',
+  },
+  {
     id: 'lbanner_galaksi_rift',
     cosmeticKind: 'leaderboard_banner',
     theme: 'galaksi',
@@ -821,6 +878,21 @@ export const NAME_EFFECTS = [
     cssClass: 'name-fx-galaksi',
   },
   {
+    id: 'name_kny_crimson',
+    cosmeticKind: 'name_effect',
+    theme: 'kny',
+    packageId: 'pkg_kny',
+    animated: true,
+    interactive: false,
+    priceTier: 2,
+    name: 'Nichirin Crimson-Gold Ink',
+    subtitle: 'Kilau bilah Nichirin merah-hitam bertabur gradien emas matahari Hinokami bergerak konstan (Set Kimetsu no Yaiba · Beranimasi · Non-Interaktif)',
+    cost: 1450,
+    badge: 'Kimetsu no Yaiba · Beranimasi',
+    accent: '#dc2626',
+    cssClass: 'name-fx-kny',
+  },
+  {
     id: 'name_soul_ethereal',
     cosmeticKind: 'name_effect',
     theme: 'soul',
@@ -837,6 +909,100 @@ export const NAME_EFFECTS = [
   },
 ];
 
+// List 9: Citizen Drawer Themes (5 items -> Total All Cosmetics = 10 + 7 + 7 + 6 + 5 = 35 items = 7 exact pages of 5!)
+export const DRAWER_THEMES = [
+  {
+    id: 'dbanner_slate',
+    cosmeticKind: 'drawer_theme',
+    theme: 'non_animasi',
+    packageId: null,
+    animated: false,
+    interactive: false,
+    priceTier: 4,
+    name: 'Obsidian Slate Drawer',
+    subtitle: 'Bingkai panel arsitektural travertine-obsidian statis yang rapi sepanjang drawer detail warga (Non-Animasi, non-package)',
+    cost: 240,
+    badge: 'Non-Animasi',
+    accent: '#8b94a8',
+    cssClass: 'drawer-theme-slate',
+  },
+  {
+    id: 'dbanner_cursor_aura',
+    cosmeticKind: 'drawer_theme',
+    theme: 'non_animasi',
+    packageId: null,
+    animated: false,
+    interactive: true,
+    priceTier: 3,
+    name: 'Gilded Tracer Drawer',
+    subtitle: 'Panel detail warga statis dengan pendar cahaya perunggu hangat yang mengikuti pergerakan kursor (Non-Animasi · Interaktif)',
+    cost: 560,
+    badge: 'Interaktif · Non-Animasi',
+    accent: '#d99b43',
+    cssClass: 'drawer-theme-tracer',
+  },
+  {
+    id: 'dbanner_kny_wisteria',
+    cosmeticKind: 'drawer_theme',
+    theme: 'kny',
+    packageId: 'pkg_kny',
+    animated: true,
+    interactive: false,
+    priceTier: 2,
+    name: 'Fujikasane Wisteria & Kocho Drawer',
+    subtitle: 'Live wallpaper animasi GIF Shinobu Kocho dengan kupu-kupu biru, wisteria Fujikasane & pedang Nichirin di Drawer Warga (Set Kimetsu no Yaiba · Beranimasi · Non-Interaktif)',
+    cost: 1850,
+    badge: 'Kimetsu no Yaiba · Beranimasi',
+    accent: '#a78bfa',
+    cssClass: 'drawer-theme-kny',
+  },
+  {
+    id: 'dbanner_api_sanctum',
+    cosmeticKind: 'drawer_theme',
+    theme: 'api',
+    packageId: 'pkg_api',
+    animated: true,
+    interactive: true,
+    priceTier: 1,
+    name: 'Cinder Pyre Drawer',
+    subtitle: 'Selubung penuh nyala api hitam-emas dengan bara beterbangan dan bias panas interaktif sepanjang Drawer Warga (Set Api · Beranimasi + Interaktif)',
+    cost: 2150,
+    badge: 'Tema Api · Anim + Interaktif',
+    accent: '#f97316',
+    cssClass: 'drawer-theme-api',
+  },
+  {
+    id: 'dbanner_galaksi_void',
+    cosmeticKind: 'drawer_theme',
+    theme: 'galaksi',
+    packageId: 'pkg_galaksi',
+    animated: true,
+    interactive: true,
+    priceTier: 1,
+    name: 'Astral Deep Drawer',
+    subtitle: 'Nebula galaksi indigo berputar penuh, jalur debu kosmik, dan medan bintang reaktif sepanjang Drawer Warga (Set Galaksi · Beranimasi + Interaktif)',
+    cost: 3450,
+    badge: 'Tema Galaksi · Anim + Interaktif',
+    accent: '#6aa6e8',
+    cssClass: 'drawer-theme-galaksi',
+  },
+  {
+    id: 'dbanner_soul_sanctuary',
+    cosmeticKind: 'drawer_theme',
+    theme: 'soul',
+    packageId: 'pkg_soul',
+    animated: true,
+    interactive: true,
+    priceTier: 1,
+    name: 'Eidolon Veil Drawer',
+    subtitle: 'Kabut plasma spektral cyan-ungu dengan wisp melayang dan responsivitas kursor di seluruh Drawer Warga (Set Soul · Beranimasi + Interaktif)',
+    cost: 4800,
+    badge: 'Tema Soul · Anim + Interaktif',
+    accent: '#2dd4bf',
+    cssClass: 'drawer-theme-soul',
+  },
+];
+
 // ============================================================
 // KOSMETIK PACKAGES — Harga Bundel sedikit lebih murah dari beli terpisah
 // Non-Animasi TIDAK masuk package!
@@ -847,10 +1013,10 @@ export const COSMETIC_PACKAGES = [
     theme: 'api',
     name: 'Inferno Sovereign Package (Tema Api)',
     subtitle:
-      'Set lengkap bertema Api (4 kosmetik beranimasi): Pyre Inferno Halo + Ignis Crucible Horizon + Cinder Flame Wake + Blazing Pyre Script.',
-    itemIds: ['frame_api_ember', 'pbanner_api_forge', 'lbanner_api_wake', 'name_api_blaze'],
-    cost: 4150, // vs 950 + 1850 + 1150 + 850 = 4800 terpisah (Hemat 650 Coins)
-    badge: 'Package Api · 4 Kosmetik',
+      'Set lengkap bertema Api (5 kosmetik beranimasi): Pyre Inferno Halo + Ignis Crucible Horizon + Cinder Flame Wake + Blazing Pyre Script + Cinder Pyre Drawer.',
+    itemIds: ['frame_api_ember', 'pbanner_api_forge', 'lbanner_api_wake', 'name_api_blaze', 'dbanner_api_sanctum'],
+    cost: 5950, // vs 950 + 1850 + 1150 + 850 + 2150 = 6950 terpisah (Hemat 1000 Coins)
+    badge: 'Package Api · 5 Kosmetik',
     accent: '#f97316',
   },
   {
@@ -858,10 +1024,10 @@ export const COSMETIC_PACKAGES = [
     theme: 'galaksi',
     name: 'Astral Galaxy Package (Tema Galaksi)',
     subtitle:
-      'Set lengkap bertema Galaksi (4 kosmetik beranimasi & interaktif): Astral Orbit Ring + Starlight Nebula Veil + Celestial Starlight Stream + Galactic Prism Ink.',
-    itemIds: ['frame_galaksi_orbit', 'pbanner_galaksi_nebula', 'lbanner_galaksi_rift', 'name_galaksi_prism'],
-    cost: 6750, // vs 1650 + 2950 + 1950 + 1350 = 7900 terpisah (Hemat 1150 Coins)
-    badge: 'Package Galaksi · 4 Kosmetik',
+      'Set lengkap bertema Galaksi (5 kosmetik beranimasi & interaktif): Astral Orbit Ring + Starlight Nebula Veil + Celestial Starlight Stream + Galactic Prism Ink + Astral Deep Drawer.',
+    itemIds: ['frame_galaksi_orbit', 'pbanner_galaksi_nebula', 'lbanner_galaksi_rift', 'name_galaksi_prism', 'dbanner_galaksi_void'],
+    cost: 9650, // vs 1650 + 2950 + 1950 + 1350 + 3450 = 11350 terpisah (Hemat 1700 Coins)
+    badge: 'Package Galaksi · 5 Kosmetik',
     accent: '#6aa6e8',
   },
   {
@@ -869,11 +1035,22 @@ export const COSMETIC_PACKAGES = [
     theme: 'soul',
     name: 'Spectral Soul Package (Tema Soul)',
     subtitle:
-      'Set puncak bertema Soul (4 kosmetik beranimasi penuh interaktif): Eidolon Wisp Crown + Phantom Soul Sanctum + Spectral Soul Current + Soulbound Ethereal Glow.',
-    itemIds: ['frame_soul_wisp', 'pbanner_soul_sanctum', 'lbanner_soul_current', 'name_soul_ethereal'],
-    cost: 9500, // vs 2350 + 4200 + 2750 + 1900 = 11200 terpisah (Hemat 1700 Coins)
-    badge: 'Package Soul · 4 Kosmetik',
+      'Set puncak bertema Soul (5 kosmetik beranimasi penuh interaktif): Eidolon Wisp Crown + Phantom Soul Sanctum + Spectral Soul Current + Soulbound Ethereal Glow + Eidolon Veil Drawer.',
+    itemIds: ['frame_soul_wisp', 'pbanner_soul_sanctum', 'lbanner_soul_current', 'name_soul_ethereal', 'dbanner_soul_sanctuary'],
+    cost: 13500, // vs 2350 + 4200 + 2750 + 1900 + 4800 = 16000 terpisah (Hemat 2500 Coins)
+    badge: 'Package Soul · 5 Kosmetik',
     accent: '#2dd4bf',
+  },
+  {
+    id: 'pkg_kny',
+    theme: 'kny',
+    name: 'Kimetsu no Yaiba: Demon Slayer Package',
+    subtitle:
+      'Set lengkap anime Kimetsu no Yaiba (5 kosmetik Beranimasi Tier 2): Hinokami Flame Nichirin Rim (Pedang Api Tanjiro) + Hinokami Kagura: Sun Waltz Banner + Mizu no Kokyu: Woodblock Surge (Naga Air/Api) + Nichirin Crimson-Gold Ink + Fujikasane Wisteria & Kocho Drawer (Shinobu Live Wallpaper GIF).',
+    itemIds: ['frame_kny_nichirin', 'pbanner_kny_hinokami', 'lbanner_kny_water', 'name_kny_crimson', 'dbanner_kny_wisteria'],
+    cost: 6700, // vs 1350 + 1550 + 1650 + 1450 + 1850 = 7850 terpisah (Hemat 1150 Coins)
+    badge: 'Package Kimetsu no Yaiba · 5 Kosmetik',
+    accent: '#dc2626',
   },
 ];
 
@@ -910,6 +1087,7 @@ export const ALL_COSMETIC_ITEMS = [
   ...PROFILE_BANNERS,
   ...LEADERBOARD_BANNERS,
   ...NAME_EFFECTS,
+  ...DRAWER_THEMES,
 ];
 
 const COSMETIC_SLOT_SHORT_LABEL = {
@@ -917,6 +1095,7 @@ const COSMETIC_SLOT_SHORT_LABEL = {
   profile_banner: 'Banner Profil',
   leaderboard_banner: 'Banner Leaderboard',
   name_effect: 'Efek Nama',
+  drawer_theme: 'Drawer Profil',
 };
 
 /**
@@ -1124,6 +1303,15 @@ export function getNameEffectMeta(effectId) {
   );
 }
 
+export function getDrawerThemeMeta(drawerId) {
+  const key = String(drawerId || '').trim().toLowerCase();
+  return (
+    DRAWER_THEMES.find(
+      (d) => d.id.toLowerCase() === key || d.name.toLowerCase() === key
+    ) || null
+  );
+}
+
 export function getAnyCosmeticMeta(cosmeticId) {
   const key = String(cosmeticId || '').trim().toLowerCase();
   if (!key) return null;
@@ -1176,6 +1364,12 @@ export function getNameEffectClass(member) {
   if (LEGACY_NAMEFX_ALIASES[member?.equippedNameEffectId]) {
     return `has-name-fx ${LEGACY_NAMEFX_ALIASES[member.equippedNameEffectId]}`;
   }
+  return '';
+}
+
+export function getDrawerThemeClass(member) {
+  const custom = getDrawerThemeMeta(member?.equippedDrawerThemeId);
+  if (custom) return `has-drawer-theme ${custom.cssClass}`;
   return '';
 }
 

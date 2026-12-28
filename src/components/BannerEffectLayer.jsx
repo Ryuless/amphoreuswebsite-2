@@ -1,25 +1,53 @@
 import { useEffect, useId, useMemo, useRef } from 'react';
-import { getLeaderboardBannerMeta, getProfileBannerMeta } from '../utils/coinShopHelpers';
+import {
+  getDrawerThemeMeta,
+  getLeaderboardBannerMeta,
+  getProfileBannerMeta,
+} from '../utils/coinShopHelpers';
 import { mountRealisticCosmeticCanvas } from '../utils/realisticVfxEngine';
+import useReducedMotionPref from '../utils/useReducedMotionPref';
+
+const KNY_BANNER_MEDIA = {
+  kny_hinokami: {
+    src: '/cosmetics/kny/kny-hinokami-banner.webp',
+    stillSrc: '/cosmetics/kny/kny-hinokami-banner-still.webp',
+  },
+  kny_water: {
+    src: '/cosmetics/kny/kny-water-dragon.webp',
+    stillSrc: '/cosmetics/kny/kny-water-dragon-still.webp',
+  },
+  kny_wisteria: {
+    src: '/cosmetics/kny/kny-wisteria-drawer.gif',
+    stillSrc: '/cosmetics/kny/kny-wisteria-drawer-still.webp',
+  },
+};
 
 function resolveBannerTheme(member, bannerId, surface) {
+  const resolveByMeta = (id) => {
+    if (surface === 'leaderboard') return getLeaderboardBannerMeta(id);
+    if (surface === 'drawer') return getDrawerThemeMeta(id);
+    return getProfileBannerMeta(id);
+  };
+  const mapThemeToEngine = (rawTheme) => {
+    if (rawTheme !== 'kny') return rawTheme;
+    if (surface === 'leaderboard') return 'kny_water';
+    if (surface === 'drawer') return 'kny_wisteria';
+    return 'kny_hinokami';
+  };
   if (bannerId) {
-    const meta =
-      surface === 'leaderboard'
-        ? getLeaderboardBannerMeta(bannerId)
-        : getProfileBannerMeta(bannerId);
-    if (meta?.theme) return meta.theme;
+    const meta = resolveByMeta(bannerId);
+    if (meta?.theme) return mapThemeToEngine(meta.theme);
   }
   const equippedId =
     surface === 'leaderboard'
       ? member?.equippedLeaderboardBannerId
-      : member?.equippedProfileBannerId;
+      : surface === 'drawer'
+        ? member?.equippedDrawerThemeId
+        : member?.equippedProfileBannerId;
   if (!equippedId) return '';
-  const meta =
-    surface === 'leaderboard'
-      ? getLeaderboardBannerMeta(equippedId)
-      : getProfileBannerMeta(equippedId);
-  if (meta?.theme) return meta.theme;
+  const meta = resolveByMeta(equippedId);
+  if (meta?.theme) return mapThemeToEngine(meta.theme);
+  if (String(equippedId).includes('kny')) return mapThemeToEngine('kny');
   if (String(equippedId).includes('api') || String(equippedId).includes('chrysos')) return 'api';
   if (String(equippedId).includes('galaksi') || String(equippedId).includes('observatory')) return 'galaksi';
   if (String(equippedId).includes('soul') || String(equippedId).includes('celestia')) return 'soul';
@@ -36,10 +64,8 @@ function seedFromUid(uid) {
 }
 
 /**
- * Photorealistic GPU volumetric shader + physics particle overlay for Profile & Leaderboard banners:
- * - api: domain-warped blackbody flames, billowing carbon soot & velocity-streaked cinders
- * - galaksi: inclined spiral accretion disk, dark cosmic dust lanes & multi-layer starlight
- * - soul: ridged caustic cold-plasma filaments, nocturnal mist & continuous spectral wisps
+ * Renders volumetric GPU shader backdrops for Api / Galaksi / Soul AND
+ * mobile-safe animated WebP / GIF loops for Kimetsu no Yaiba cosmetics.
  */
 export default function BannerEffectLayer({
   member = null,
@@ -49,25 +75,46 @@ export default function BannerEffectLayer({
 }) {
   const uid = useId();
   const canvasRef = useRef(null);
+  const reducedMotion = useReducedMotionPref();
   const theme = resolveBannerTheme(member, bannerId, surface);
-  const isThemed = theme === 'api' || theme === 'galaksi' || theme === 'soul';
+  const isShaderTheme = theme === 'api' || theme === 'galaksi' || theme === 'soul';
+  const knyMedia = KNY_BANNER_MEDIA[theme] || null;
   const seed = useMemo(() => seedFromUid(uid), [uid]);
 
   useEffect(() => {
-    if (!isThemed || !canvasRef.current) return undefined;
+    if (!isShaderTheme || !canvasRef.current) return undefined;
     return mountRealisticCosmeticCanvas(canvasRef.current, {
       theme,
       surfaceKind: 'banner',
       compact,
       seed,
     });
-  }, [isThemed, theme, compact, seed]);
+  }, [isShaderTheme, theme, compact, seed]);
 
-  if (!isThemed) return null;
+  if (!isShaderTheme && !knyMedia) return null;
+
+  if (knyMedia) {
+    return (
+      <div
+        className={`cosmetic-fx-layer cosmetic-anime-layer fx-${theme} ${surface === 'drawer' ? 'is-drawer' : ''} ${compact ? 'is-compact' : ''}`}
+        aria-hidden="true"
+      >
+        <img
+          src={reducedMotion ? knyMedia.stillSrc : knyMedia.src}
+          alt=""
+          className="cosmetic-anime-img"
+          loading="eager"
+          decoding="async"
+        />
+        <span className="cosmetic-anime-scrim" />
+        <span className="cosmetic-fx-vignette" />
+      </div>
+    );
+  }
 
   return (
     <div
-      className={`cosmetic-fx-layer fx-${theme} ${compact ? 'is-compact' : ''}`}
+      className={`cosmetic-fx-layer fx-${theme} ${surface === 'drawer' ? 'is-drawer' : ''} ${compact ? 'is-compact' : ''}`}
       aria-hidden="true"
     >
       <canvas ref={canvasRef} className="cosmetic-fx-canvas" />

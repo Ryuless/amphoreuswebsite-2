@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Award, CheckCircle2, Plus, Scale, ShieldAlert, Swords, Trash2, UserCheck, X } from 'lucide-react';
+import { Award, CheckCircle2, Edit3, Plus, Save, Scale, ShieldAlert, Swords, Trash2, UserCheck, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { GUILD_RANK_LADDER, evaluateRankPromotion } from '../utils/reputationHelpers';
 import CustomSelect from './CustomSelect';
+import ModalPortal from './ModalPortal';
 import PaginationBar from './PaginationBar';
 import ReputationBadge from './ReputationBadge';
 import TierBadge from './TierBadge';
@@ -413,6 +414,164 @@ function AdventurerVerificationRow({ adv, memberRec, verifyPromoteAdventurer }) 
   );
 }
 
+const QUEST_CYCLE_OPTIONS = [
+  { value: 'daily', label: 'Daily Quest' },
+  { value: 'weekly', label: 'Weekly Quest' },
+  { value: 'sanctum', label: 'Sanctum Special (Butuh +200 Rep)' },
+  { value: 'dark', label: 'Dark Contract (Khusus Judged <= -200 Rep)' },
+];
+
+const QUEST_METRIC_OPTIONS = [
+  { value: 'chat', label: 'Pesan Chat Discord' },
+  { value: 'voice', label: 'Menit Voice Discord' },
+  { value: 'commands', label: 'Eksekusi Slash Command' },
+  { value: 'xp', label: 'Total EXP Discord' },
+  { value: 'manual', label: 'Klaim / Check-in Langsung' },
+];
+
+function formatQuestMetricBadge(quest) {
+  const target = Math.max(1, Number(quest?.targetCount) || 1);
+  if (quest?.metricType === 'chat') return `${target} Chat`;
+  if (quest?.metricType === 'voice') return `${target} Mnt Voice`;
+  if (quest?.metricType === 'commands') return `${target} Command`;
+  if (quest?.metricType === 'xp') return `${target.toLocaleString()} XP`;
+  return 'Check-in';
+}
+
+function QuestFormFields({ idPrefix, form, setForm }) {
+  const handleCycleChange = (nextCycle) => {
+    setForm((prev) => {
+      const updated = { ...prev, cycle: nextCycle };
+      if (nextCycle === 'dark') {
+        if (!Number.isFinite(Number(prev.maxReputation)) || prev.cycle !== 'dark') {
+          updated.maxReputation = -200;
+        }
+      } else if (nextCycle === 'sanctum') {
+        if (!Number.isFinite(Number(prev.minReputation)) || Number(prev.minReputation) < 0) {
+          updated.minReputation = 200;
+        }
+      } else {
+        updated.minReputation = -1000;
+      }
+      return updated;
+    });
+  };
+
+  return (
+    <>
+      <div className="inline-form-grid">
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-title`}>Judul Quest</label>
+          <input
+            id={`${idPrefix}-title`}
+            required
+            className="field-line"
+            value={form.title}
+            onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-cycle`}>Tipe &amp; Gate</label>
+          <CustomSelect
+            id={`${idPrefix}-cycle`}
+            value={form.cycle}
+            onChange={handleCycleChange}
+            options={QUEST_CYCLE_OPTIONS}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-metric`}>Pelacakan Progres</label>
+          <CustomSelect
+            id={`${idPrefix}-metric`}
+            value={form.metricType}
+            onChange={(val) => setForm((prev) => ({ ...prev, metricType: val }))}
+            options={QUEST_METRIC_OPTIONS}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-target`}>Target Jumlah</label>
+          <input
+            id={`${idPrefix}-target`}
+            type="number"
+            min="1"
+            required
+            className="field-line"
+            value={form.targetCount}
+            onChange={(e) => setForm((prev) => ({ ...prev, targetCount: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-xp`}>Reward EXP</label>
+          <input
+            id={`${idPrefix}-xp`}
+            type="number"
+            min="0"
+            className="field-line"
+            value={form.rewardXp}
+            onChange={(e) => setForm((prev) => ({ ...prev, rewardXp: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-coins`}>Reward Coins</label>
+          <input
+            id={`${idPrefix}-coins`}
+            type="number"
+            min="0"
+            className="field-line"
+            value={form.rewardCoins}
+            onChange={(e) => setForm((prev) => ({ ...prev, rewardCoins: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-rep`}>Delta Reputasi</label>
+          <input
+            id={`${idPrefix}-rep`}
+            type="number"
+            className="field-line"
+            value={form.rewardRep}
+            onChange={(e) => setForm((prev) => ({ ...prev, rewardRep: e.target.value }))}
+          />
+        </div>
+        {form.cycle === 'sanctum' && (
+          <div className="field-stack">
+            <label className="field-label" htmlFor={`${idPrefix}-minrep`}>Min Reputasi Gate</label>
+            <input
+              id={`${idPrefix}-minrep`}
+              type="number"
+              className="field-line"
+              value={form.minReputation ?? 200}
+              onChange={(e) => setForm((prev) => ({ ...prev, minReputation: e.target.value }))}
+            />
+          </div>
+        )}
+        {form.cycle === 'dark' && (
+          <div className="field-stack">
+            <label className="field-label" htmlFor={`${idPrefix}-maxrep`}>Max Reputasi Gate</label>
+            <input
+              id={`${idPrefix}-maxrep`}
+              type="number"
+              className="field-line"
+              value={form.maxReputation ?? -200}
+              onChange={(e) => setForm((prev) => ({ ...prev, maxReputation: e.target.value }))}
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="field-stack" style={{ marginBottom: '18px' }}>
+        <label className="field-label" htmlFor={`${idPrefix}-desc`}>Deskripsi Misi</label>
+        <input
+          id={`${idPrefix}-desc`}
+          required
+          className="field-line"
+          value={form.description}
+          onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+        />
+      </div>
+    </>
+  );
+}
+
 export function GuildReputationAdminPanel() {
   const {
     leaderboard,
@@ -423,6 +582,7 @@ export function GuildReputationAdminPanel() {
     adjustReputation,
     verifyPromoteAdventurer,
     createQuest,
+    updateQuest,
     deleteQuest,
   } = useAmphoreus();
 
@@ -435,6 +595,8 @@ export function GuildReputationAdminPanel() {
   const [rosterPage, setRosterPage] = useState(1);
   const [submittingRep, setSubmittingRep] = useState(false);
   const [submittingQuest, setSubmittingQuest] = useState(false);
+  const [editingQuest, setEditingQuest] = useState(null);
+  const [savingQuestEdit, setSavingQuestEdit] = useState(false);
 
   const [qForm, setQForm] = useState({
     title: '',
@@ -445,6 +607,8 @@ export function GuildReputationAdminPanel() {
     rewardXp: 240,
     rewardCoins: 180,
     rewardRep: 25,
+    minReputation: -1000,
+    maxReputation: -200,
   });
 
   const memberOptions = leaderboard.map((m) => ({
@@ -485,8 +649,8 @@ export function GuildReputationAdminPanel() {
       const ok = await createQuest({
         ...qForm,
         ...(qForm.cycle === 'dark'
-          ? { maxReputation: -200 }
-          : { minReputation: qForm.cycle === 'sanctum' ? 200 : -1000 }),
+          ? { maxReputation: Number(qForm.maxReputation ?? -200) }
+          : { minReputation: qForm.cycle === 'sanctum' ? Number(qForm.minReputation ?? 200) : -1000 }),
       });
       if (ok !== false) {
         setQForm({
@@ -498,10 +662,26 @@ export function GuildReputationAdminPanel() {
           rewardXp: 240,
           rewardCoins: 180,
           rewardRep: 25,
+          minReputation: -1000,
+          maxReputation: -200,
         });
       }
     } finally {
       setSubmittingQuest(false);
+    }
+  };
+
+  const handleSaveQuestEdit = async (e) => {
+    e.preventDefault();
+    if (!editingQuest || savingQuestEdit) return;
+    setSavingQuestEdit(true);
+    try {
+      const ok = await updateQuest(editingQuest.id, editingQuest);
+      if (ok !== false) {
+        setEditingQuest(null);
+      }
+    } finally {
+      setSavingQuestEdit(false);
     }
   };
 
@@ -631,98 +811,7 @@ export function GuildReputationAdminPanel() {
       {/* Create Guild Quest */}
       <form onSubmit={handleCreateQuest} style={{ padding: '28px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
         <h3 style={{ fontSize: '1.45rem', marginBottom: '4px' }}>Tambah Daily / Weekly / Dark Quest Baru</h3>
-        <div className="inline-form-grid">
-          <div className="field-stack">
-            <label className="field-label" htmlFor="q-title">Judul Quest</label>
-            <input
-              id="q-title"
-              required
-              className="field-line"
-              value={qForm.title}
-              onChange={(e) => setQForm({ ...qForm, title: e.target.value })}
-            />
-          </div>
-          <div className="field-stack">
-            <label className="field-label" htmlFor="q-cycle">Tipe &amp; Gate</label>
-            <CustomSelect
-              id="q-cycle"
-              value={qForm.cycle}
-              onChange={(val) => setQForm({ ...qForm, cycle: val })}
-              options={[
-                { value: 'daily', label: 'Daily Quest' },
-                { value: 'weekly', label: 'Weekly Quest' },
-                { value: 'sanctum', label: 'Sanctum Special (Butuh +200 Rep)' },
-                { value: 'dark', label: 'Dark Contract (Khusus Judged <= -200 Rep)' },
-              ]}
-            />
-          </div>
-          <div className="field-stack">
-            <label className="field-label" htmlFor="q-metric">Pelacakan Progres</label>
-            <CustomSelect
-              id="q-metric"
-              value={qForm.metricType}
-              onChange={(val) => setQForm({ ...qForm, metricType: val })}
-              options={[
-                { value: 'chat', label: 'Pesan Chat Discord' },
-                { value: 'voice', label: 'Menit Voice Discord' },
-                { value: 'commands', label: 'Eksekusi Slash Command' },
-                { value: 'manual', label: 'Klaim / Check-in Langsung' },
-              ]}
-            />
-          </div>
-          <div className="field-stack">
-            <label className="field-label" htmlFor="q-target">Target Jumlah</label>
-            <input
-              id="q-target"
-              type="number"
-              min="1"
-              className="field-line"
-              value={qForm.targetCount}
-              onChange={(e) => setQForm({ ...qForm, targetCount: e.target.value })}
-            />
-          </div>
-          <div className="field-stack">
-            <label className="field-label" htmlFor="q-xp">Reward EXP</label>
-            <input
-              id="q-xp"
-              type="number"
-              className="field-line"
-              value={qForm.rewardXp}
-              onChange={(e) => setQForm({ ...qForm, rewardXp: e.target.value })}
-            />
-          </div>
-          <div className="field-stack">
-            <label className="field-label" htmlFor="q-coins">Reward Coins</label>
-            <input
-              id="q-coins"
-              type="number"
-              className="field-line"
-              value={qForm.rewardCoins}
-              onChange={(e) => setQForm({ ...qForm, rewardCoins: e.target.value })}
-            />
-          </div>
-          <div className="field-stack">
-            <label className="field-label" htmlFor="q-rep">Delta Reputasi</label>
-            <input
-              id="q-rep"
-              type="number"
-              className="field-line"
-              value={qForm.rewardRep}
-              onChange={(e) => setQForm({ ...qForm, rewardRep: e.target.value })}
-            />
-          </div>
-        </div>
-
-        <div className="field-stack" style={{ marginBottom: '18px' }}>
-          <label className="field-label" htmlFor="q-desc">Deskripsi Misi</label>
-          <input
-            id="q-desc"
-            required
-            className="field-line"
-            value={qForm.description}
-            onChange={(e) => setQForm({ ...qForm, description: e.target.value })}
-          />
-        </div>
+        <QuestFormFields idPrefix="q" form={qForm} setForm={setQForm} />
 
         <button type="submit" className="action-primary" disabled={submittingQuest}>
           <Swords size={15} />
@@ -742,15 +831,47 @@ export function GuildReputationAdminPanel() {
             ) : (
               quests.map((q) => (
                 <div key={q.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '12px 0' }}>
-                  <div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontWeight: 600 }}>{q.title}</div>
                     <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
-                      {q.cycle.toUpperCase()} | +{q.rewardXp} XP | +{q.rewardCoins} Coins | {q.rewardRep >= 0 ? `+${q.rewardRep}` : q.rewardRep} Rep
+                      {String(q.cycle || 'daily').toUpperCase()} · {formatQuestMetricBadge(q)} | +{q.rewardXp} XP | +{q.rewardCoins} Coins | {q.rewardRep >= 0 ? `+${q.rewardRep}` : q.rewardRep} Rep
                     </div>
                   </div>
-                  <button type="button" className="icon-action" style={{ color: 'var(--accent-terracotta)' }} onClick={() => deleteQuest(q.id)}>
-                    <Trash2 size={14} />
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="icon-action"
+                      aria-label={`Edit quest ${q.title}`}
+                      title={`Edit ${q.title}`}
+                      onClick={() =>
+                        setEditingQuest({
+                          id: q.id,
+                          title: q.title || '',
+                          description: q.description || '',
+                          cycle: q.cycle || 'daily',
+                          metricType: q.metricType || 'manual',
+                          targetCount: q.targetCount ?? 1,
+                          rewardXp: q.rewardXp ?? 0,
+                          rewardCoins: q.rewardCoins ?? 0,
+                          rewardRep: q.rewardRep ?? 0,
+                          minReputation: typeof q.minReputation === 'number' ? q.minReputation : (q.cycle === 'sanctum' ? 200 : -1000),
+                          maxReputation: typeof q.maxReputation === 'number' ? q.maxReputation : -200,
+                        })
+                      }
+                    >
+                      <Edit3 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-action"
+                      style={{ color: 'var(--accent-terracotta)' }}
+                      aria-label={`Hapus quest ${q.title}`}
+                      title={`Hapus ${q.title}`}
+                      onClick={() => deleteQuest(q.id)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -905,6 +1026,67 @@ export function GuildReputationAdminPanel() {
           </>
         );
       })()}
+
+      {editingQuest && (
+        <ModalPortal>
+          <div
+            className="scrim-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit Quest Adventurer Guild"
+            onClick={() => {
+              if (!savingQuestEdit) setEditingQuest(null);
+            }}
+          >
+            <div
+              className="center-sheet"
+              style={{ width: 'min(740px, 100%)' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', marginBottom: '18px' }}>
+                <div>
+                  <h2 style={{ fontSize: '1.85rem', lineHeight: 1.08 }}>Edit Guild Quest</h2>
+                  <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '6px' }}>
+                    Perubahan judul, tipe, target, maupun hadiah EXP / Coins / Reputasi langsung disinkronkan ke Adventurer Guild &amp; bot Discord.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="icon-action"
+                  disabled={savingQuestEdit}
+                  onClick={() => setEditingQuest(null)}
+                  aria-label="Tutup popup edit quest"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveQuestEdit}>
+                <QuestFormFields idPrefix="q-edit" form={editingQuest} setForm={setEditingQuest} />
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '18px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="action-outline"
+                    disabled={savingQuestEdit}
+                    onClick={() => setEditingQuest(null)}
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="action-primary"
+                    disabled={savingQuestEdit}
+                  >
+                    <Save size={15} />
+                    <span>{savingQuestEdit ? 'Menyimpan...' : 'Simpan Perubahan Quest'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
     </div>
   );
 }

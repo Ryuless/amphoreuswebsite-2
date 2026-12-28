@@ -235,6 +235,7 @@ export const BOT_AVATAR_FRAMES = [
   { id: 'frame_bronze', cosmeticKind: 'frame', theme: 'classic_anim', groupTitle: 'Border Profil', unlockedField: 'unlockedFrames', equippedField: 'equippedFrameId', name: 'Bronze Laurel Rim', cost: 750 },
   { id: 'frame_api_ember', cosmeticKind: 'frame', theme: 'api', groupTitle: 'Border Profil', unlockedField: 'unlockedFrames', equippedField: 'equippedFrameId', name: 'Pyre Inferno Halo', cost: 950 },
   { id: 'frame_laurel', cosmeticKind: 'frame', theme: 'classic_anim', groupTitle: 'Border Profil', unlockedField: 'unlockedFrames', equippedField: 'equippedFrameId', name: 'Verdant Canopy Wreath', cost: 1150 },
+  { id: 'frame_kny_nichirin', cosmeticKind: 'frame', theme: 'kny', groupTitle: 'Border Profil', unlockedField: 'unlockedFrames', equippedField: 'equippedFrameId', name: 'Hinokami Flame Nichirin Rim', cost: 1350 },
   { id: 'frame_galaksi_orbit', cosmeticKind: 'frame', theme: 'galaksi', groupTitle: 'Border Profil', unlockedField: 'unlockedFrames', equippedField: 'equippedFrameId', name: 'Astral Orbit Ring', cost: 1650 },
   { id: 'frame_soul_wisp', cosmeticKind: 'frame', theme: 'soul', groupTitle: 'Border Profil', unlockedField: 'unlockedFrames', equippedField: 'equippedFrameId', name: 'Eidolon Wisp Crown', cost: 2350 },
   { id: 'frame_sovereign', cosmeticKind: 'frame', theme: 'classic_anim', groupTitle: 'Border Profil', unlockedField: 'unlockedFrames', equippedField: 'equippedFrameId', name: 'Amphoreus Sovereign Aureole', cost: 4800 },
@@ -246,6 +247,7 @@ export const BOT_PROFILE_BANNERS = [
   { id: 'pbanner_cursor_lamp', cosmeticKind: 'profile_banner', theme: 'non_animasi', groupTitle: 'Banner Profil', unlockedField: 'unlockedProfileBanners', equippedField: 'equippedProfileBannerId', name: 'Lantern Spotlight Canvas', cost: 520 },
   { id: 'pbanner_dawn', cosmeticKind: 'profile_banner', theme: 'classic_anim', groupTitle: 'Banner Profil', unlockedField: 'unlockedProfileBanners', equippedField: 'equippedProfileBannerId', name: 'Aegean Dawn Horizon', cost: 980 },
   { id: 'pbanner_canopy', cosmeticKind: 'profile_banner', theme: 'classic_anim', groupTitle: 'Banner Profil', unlockedField: 'unlockedProfileBanners', equippedField: 'equippedProfileBannerId', name: 'Whispering Canopy Mist', cost: 1350 },
+  { id: 'pbanner_kny_hinokami', cosmeticKind: 'profile_banner', theme: 'kny', groupTitle: 'Banner Profil', unlockedField: 'unlockedProfileBanners', equippedField: 'equippedProfileBannerId', name: 'Hinokami Kagura: Sun Waltz Banner', cost: 1550 },
   { id: 'pbanner_api_forge', cosmeticKind: 'profile_banner', theme: 'api', groupTitle: 'Banner Profil', unlockedField: 'unlockedProfileBanners', equippedField: 'equippedProfileBannerId', name: 'Ignis Crucible Horizon', cost: 1850 },
   { id: 'pbanner_galaksi_nebula', cosmeticKind: 'profile_banner', theme: 'galaksi', groupTitle: 'Banner Profil', unlockedField: 'unlockedProfileBanners', equippedField: 'equippedProfileBannerId', name: 'Starlight Nebula Veil', cost: 2950 },
   { id: 'pbanner_soul_sanctum', cosmeticKind: 'profile_banner', theme: 'soul', groupTitle: 'Banner Profil', unlockedField: 'unlockedProfileBanners', equippedField: 'equippedProfileBannerId', name: 'Phantom Soul Sanctum', cost: 4200 },
@@ -257,6 +259,7 @@ export const BOT_LEADERBOARD_BANNERS = [
   { id: 'lbanner_amber', cosmeticKind: 'leaderboard_banner', theme: 'classic_anim', groupTitle: 'Banner Leaderboard', unlockedField: 'unlockedLeaderboardBanners', equippedField: 'equippedLeaderboardBannerId', name: 'Citadel Amber Ribbon', cost: 780 },
   { id: 'lbanner_api_wake', cosmeticKind: 'leaderboard_banner', theme: 'api', groupTitle: 'Banner Leaderboard', unlockedField: 'unlockedLeaderboardBanners', equippedField: 'equippedLeaderboardBannerId', name: 'Cinder Flame Wake', cost: 1150 },
   { id: 'lbanner_verdant', cosmeticKind: 'leaderboard_banner', theme: 'classic_anim', groupTitle: 'Banner Leaderboard', unlockedField: 'unlockedLeaderboardBanners', equippedField: 'equippedLeaderboardBannerId', name: 'Sanctum Emerald Surge', cost: 1450 },
+  { id: 'lbanner_kny_water', cosmeticKind: 'leaderboard_banner', theme: 'kny', groupTitle: 'Banner Leaderboard', unlockedField: 'unlockedLeaderboardBanners', equippedField: 'equippedLeaderboardBannerId', name: 'Mizu no Kokyu: Woodblock Surge', cost: 1650 },
   { id: 'lbanner_galaksi_rift', cosmeticKind: 'leaderboard_banner', theme: 'galaksi', groupTitle: 'Banner Leaderboard', unlockedField: 'unlockedLeaderboardBanners', equippedField: 'equippedLeaderboardBannerId', name: 'Celestial Starlight Stream', cost: 1950 },
   { id: 'lbanner_soul_current', cosmeticKind: 'leaderboard_banner', theme: 'soul', groupTitle: 'Banner Leaderboard', unlockedField: 'unlockedLeaderboardBanners', equippedField: 'equippedLeaderboardBannerId', name: 'Spectral Soul Current', cost: 2750 },
 ];
@@ -267,7 +270,17 @@ export const BOT_NAME_EFFECTS = [
   { id: 'name_bronze', cosmeticKind: 'name_effect', theme: 'classic_anim', groupTitle: 'Efek Nama', unlockedField: 'unlockedNameEffects', equippedField: 'equippedNameEffectId', name: 'Gilded Bronze Ink', cost: 650 },
   { id: 'name_api_blaze', cosmeticKind: 'name_effect', theme: 'api', groupTitle: 'Efek Nama', unlockedField: 'unlockedNameEffects', equippedField: 'equippedNameEffectId', name: 'Blazing Pyre Script', cost: 850 },
   { id: 'name_galaksi_prism', cosmeticKind: 'name_effect', theme: 'galaksi', groupTitle: 'Efek Nama', unlockedField: 'unlockedNameEffects', equippedField: 'equippedNameEffectId', name: 'Galactic Prism Ink', cost: 1350 },
+  { id: 'name_kny_crimson', cosmeticKind: 'name_effect', theme: 'kny', groupTitle: 'Efek Nama', unlockedField: 'unlockedNameEffects', equippedField: 'equippedNameEffectId', name: 'Nichirin Crimson-Gold Ink', cost: 1450 },
   { id: 'name_soul_ethereal', cosmeticKind: 'name_effect', theme: 'soul', groupTitle: 'Efek Nama', unlockedField: 'unlockedNameEffects', equippedField: 'equippedNameEffectId', name: 'Soulbound Ethereal Glow', cost: 1900 },
+];
+
+export const BOT_DRAWER_THEMES = [
+  { id: 'dbanner_slate', cosmeticKind: 'drawer_theme', theme: 'non_animasi', groupTitle: 'Drawer Profil', unlockedField: 'unlockedDrawerThemes', equippedField: 'equippedDrawerThemeId', name: 'Obsidian Slate Drawer', cost: 240 },
+  { id: 'dbanner_cursor_aura', cosmeticKind: 'drawer_theme', theme: 'non_animasi', groupTitle: 'Drawer Profil', unlockedField: 'unlockedDrawerThemes', equippedField: 'equippedDrawerThemeId', name: 'Gilded Tracer Drawer', cost: 560 },
+  { id: 'dbanner_kny_wisteria', cosmeticKind: 'drawer_theme', theme: 'kny', groupTitle: 'Drawer Profil', unlockedField: 'unlockedDrawerThemes', equippedField: 'equippedDrawerThemeId', name: 'Fujikasane Wisteria & Kocho Drawer', cost: 1850 },
+  { id: 'dbanner_api_sanctum', cosmeticKind: 'drawer_theme', theme: 'api', groupTitle: 'Drawer Profil', unlockedField: 'unlockedDrawerThemes', equippedField: 'equippedDrawerThemeId', name: 'Cinder Pyre Drawer', cost: 2150 },
+  { id: 'dbanner_galaksi_void', cosmeticKind: 'drawer_theme', theme: 'galaksi', groupTitle: 'Drawer Profil', unlockedField: 'unlockedDrawerThemes', equippedField: 'equippedDrawerThemeId', name: 'Astral Deep Drawer', cost: 3450 },
+  { id: 'dbanner_soul_sanctuary', cosmeticKind: 'drawer_theme', theme: 'soul', groupTitle: 'Drawer Profil', unlockedField: 'unlockedDrawerThemes', equippedField: 'equippedDrawerThemeId', name: 'Eidolon Veil Drawer', cost: 4800 },
 ];
 
 export const BOT_ALL_COSMETICS = [
@@ -275,6 +288,7 @@ export const BOT_ALL_COSMETICS = [
   ...BOT_PROFILE_BANNERS,
   ...BOT_LEADERBOARD_BANNERS,
   ...BOT_NAME_EFFECTS,
+  ...BOT_DRAWER_THEMES,
 ];
 
 export const BOT_COSMETIC_PACKAGES = [
@@ -282,22 +296,29 @@ export const BOT_COSMETIC_PACKAGES = [
     id: 'pkg_api',
     theme: 'api',
     name: 'Inferno Sovereign Package (Tema Api)',
-    itemIds: ['frame_api_ember', 'pbanner_api_forge', 'lbanner_api_wake', 'name_api_blaze'],
-    cost: 4150,
+    itemIds: ['frame_api_ember', 'pbanner_api_forge', 'lbanner_api_wake', 'name_api_blaze', 'dbanner_api_sanctum'],
+    cost: 5950,
   },
   {
     id: 'pkg_galaksi',
     theme: 'galaksi',
     name: 'Astral Galaxy Package (Tema Galaksi)',
-    itemIds: ['frame_galaksi_orbit', 'pbanner_galaksi_nebula', 'lbanner_galaksi_rift', 'name_galaksi_prism'],
-    cost: 6750,
+    itemIds: ['frame_galaksi_orbit', 'pbanner_galaksi_nebula', 'lbanner_galaksi_rift', 'name_galaksi_prism', 'dbanner_galaksi_void'],
+    cost: 9650,
   },
   {
     id: 'pkg_soul',
     theme: 'soul',
     name: 'Spectral Soul Package (Tema Soul)',
-    itemIds: ['frame_soul_wisp', 'pbanner_soul_sanctum', 'lbanner_soul_current', 'name_soul_ethereal'],
-    cost: 9500,
+    itemIds: ['frame_soul_wisp', 'pbanner_soul_sanctum', 'lbanner_soul_current', 'name_soul_ethereal', 'dbanner_soul_sanctuary'],
+    cost: 13500,
+  },
+  {
+    id: 'pkg_kny',
+    theme: 'kny',
+    name: 'Kimetsu no Yaiba: Demon Slayer Package',
+    itemIds: ['frame_kny_nichirin', 'pbanner_kny_hinokami', 'lbanner_kny_water', 'name_kny_crimson', 'dbanner_kny_wisteria'],
+    cost: 6700,
   },
 ];
 

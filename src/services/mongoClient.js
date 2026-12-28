@@ -93,6 +93,10 @@ export function getServerTimestampSentinel() {
   return { __mongoOp: 'serverTimestamp' };
 }
 
+export function getUnsetFieldSentinel() {
+  return { __mongoOp: 'unset' };
+}
+
 const clientTelemetry = {
   httpRequests: 0,
   sessionReads: 0,

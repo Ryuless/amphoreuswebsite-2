@@ -248,7 +248,7 @@ export default function HomePage() {
       <div className="ticker-band" aria-label="Live Community Ticker">
         <div className="ticker-track mono">
           {[...tickerEntries, ...tickerEntries].map((item, idx) => (
-            <span key={`${item}-${idx}`} className="ticker-item">
+            <span key={idx} className="ticker-item">
               <span className="ticker-pip" aria-hidden="true" />
               <span>{item}</span>
             </span>

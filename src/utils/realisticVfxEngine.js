@@ -27,7 +27,11 @@ void main() {
 
 const FRAGMENT_SHADER_SRC = `
 #ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
+#else
+precision mediump float;
+#endif
 #endif
 
 varying vec2 v_uv;
@@ -1017,8 +1021,23 @@ function stepAndDrawParticles(ctx, w, h, dt, time, state, ctrl) {
 
 const activeControllers = new Set();
 let rafId = 0;
+let idleWakeTimerId = 0;
 let lastFrameMs = 0;
-let visibilityBound = false;
+let globalObserversBound = false;
+
+function isAppReducedMotion() {
+  if (typeof document === 'undefined') return false;
+  return document.documentElement?.dataset?.motion === 'reduced';
+}
+
+function isCanvasNearViewport(canvas) {
+  if (!canvas || typeof window === 'undefined' || !canvas.isConnected) return false;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  const vh = window.innerHeight || document.documentElement?.clientHeight || 900;
+  const vw = window.innerWidth || document.documentElement?.clientWidth || 1200;
+  return rect.bottom >= -120 && rect.top <= vh + 120 && rect.right >= -80 && rect.left <= vw + 80;
+}
 
 function globalTick(nowMs) {
   rafId = 0;
@@ -1028,11 +1047,19 @@ function globalTick(nowMs) {
 
   const dt = lastFrameMs ? Math.min(0.05, Math.max(0.008, (nowMs - lastFrameMs) / 1000)) : 0.016;
   lastFrameMs = nowMs;
+  const appReduced = isAppReducedMotion();
 
-  let anyVisible = false;
+  let anyActive = false;
   activeControllers.forEach((ctrl) => {
-    if (!ctrl.inView) return;
-    anyVisible = true;
+    ctrl.reducedMotion = appReduced;
+    if (ctrl.reducedMotion) return;
+
+    ctrl.measureCanvas?.();
+    const visible = isCanvasNearViewport(ctrl.canvas);
+    ctrl.inView = visible;
+    if (!visible) return;
+
+    anyActive = true;
 
     // Throttle passive compact background items slightly to save battery/GPU
     const minInterval = ctrl.compact && ctrl.hoverTarget < 0.1 ? 30 : 14;
@@ -1047,21 +1074,46 @@ function globalTick(nowMs) {
     renderControllerFrame(ctrl, dt, nowMs * 0.001);
   });
 
-  if (anyVisible && activeControllers.size > 0) {
+  if (anyActive && activeControllers.size > 0 && !appReduced) {
     rafId = window.requestAnimationFrame(globalTick);
+  } else if (activeControllers.size > 0 && !appReduced && !idleWakeTimerId) {
+    idleWakeTimerId = window.setTimeout(() => {
+      idleWakeTimerId = 0;
+      ensureSchedulerRunning();
+    }, 260);
   }
 }
 
 function ensureSchedulerRunning() {
-  if (typeof document !== 'undefined' && !visibilityBound) {
-    visibilityBound = true;
+  if (typeof document !== 'undefined' && !globalObserversBound) {
+    globalObserversBound = true;
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && activeControllers.size > 0) {
         lastFrameMs = 0;
         ensureSchedulerRunning();
       }
     });
+    if (typeof window !== 'undefined' && typeof MutationObserver !== 'undefined') {
+      const motionObs = new MutationObserver(() => {
+        const reduced = isAppReducedMotion();
+        activeControllers.forEach((ctrl) => {
+          ctrl.reducedMotion = reduced;
+          ctrl.forceFirstFrame = true;
+          if (reduced) renderControllerFrame(ctrl, 0, 4.25);
+        });
+        if (!reduced && activeControllers.size > 0) {
+          lastFrameMs = 0;
+          ensureSchedulerRunning();
+        }
+      });
+      motionObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
+    }
   }
+  if (idleWakeTimerId) {
+    window.clearTimeout(idleWakeTimerId);
+    idleWakeTimerId = 0;
+  }
+  if (isAppReducedMotion()) return;
   if (!rafId && activeControllers.size > 0 && typeof window !== 'undefined' && !document.hidden) {
     rafId = window.requestAnimationFrame(globalTick);
   }
@@ -1138,14 +1190,12 @@ export function mountRealisticCosmeticCanvas(
   const modeLookup = surfaceKind === 'ring' ? THEME_RING_MODE : THEME_BANNER_MODE;
   if (!(theme in modeLookup)) return () => {};
 
-  const reducedMotion = Boolean(
-    window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
+  const reducedMotion = isAppReducedMotion();
 
   const parentEl =
     surfaceKind === 'ring'
       ? canvas.closest('.cosmetic-avatar-wrap') || canvas.parentElement
-      : canvas.parentElement;
+      : (canvas.parentElement && canvas.parentElement.parentElement) || canvas.parentElement;
 
   const ctrl = {
     canvas,
@@ -1169,73 +1219,81 @@ export function mountRealisticCosmeticCanvas(
     state: null,
     stateW: 0,
     stateH: 0,
+    measureCanvas: null,
   };
 
   const updateCanvasSize = () => {
     const r = canvas.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
     const w = Math.max(24, Math.round(r.width));
     const h = Math.max(24, Math.round(r.height));
-    if (w === ctrl.width && h === ctrl.height && canvas.width === Math.round(w * ctrl.dpr)) return;
+    const targetDpr = Math.min(window.devicePixelRatio || 1, surfaceKind === 'ring' ? 2 : 1.75);
+    if (
+      w === ctrl.width &&
+      h === ctrl.height &&
+      canvas.width === Math.round(w * targetDpr) &&
+      canvas.height === Math.round(h * targetDpr)
+    ) {
+      return;
+    }
     ctrl.width = w;
     ctrl.height = h;
-    ctrl.dpr = Math.min(window.devicePixelRatio || 1, surfaceKind === 'ring' ? 2 : 1.75);
-    canvas.width = Math.round(w * ctrl.dpr);
-    canvas.height = Math.round(h * ctrl.dpr);
+    ctrl.dpr = targetDpr;
+    canvas.width = Math.round(w * targetDpr);
+    canvas.height = Math.round(h * targetDpr);
     ctrl.forceFirstFrame = true;
-    if (reducedMotion) renderControllerFrame(ctrl, 0, 4.25);
+    if (ctrl.reducedMotion) renderControllerFrame(ctrl, 0, 4.25);
   };
+  ctrl.measureCanvas = updateCanvasSize;
 
-  const onPointerMove = (e) => {
+  const applyClientCoords = (clientX, clientY) => {
     if (!parentEl) return;
     const rect = parentEl.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    ctrl.mouseTargetX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    ctrl.mouseTargetY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    ctrl.mouseTargetX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    ctrl.mouseTargetY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
     ctrl.hoverTarget = 1;
   };
 
+  const onPointerMove = (e) => applyClientCoords(e.clientX, e.clientY);
+  const onTouchMove = (e) => {
+    const touch = e.touches?.[0];
+    if (touch) applyClientCoords(touch.clientX, touch.clientY);
+  };
   const onPointerLeave = () => {
     ctrl.hoverTarget = 0;
   };
 
   let resizeObs = null;
   if (typeof window.ResizeObserver !== 'undefined') {
-    resizeObs = new window.ResizeObserver(() => updateCanvasSize());
+    resizeObs = new window.ResizeObserver(() => {
+      updateCanvasSize();
+      ensureSchedulerRunning();
+    });
     resizeObs.observe(canvas);
   }
 
-  let io = null;
-  if (!reducedMotion && typeof window.IntersectionObserver !== 'undefined') {
-    io = new window.IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        ctrl.inView = Boolean(entry?.isIntersecting);
-        if (ctrl.inView) {
-          ctrl.forceFirstFrame = true;
-          ensureSchedulerRunning();
-        }
-      },
-      { rootMargin: '80px' }
-    );
-    io.observe(canvas);
-  }
-
   parentEl?.addEventListener('pointermove', onPointerMove, { passive: true });
+  parentEl?.addEventListener('touchstart', onTouchMove, { passive: true });
+  parentEl?.addEventListener('touchmove', onTouchMove, { passive: true });
   parentEl?.addEventListener('pointerleave', onPointerLeave, { passive: true });
+  parentEl?.addEventListener('touchend', onPointerLeave, { passive: true });
 
   updateCanvasSize();
   renderControllerFrame(ctrl, 0.016, 4.25);
 
+  activeControllers.add(ctrl);
   if (!reducedMotion) {
-    activeControllers.add(ctrl);
     ensureSchedulerRunning();
   }
 
   return () => {
     activeControllers.delete(ctrl);
     resizeObs?.disconnect();
-    io?.disconnect();
     parentEl?.removeEventListener('pointermove', onPointerMove);
+    parentEl?.removeEventListener('touchstart', onTouchMove);
+    parentEl?.removeEventListener('touchmove', onTouchMove);
     parentEl?.removeEventListener('pointerleave', onPointerLeave);
+    parentEl?.removeEventListener('touchend', onPointerLeave);
   };
 }

@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
   Clock,
   Coins,
   Compass,
   Eye,
   Package,
   RotateCcw,
-  Send,
   ShieldAlert,
   Sparkles,
   Store,
@@ -23,6 +21,7 @@ import {
   COSMETIC_GROUPS,
   COSMETIC_PACKAGES,
   COSMETIC_THEME_META,
+  DRAWER_THEMES,
   LEADERBOARD_BANNERS,
   NAME_EFFECTS,
   PROFILE_BANNERS,
@@ -33,6 +32,7 @@ import {
   formatCosmeticTagLine,
   formatShopItemHeading,
   getActiveXpBoostStatus,
+  getDrawerThemeClass,
   getLeaderboardBannerClass,
   getNameEffectClass,
   getProfileBannerClass,
@@ -41,6 +41,7 @@ import {
   resolveShopDiscountedPrice,
 } from '../utils/coinShopHelpers';
 import BannerEffectLayer from '../components/BannerEffectLayer';
+import CitizenDrawerContent from '../components/CitizenDrawerContent';
 import CosmeticAvatar from '../components/CosmeticAvatar';
 import ModalPortal from '../components/ModalPortal';
 import { AnimatedNumber } from '../components/MotionPrimitives';
@@ -61,6 +62,7 @@ const COSMETIC_THEME_FILTERS = [
   { id: 'api', label: 'Tema Api' },
   { id: 'galaksi', label: 'Tema Galaksi' },
   { id: 'soul', label: 'Tema Soul' },
+  { id: 'kny', label: 'Kimetsu no Yaiba' },
   { id: 'non_animasi', label: 'Non-Animasi (Terpisah)' },
   { id: 'classic_anim', label: 'Klasik Beranimasi' },
 ];
@@ -70,6 +72,7 @@ const COSMETIC_LIST_BY_GROUP = {
   profile_banners: PROFILE_BANNERS,
   leaderboard_banners: LEADERBOARD_BANNERS,
   name_effects: NAME_EFFECTS,
+  drawer_themes: DRAWER_THEMES,
 };
 
 function paginateEntries(list, page, pageSize = SHOP_ITEMS_PER_LIST) {
@@ -89,8 +92,10 @@ export default function ShopPage() {
     setAuthModalOpen,
     botConfig,
     leaderboard,
+    getMemberStanding,
+    getMemberAdventurer,
+    getMemberStatus,
     titles,
-    activityStats,
     getTitleById,
     purchaseCoinShopItem,
     equipCosmetic,
@@ -107,11 +112,13 @@ export default function ShopPage() {
   const [cosmeticsPage, setCosmeticsPage] = useState(1);
   const [titlesPage, setTitlesPage] = useState(1);
   const [inspectedPackage, setInspectedPackage] = useState(null);
+  const [detailDrawerTarget, setDetailDrawerTarget] = useState(null);
   const [previewOverride, setPreviewOverride] = useState({
     frame: '',
     profile_banner: '',
     leaderboard_banner: '',
     name_effect: '',
+    drawer_theme: '',
   });
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -293,8 +300,28 @@ export default function ShopPage() {
         previewOverride.leaderboard_banner || myLeaderboard?.equippedLeaderboardBannerId || '',
       equippedNameEffectId:
         previewOverride.name_effect || myLeaderboard?.equippedNameEffectId || '',
+      equippedDrawerThemeId:
+        previewOverride.drawer_theme || myLeaderboard?.equippedDrawerThemeId || '',
     };
   }, [myLeaderboard, currentUser, previewOverride]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (detailDrawerTarget) {
+        setDetailDrawerTarget(null);
+      } else if (inspectedPackage) {
+        setInspectedPackage(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [detailDrawerTarget, inspectedPackage]);
+
+  const openDetailedDrawerPreview = (memberObj, badgeLabel = 'MODE PRATINJAU') => {
+    if (!memberObj) return;
+    setDetailDrawerTarget({ member: memberObj, badgeLabel });
+  };
 
   const hasPreviewChanges = Object.values(previewOverride).some(Boolean);
 
@@ -316,38 +343,6 @@ export default function ShopPage() {
     return '';
   }, [activeDiscounts]);
 
-  const treasuryFeed = useMemo(() => {
-    const feed = Array.isArray(activityStats?.liveFeed) ? activityStats.liveFeed : [];
-    return feed
-      .filter((item) => {
-        const d = String(item?.detail || '');
-        return (
-          d.includes('Treasury') ||
-          d.includes('Scroll') ||
-          d.includes('Tome') ||
-          d.includes('Blessing') ||
-          d.includes('Civic') ||
-          d.includes('Penance') ||
-          d.includes('Basilica') ||
-          d.includes('Alms') ||
-          d.includes('Endowment') ||
-          d.includes('Codex') ||
-          d.includes('Charter') ||
-          d.includes('Continuity') ||
-          d.includes('Resonance Horn') ||
-          d.includes('Rhetoric') ||
-          d.includes('Field Note') ||
-          d.includes('Menukar') ||
-          d.includes('Mengaktifkan') ||
-          d.includes('kosmetik') ||
-          d.includes('Package') ||
-          d.includes('Avatar Frame') ||
-          d.includes('Membeli title')
-        );
-      })
-      .slice(0, 5);
-  }, [activityStats]);
-
   const toggleTryOn = (cosmetic) => {
     setPreviewOverride((prev) => ({
       ...prev,
@@ -356,7 +351,13 @@ export default function ShopPage() {
   };
 
   const tryOnPackage = (targetPkg) => {
-    const nextPatch = { frame: '', profile_banner: '', leaderboard_banner: '', name_effect: '' };
+    const nextPatch = {
+      frame: '',
+      profile_banner: '',
+      leaderboard_banner: '',
+      name_effect: '',
+      drawer_theme: '',
+    };
     targetPkg.itemIds.forEach((id) => {
       const found = ALL_COSMETIC_ITEMS.find((c) => c.id === id);
       if (found) nextPatch[found.cosmeticKind] = found.id;
@@ -395,6 +396,8 @@ export default function ShopPage() {
           inspectedPkgEval.members.find((m) => m.cosmeticKind === 'leaderboard_banner')?.id || '',
         equippedNameEffectId:
           inspectedPkgEval.members.find((m) => m.cosmeticKind === 'name_effect')?.id || '',
+        equippedDrawerThemeId:
+          inspectedPkgEval.members.find((m) => m.cosmeticKind === 'drawer_theme')?.id || '',
       }
     : null;
 
@@ -446,10 +449,6 @@ export default function ShopPage() {
               </div>
             )}
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '14px' }}>
-              <button type="button" className="action-primary" onClick={() => navigate('transfer')}>
-                <Send size={14} />
-                <span>Transfer Coins</span>
-              </button>
               <button type="button" className="action-outline" onClick={() => navigate('guild')}>
                 <Compass size={14} />
                 <span>Adventurer Guild</span>
@@ -881,6 +880,7 @@ export default function ShopPage() {
                         profile_banner: '',
                         leaderboard_banner: '',
                         name_effect: '',
+                        drawer_theme: '',
                       })
                     }
                   >
@@ -969,6 +969,59 @@ export default function ShopPage() {
                     <div className="mono" style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-cobalt)' }}>
                       {(previewMember.xp || 2400).toLocaleString()} XP
                     </div>
+                  </div>
+                </div>
+
+                <div
+                  className={`cosmetic-stage-card cosmetic-drawer-preview cosmetic-drawer-clickable ${getDrawerThemeClass(previewMember)}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Klik untuk membuka pratinjau Citizen Drawer lebih detail"
+                  onMouseMove={handleInteractiveBannerPointerMove}
+                  onClick={() =>
+                    openDetailedDrawerPreview(
+                      previewMember,
+                      previewOverride.drawer_theme ? 'PRATINJAU STUDIO' : 'DRAWER STUDIO'
+                    )
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openDetailedDrawerPreview(
+                        previewMember,
+                        previewOverride.drawer_theme ? 'PRATINJAU STUDIO' : 'DRAWER STUDIO'
+                      );
+                    }
+                  }}
+                  style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '20px 22px' }}
+                >
+                  <BannerEffectLayer member={previewMember} surface="drawer" compact />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px', flexWrap: 'wrap' }}>
+                    <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
+                      PRATINJAU CITIZEN DRAWER
+                    </span>
+                    <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-bronze)', fontWeight: 700 }}>
+                      {previewOverride.drawer_theme ? 'MODE PRATINJAU · ' : ''}Klik Detail &rarr;
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <CosmeticAvatar
+                      member={previewMember}
+                      alt={previewMember.displayName}
+                      size={44}
+                    />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <strong className={getNameEffectClass(previewMember)} style={{ display: 'block', fontSize: '1.08rem', lineHeight: 1.15 }}>
+                        {previewMember.displayName}
+                      </strong>
+                      <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                        @{previewMember.username} · {previewMember.xp?.toLocaleString() || '2,400'} XP
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ marginTop: '12px', borderTop: '1px solid var(--rule-hairline)', paddingTop: '8px', display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem' }}>
+                    <span style={{ color: 'var(--ink-muted)' }}>Amphoreus Coins</span>
+                    <strong className="mono">{(previewMember.coins ?? 250).toLocaleString()} Coins</strong>
                   </div>
                 </div>
               </div>
@@ -1120,6 +1173,32 @@ export default function ShopPage() {
                           >
                             Abc
                           </span>
+                        )}
+
+                        {grp.kind === 'drawer_theme' && (
+                          <button
+                            type="button"
+                            className={`cosmetic-drawer-preview cosmetic-drawer-clickable ${cos.cssClass}`}
+                            onMouseMove={cos.interactive ? handleInteractiveBannerPointerMove : undefined}
+                            onClick={() =>
+                              openDetailedDrawerPreview(
+                                { ...previewMember, equippedDrawerThemeId: cos.id },
+                                cos.name
+                              )
+                            }
+                            aria-label={`Buka pratinjau penuh ${cos.name}`}
+                            title={`Klik untuk membuka pratinjau lengkap ${cos.name}`}
+                            style={{
+                              width: '82px',
+                              height: '46px',
+                              borderRadius: '8px',
+                              padding: 0,
+                              display: 'block',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <BannerEffectLayer bannerId={cos.id} surface="drawer" compact />
+                          </button>
                         )}
 
                         <div style={{ minWidth: 0 }}>
@@ -1362,82 +1441,6 @@ export default function ShopPage() {
         </section>
       )}
 
-      {/* Band Bottom: Recent Treasury Purchases & Cross-Link to Transfer Page */}
-      <section className="band-deep">
-        <div
-          className="wrap"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
-            gap: '42px',
-          }}
-        >
-          <div>
-            <h2 className="section-title">Belanja dari Discord</h2>
-            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.92rem', lineHeight: 1.65, marginTop: '10px' }}>
-              Seluruh 20 item utilitas, 3 Paket Kosmetik Tema (Api, Galaksi, Soul), 30 kosmetik satuan, serta
-              Title Marketplace juga bisa dibeli via Discord Bot dengan <code>/shop buy</code> autocomplete.
-            </p>
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '18px' }}>
-              <button type="button" className="action-primary" onClick={() => navigate('transfer')}>
-                <span>Buka Halaman Transfer Coins</span>
-                <ArrowRight size={14} />
-              </button>
-              <button type="button" className="action-outline" onClick={() => navigate('guild')}>
-                <span>Kembali ke Guild</span>
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <h2 className="section-title" style={{ marginBottom: '14px' }}>
-              Aktivitas Treasury Terbaru
-            </h2>
-            {treasuryFeed.length === 0 ? (
-              <p style={{ color: 'var(--ink-muted)', fontSize: '0.88rem', padding: '12px 0' }}>
-                Belum ada catatan pembelian item Treasury di log terbaru.
-              </p>
-            ) : (
-              <div className="stream-list">
-                {treasuryFeed.map((entry, idx) => (
-                  <div
-                    key={entry.id || `${entry.actor}-${idx}`}
-                    className="stream-row"
-                    style={{
-                      padding: '12px 0',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '12px',
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <strong style={{ fontSize: '0.95rem' }}>{entry.actor || 'Citizen'}</strong>
-                      <p style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)', marginTop: '2px' }}>
-                        {entry.detail}
-                      </p>
-                    </div>
-                    {entry.metric && (
-                      <span
-                        className="mono"
-                        style={{
-                          fontSize: '0.74rem',
-                          fontWeight: 700,
-                          color: 'var(--accent-bronze)',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {entry.metric}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
       {/* Interactive Package Detail & Preview Modal */}
       {inspectedPackage && inspectedPkgEval && inspectedPkgPreviewMember && (
         <ModalPortal>
@@ -1552,6 +1555,49 @@ export default function ShopPage() {
                     </span>
                   </div>
                 </div>
+
+                <div
+                  className={`cosmetic-stage-card cosmetic-drawer-preview cosmetic-drawer-clickable ${getDrawerThemeClass(inspectedPkgPreviewMember)}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Klik untuk membuka pratinjau Citizen Drawer package secara penuh"
+                  onMouseMove={handleInteractiveBannerPointerMove}
+                  onClick={() =>
+                    openDetailedDrawerPreview(inspectedPkgPreviewMember, inspectedPackage.name)
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openDetailedDrawerPreview(inspectedPkgPreviewMember, inspectedPackage.name);
+                    }
+                  }}
+                  style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+                >
+                  <BannerEffectLayer member={inspectedPkgPreviewMember} surface="drawer" compact />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+                    <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--ink-muted)' }}>
+                      PRATINJAU CITIZEN DRAWER
+                    </span>
+                    <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-bronze)', fontWeight: 700 }}>
+                      Klik Detail &rarr;
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <CosmeticAvatar
+                      member={inspectedPkgPreviewMember}
+                      alt={inspectedPkgPreviewMember.displayName}
+                      size={40}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <strong className={getNameEffectClass(inspectedPkgPreviewMember)} style={{ display: 'block', fontSize: '1rem' }}>
+                        {inspectedPkgPreviewMember.displayName}
+                      </strong>
+                      <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                        Panel Detail Warga · {(inspectedPkgPreviewMember.xp || 2400).toLocaleString()} XP
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* All Included Cosmetics List */}
@@ -1640,6 +1686,31 @@ export default function ShopPage() {
                             >
                               Abc
                             </span>
+                          )}
+                          {m.cosmeticKind === 'drawer_theme' && (
+                            <button
+                              type="button"
+                              className={`cosmetic-drawer-preview cosmetic-drawer-clickable ${m.cssClass}`}
+                              onMouseMove={m.interactive ? handleInteractiveBannerPointerMove : undefined}
+                              onClick={() =>
+                                openDetailedDrawerPreview(
+                                  { ...inspectedPkgPreviewMember, equippedDrawerThemeId: m.id },
+                                  m.name
+                                )
+                              }
+                              aria-label={`Buka pratinjau penuh ${m.name}`}
+                              title={`Klik untuk membuka pratinjau lengkap ${m.name}`}
+                              style={{
+                                width: '72px',
+                                height: '38px',
+                                borderRadius: '7px',
+                                padding: 0,
+                                display: 'block',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <BannerEffectLayer bannerId={m.id} surface="drawer" compact />
+                            </button>
                           )}
 
                           <div style={{ minWidth: 0 }}>
@@ -1760,6 +1831,47 @@ export default function ShopPage() {
                 </div>
               </div>
             </div>
+          </div>
+        </ModalPortal>
+      )}
+      {detailDrawerTarget && (
+        <ModalPortal>
+          <div
+            className="scrim-backdrop is-preview-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pratinjau Penuh Citizen Drawer"
+            onClick={() => setDetailDrawerTarget(null)}
+          >
+            <CitizenDrawerContent
+              isPreview
+              member={detailDrawerTarget.member}
+              standing={
+                detailDrawerTarget.member?.discordId
+                  ? getMemberStanding(
+                      detailDrawerTarget.member.discordId,
+                      detailDrawerTarget.member.username
+                    )
+                  : { combinedRank: 1, levelRank: 1, chatRank: 1, voiceRank: 1 }
+              }
+              adventurer={
+                detailDrawerTarget.member?.discordId
+                  ? getMemberAdventurer(
+                      detailDrawerTarget.member.discordId,
+                      detailDrawerTarget.member.username
+                    )
+                  : null
+              }
+              titleObj={getTitleById(detailDrawerTarget.member?.equippedTitleId)}
+              memberStatus={
+                detailDrawerTarget.member?.discordId
+                  ? getMemberStatus(detailDrawerTarget.member.discordId)
+                  : null
+              }
+              previewBadgeLabel={detailDrawerTarget.badgeLabel}
+              showBioPreview
+              onClose={() => setDetailDrawerTarget(null)}
+            />
           </div>
         </ModalPortal>
       )}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, ArrowRight, CheckCircle2, Gauge, Layers, Radio, RefreshCw, WifiOff } from 'lucide-react';
+import { Activity, CheckCircle2, Gauge, Layers, Radio, WifiOff } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import AmphoreusLogo from './AmphoreusLogo';
 
@@ -53,7 +53,6 @@ export default function NetworkLoadingScene() {
     hydrationState,
     networkSceneOpen,
     dismissNetworkScene,
-    refreshNetworkTelemetry,
     databaseEnabled,
     theme,
   } = useAmphoreus();
@@ -62,9 +61,7 @@ export default function NetworkLoadingScene() {
     () => typeof document === 'undefined' || document.readyState === 'complete'
   );
   const [visualPct, setVisualPct] = useState(8);
-  const [allowSkip, setAllowSkip] = useState(false);
   const [exiting, setExiting] = useState(false);
-  const [probing, setProbing] = useState(false);
 
   const primaryWaveRef = useRef(null);
   const secondaryWaveRef = useRef(null);
@@ -131,10 +128,6 @@ export default function NetworkLoadingScene() {
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    const skipTimer = window.setTimeout(() => {
-      setAllowSkip(true);
-    }, 1700);
 
     const beginExit = () => {
       if (latestRef.current.exiting) return;
@@ -210,7 +203,6 @@ export default function NetworkLoadingScene() {
     rafId = window.requestAnimationFrame(step);
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
-      window.clearTimeout(skipTimer);
       if (exitTimer) window.clearTimeout(exitTimer);
     };
   }, [networkSceneOpen, dismissNetworkScene]);
@@ -237,16 +229,6 @@ export default function NetworkLoadingScene() {
       : networkTelemetry?.probeSource === 'navigator'
         ? 'DEVICE LINK API'
         : 'TIMING ESTIMATE';
-
-  const handleManualReprobe = async () => {
-    if (probing || typeof refreshNetworkTelemetry !== 'function') return;
-    setProbing(true);
-    try {
-      await refreshNetworkTelemetry();
-    } finally {
-      window.setTimeout(() => setProbing(false), 320);
-    }
-  };
 
   const totalStreams = Math.max(1, Number(hydrationState.totalStreams) || 7);
   const hydratedCount = Math.min(totalStreams, Math.max(0, Number(hydrationState.hydratedCount) || 0));
@@ -342,34 +324,6 @@ export default function NetworkLoadingScene() {
                 <strong className="loading-metric-val mono">{probeLabel}</strong>
               </div>
             </div>
-          </div>
-
-          <div className="loading-masthead-actions">
-            <button
-              type="button"
-              className={`loading-probe-btn ${probing ? 'is-probing' : ''}`}
-              onClick={handleManualReprobe}
-              disabled={probing}
-              aria-label="Uji ulang kecepatan jaringan"
-              title="Ukur ulang kecepatan jaringan"
-            >
-              <RefreshCw size={12} aria-hidden="true" className="loading-probe-icon" />
-              <span>{probing ? 'Mengukur...' : 'Uji Ulang'}</span>
-            </button>
-
-            {allowSkip && (
-              <button
-                type="button"
-                className="loading-skip-btn"
-                onClick={() => {
-                  setExiting(true);
-                  window.setTimeout(dismissNetworkScene, 280);
-                }}
-              >
-                <span>Masuk</span>
-                <ArrowRight size={13} aria-hidden="true" />
-              </button>
-            )}
           </div>
         </header>
 

@@ -431,6 +431,135 @@ function compileMergeUpdate(input, prefix = '', ops = { $set: {}, $inc: {}, $uns
   return ops;
 }
 
+const DISALLOWED_MERGE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function buildMergeUpdateDoc(ops, setOnInsert = {}) {
+  const updateDoc = {};
+  if (ops?.$set && Object.keys(ops.$set).length > 0) updateDoc.$set = ops.$set;
+  if (ops?.$inc && Object.keys(ops.$inc).length > 0) updateDoc.$inc = ops.$inc;
+  if (ops?.$unset && Object.keys(ops.$unset).length > 0) updateDoc.$unset = ops.$unset;
+  if (setOnInsert && Object.keys(setOnInsert).length > 0) updateDoc.$setOnInsert = setOnInsert;
+  return updateDoc;
+}
+
+function isNonObjectParentError(err) {
+  if (!err) return false;
+  if (err.code === 9 || err.code === 28) return true;
+  const msg = String(err.message || '');
+  return (
+    /Cannot create field .* in element/i.test(msg) ||
+    /PathNotViable/i.test(msg) ||
+    /Updating the path .* would create a conflict/i.test(msg)
+  );
+}
+
+function setNestedPlainValue(rootObj, parts, value) {
+  let cursor = rootObj;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    const seg = parts[i];
+    if (DISALLOWED_MERGE_KEYS.has(seg)) return;
+    if (!isPlainObject(cursor[seg])) {
+      cursor[seg] = {};
+    }
+    cursor = cursor[seg];
+  }
+  const leaf = parts[parts.length - 1];
+  if (!DISALLOWED_MERGE_KEYS.has(leaf)) {
+    cursor[leaf] = value;
+  }
+}
+
+function findNonObjectAncestorPrefix(existingDoc, parts) {
+  if (!isPlainObject(existingDoc) || parts.length <= 1) return null;
+  let cursor = existingDoc;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    const seg = parts[i];
+    if (DISALLOWED_MERGE_KEYS.has(seg)) return null;
+    if (!Object.prototype.hasOwnProperty.call(cursor, seg)) {
+      return null;
+    }
+    const next = cursor[seg];
+    if (Array.isArray(next)) {
+      const nextSeg = parts[i + 1];
+      if (/^\d+$/.test(nextSeg) && i + 1 < parts.length - 1) {
+        cursor = next;
+        continue;
+      }
+      return null;
+    }
+    if (!isPlainObject(next)) {
+      return parts.slice(0, i + 1);
+    }
+    cursor = next;
+  }
+  return null;
+}
+
+function collapseNonObjectAncestors(ops, existingDoc) {
+  const nextOps = {
+    $set: { ...(ops?.$set || {}) },
+    $inc: { ...(ops?.$inc || {}) },
+    $unset: { ...(ops?.$unset || {}) },
+  };
+  const collapsedRoots = {};
+  let changed = false;
+
+  const processBucket = (bucketName) => {
+    for (const [dotPath, value] of Object.entries(nextOps[bucketName])) {
+      const parts = dotPath.split('.');
+      const ancestorParts = findNonObjectAncestorPrefix(existingDoc, parts);
+      if (!ancestorParts) continue;
+      changed = true;
+      delete nextOps[bucketName][dotPath];
+      if (bucketName === '$unset') continue;
+      const ancestorKey = ancestorParts.join('.');
+      if (!collapsedRoots[ancestorKey]) {
+        collapsedRoots[ancestorKey] = isPlainObject(nextOps.$set[ancestorKey])
+          ? { ...nextOps.$set[ancestorKey] }
+          : {};
+      }
+      const subParts = parts.slice(ancestorParts.length);
+      const resolvedVal = bucketName === '$inc' ? Number(value) || 0 : value;
+      setNestedPlainValue(collapsedRoots[ancestorKey], subParts, resolvedVal);
+    }
+  };
+
+  processBucket('$set');
+  processBucket('$inc');
+  processBucket('$unset');
+
+  for (const [ancestorKey, treeVal] of Object.entries(collapsedRoots)) {
+    nextOps.$set[ancestorKey] = treeVal;
+  }
+
+  return { ops: nextOps, changed };
+}
+
+/**
+ * Executes a dot-notation merge update and recovers when an existing parent field
+ * in MongoDB is null or non-object by collapsing affected subpaths into a whole-object $set.
+ */
+async function executeSafeMergeUpdate(collection, docId, ops, setOnInsert = {}, upsert = false) {
+  const updateDoc = buildMergeUpdateDoc(ops, setOnInsert);
+  if (Object.keys(updateDoc).length === 0) return;
+
+  const options = upsert ? { upsert: true } : {};
+  try {
+    await collection.updateOne({ _id: docId }, updateDoc, options);
+  } catch (err) {
+    if (!isNonObjectParentError(err)) throw err;
+    const existingDoc = await collection.findOne({ _id: docId });
+    if (!existingDoc) throw err;
+
+    const { ops: safeOps, changed } = collapseNonObjectAncestors(ops, existingDoc);
+    if (!changed) throw err;
+
+    const safeUpdateDoc = buildMergeUpdateDoc(safeOps, setOnInsert);
+    if (Object.keys(safeUpdateDoc).length === 0) return;
+    await collection.updateOne({ _id: docId }, safeUpdateDoc, options);
+  }
+}
+
 function normalizeDoc(raw) {
   if (!raw) return null;
   const copy = { ...raw };
@@ -1184,12 +1313,7 @@ export default async function handler(req, res) {
         }
       }
 
-      const updateDoc = {};
-      if (Object.keys(ops.$set).length > 0) updateDoc.$set = ops.$set;
-      if (Object.keys(ops.$inc).length > 0) updateDoc.$inc = ops.$inc;
-      if (Object.keys(ops.$unset).length > 0) updateDoc.$unset = ops.$unset;
-      if (Object.keys(setOnInsert).length > 0) updateDoc.$setOnInsert = setOnInsert;
-      await database.collection(colName).updateOne({ _id: docId }, updateDoc, { upsert: true });
+      await executeSafeMergeUpdate(database.collection(colName), docId, ops, setOnInsert, true);
       invalidateQueryCache(colName);
       if (!(colName === 'system' && docId === 'dbMetrics')) {
         recordWebDbOp({ kind: 'write', collectionName: colName, opName: 'set', count: 1, latencyMs: Date.now() - qt0 });
@@ -1212,11 +1336,7 @@ export default async function handler(req, res) {
       ops.$set.id = docId;
       ops.$set._serverSyncedAt = nowIso;
       ops.$set._syncedMs = Date.now();
-      const updateDoc = {};
-      if (Object.keys(ops.$set).length > 0) updateDoc.$set = ops.$set;
-      if (Object.keys(ops.$inc).length > 0) updateDoc.$inc = ops.$inc;
-      if (Object.keys(ops.$unset).length > 0) updateDoc.$unset = ops.$unset;
-      await database.collection(colName).updateOne({ _id: docId }, updateDoc);
+      await executeSafeMergeUpdate(database.collection(colName), docId, ops, {}, false);
       invalidateQueryCache(colName);
       if (!(colName === 'system' && docId === 'dbMetrics')) {
         recordWebDbOp({ kind: 'write', collectionName: colName, opName: 'update', count: 1, latencyMs: Date.now() - qt0 });

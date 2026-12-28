@@ -378,10 +378,11 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
                   setOpen(false);
                   openProfilePage(currentUser.discordId, 'overview');
                 }}
+                title="Buka Profile Page"
               >
                 <span className="profile-dd-link-main">
                   <User size={14} color="var(--accent-cobalt)" aria-hidden="true" />
-                  <span>Profile Page</span>
+                  <span>Profile</span>
                 </span>
                 {!isGuildRegistered ? (
                   <Lock size={11} className="profile-dd-link-meta" aria-label="Terkunci" />
@@ -419,10 +420,11 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
                   setOpen(false);
                   navigate('shop');
                 }}
+                title="Buka Treasury Shop"
               >
                 <span className="profile-dd-link-main">
                   <Store size={14} color="var(--accent-bronze)" aria-hidden="true" />
-                  <span>Treasury Shop</span>
+                  <span>Shop</span>
                 </span>
                 {!isGuildRegistered ? (
                   <Lock size={11} className="profile-dd-link-meta" aria-label="Terkunci" />
@@ -440,10 +442,11 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
                   setOpen(false);
                   navigate('transfer');
                 }}
+                title="Buka Transfer Coins"
               >
                 <span className="profile-dd-link-main">
                   <Send size={14} color="var(--accent-laurel)" aria-hidden="true" />
-                  <span>Transfer Coins</span>
+                  <span>Transfer</span>
                 </span>
                 {!isGuildRegistered && (
                   <Lock size={11} className="profile-dd-link-meta" aria-label="Terkunci" />
@@ -457,10 +460,11 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
                   setOpen(false);
                   navigate('games-connection');
                 }}
+                title="Buka Linked Games"
               >
                 <span className="profile-dd-link-main">
                   <Gamepad2 size={14} color="var(--accent-laurel)" aria-hidden="true" />
-                  <span>Linked Games</span>
+                  <span>My Games</span>
                 </span>
                 {!isGuildRegistered ? (
                   <Lock size={11} className="profile-dd-link-meta" aria-label="Terkunci" />
@@ -476,10 +480,11 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
                   setOpen(false);
                   navigate('wiki');
                 }}
+                title="Buka Wiki & Panduan"
               >
                 <span className="profile-dd-link-main">
                   <BookOpen size={14} color="var(--accent-bronze)" aria-hidden="true" />
-                  <span>Wiki &amp; Panduan</span>
+                  <span>Wiki</span>
                 </span>
                 {!isGuildRegistered && (
                   <Lock size={11} className="profile-dd-link-meta" aria-label="Terkunci" />

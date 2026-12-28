@@ -78,7 +78,7 @@ export default function ShopDiscountAdminPanel() {
       targetKind: 'package',
       groupLabel: `Package · ${pkg.theme}`,
       name: pkg.name,
-      tierLabel: 'Bundel 4 Kosmetik',
+      tierLabel: `Bundel ${pkg.itemIds.length} Kosmetik`,
       baseCost: pkg.cost,
     }));
     return [...pkgs, ...cosmetics, ...items];
