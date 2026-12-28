@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Amphoreus Universe</string>
+    <string name="splash_subtitle">Menghubungkan ke portal komunitas…</string>
+    <string name="offline_title">Koneksi Terputus</string>
+    <string name="offline_desc">Tidak dapat menjangkau server Amphoreus Universe. Periksa koneksi internet Anda lalu coba lagi.</string>
+    <string name="btn_reload">Muat Ulang</string>
+    <string name="back_exit_hint">Tekan kembali sekali lagi untuk keluar</string>
+    <string name="chooser_image_title">Pilih Berkas</string>
+</resources>

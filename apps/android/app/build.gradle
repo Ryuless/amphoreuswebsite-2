@@ -1,0 +1,64 @@
+plugins {
+    id "com.android.application"
+}
+
+def releaseStoreFile = findProperty("AMPHOREUS_KEYSTORE_PATH") ?: System.getenv("AMPHOREUS_KEYSTORE_PATH")
+def releaseStorePassword = findProperty("AMPHOREUS_KEYSTORE_PASSWORD") ?: System.getenv("AMPHOREUS_KEYSTORE_PASSWORD")
+def releaseKeyAlias = findProperty("AMPHOREUS_KEY_ALIAS") ?: System.getenv("AMPHOREUS_KEY_ALIAS")
+def releaseKeyPassword = findProperty("AMPHOREUS_KEY_PASSWORD") ?: System.getenv("AMPHOREUS_KEY_PASSWORD")
+def hasReleaseSigning = releaseStoreFile && file(releaseStoreFile).exists() && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
+android {
+    namespace "com.amphoreus.universe"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.amphoreus.universe"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation platform("org.jetbrains.kotlin:kotlin-bom:1.8.22")
+    implementation "androidx.appcompat:appcompat:1.7.0"
+    implementation "androidx.activity:activity:1.9.3"
+    implementation "androidx.core:core:1.15.0"
+}

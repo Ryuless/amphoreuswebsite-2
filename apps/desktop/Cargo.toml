@@ -1,0 +1,20 @@
+[package]
+name = "amphoreus-universe"
+version = "1.0.0"
+edition = "2024"
+description = "Amphoreus Universe Desktop Client (WebView2)"
+
+[dependencies]
+wry = "0.58.2"
+tao = "0.38.0"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell"] }
+
+[build-dependencies]
+winresource = "0.1.34"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "z"
