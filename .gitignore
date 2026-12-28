@@ -24,6 +24,12 @@ dist
 dist-ssr
 *.local
 
+# Native app build intermediates
+apps/**/.gradle
+apps/**/build
+apps/**/target
+apps/**/local.properties
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
