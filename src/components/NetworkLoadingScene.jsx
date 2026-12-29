@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, CheckCircle2, Gauge, Layers, Radio, WifiOff } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import AmphoreusLogo from './AmphoreusLogo';
+
+const EMPTY_MEDIA_PROGRESS = { loaded: 0, total: 0 };
 
 function SignalStrengthBars({ level = 3, online = true, accent = 'var(--accent-cobalt)' }) {
   if (!online) {
@@ -54,14 +56,30 @@ export default function NetworkLoadingScene() {
     networkSceneOpen,
     dismissNetworkScene,
     databaseEnabled,
+    databaseError,
     theme,
   } = useAmphoreus();
 
-  const [assetsReady, setAssetsReady] = useState(
-    () => typeof document === 'undefined' || document.readyState === 'complete'
+  const dataTotalGroups = Math.max(1, Number(hydrationState.dataTotalGroups) || 6);
+  const dataGroupsCount = Math.min(
+    dataTotalGroups,
+    Math.max(0, Number(hydrationState.dataGroupsCount ?? hydrationState.hydratedCount) || 0)
   );
-  const [visualPct, setVisualPct] = useState(8);
+  const oauthReady = hydrationState.oauthReady !== false;
+  const dataReady =
+    (!databaseEnabled || (Boolean(hydrationState.bridgeReady) && dataGroupsCount >= dataTotalGroups)) &&
+    oauthReady;
+
+  const [mediaProgress, setMediaProgress] = useState({ loaded: 0, total: 0 });
+  const [webContentReady, setWebContentReady] = useState(false);
+  const [visualPct, setVisualPct] = useState(2);
   const [exiting, setExiting] = useState(false);
+
+  const effectiveWebContentReady = dataReady && webContentReady;
+  const effectiveMediaProgress = useMemo(
+    () => (dataReady ? mediaProgress : EMPTY_MEDIA_PROGRESS),
+    [dataReady, mediaProgress]
+  );
 
   const primaryWaveRef = useRef(null);
   const secondaryWaveRef = useRef(null);
@@ -70,7 +88,10 @@ export default function NetworkLoadingScene() {
   const latestRef = useRef({
     networkTelemetry,
     hydrationState,
-    assetsReady,
+    dataGroupsCount,
+    dataReady,
+    webContentReady: effectiveWebContentReady,
+    mediaProgress: effectiveMediaProgress,
     exiting,
     databaseEnabled,
   });
@@ -79,41 +100,158 @@ export default function NetworkLoadingScene() {
     latestRef.current = {
       networkTelemetry,
       hydrationState,
-      assetsReady,
+      dataGroupsCount,
+      dataReady,
+      webContentReady: effectiveWebContentReady,
+      mediaProgress: effectiveMediaProgress,
       exiting,
       databaseEnabled,
     };
-  }, [networkTelemetry, hydrationState, assetsReady, exiting, databaseEnabled]);
+  }, [
+    networkTelemetry,
+    hydrationState,
+    dataGroupsCount,
+    dataReady,
+    effectiveWebContentReady,
+    effectiveMediaProgress,
+    exiting,
+    databaseEnabled,
+  ]);
 
-  // Real font & DOM asset readiness check
+  // Step 7: Real DOM, fonts & rendered website images readiness (never settles until page content is loaded)
   useEffect(() => {
-    let active = true;
-    const markAssets = () => {
-      if (active) setAssetsReady(true);
-    };
+    if (!networkSceneOpen || !dataReady) return undefined;
 
-    const fontPromise =
-      typeof document !== 'undefined' && document.fonts?.ready
-        ? document.fonts.ready.catch(() => {})
-        : Promise.resolve();
+    let cancelled = false;
+    const cleanups = [];
 
-    fontPromise.then(() => {
-      if (typeof document === 'undefined' || document.readyState === 'complete') {
-        markAssets();
-      } else {
-        window.addEventListener('load', markAssets, { once: true });
+    const waitNextFrame = () =>
+      new Promise((resolve) => {
+        const id = window.requestAnimationFrame(() => resolve());
+        cleanups.push(() => window.cancelAnimationFrame(id));
+      });
+
+    const waitDocumentComplete = () =>
+      new Promise((resolve) => {
+        if (typeof document === 'undefined' || document.readyState === 'complete') {
+          resolve();
+          return;
+        }
+        const onLoad = () => resolve();
+        window.addEventListener('load', onLoad, { once: true });
+        cleanups.push(() => window.removeEventListener('load', onLoad));
+      });
+
+    const waitSingleImage = (img) =>
+      new Promise((resolve) => {
+        if (img.complete) {
+          if (img.naturalWidth > 0 && typeof img.decode === 'function') {
+            img.decode().catch(() => {}).finally(resolve);
+          } else {
+            resolve();
+          }
+          return;
+        }
+        let finished = false;
+        let stuckTimer = null;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          if (stuckTimer) window.clearTimeout(stuckTimer);
+          img.removeEventListener('load', onLoad);
+          img.removeEventListener('error', onError);
+          resolve();
+        };
+        const onLoad = () => {
+          if (img.naturalWidth > 0 && typeof img.decode === 'function') {
+            img.decode().catch(() => {}).finally(done);
+          } else {
+            done();
+          }
+        };
+        const onError = () => done();
+        img.addEventListener('load', onLoad, { once: true });
+        img.addEventListener('error', onError, { once: true });
+        // Safeguard only for an unresponsive external host silently dropping packets
+        stuckTimer = window.setTimeout(done, 15000);
+        cleanups.push(() => {
+          if (stuckTimer) window.clearTimeout(stuckTimer);
+          img.removeEventListener('load', onLoad);
+          img.removeEventListener('error', onError);
+        });
+      });
+
+    const verifyAllWebContent = async () => {
+      await waitDocumentComplete();
+      if (cancelled) return;
+
+      if (typeof document !== 'undefined' && document.fonts?.ready) {
+        await document.fonts.ready.catch(() => {});
       }
-    });
+      if (cancelled) return;
 
-    const fallbackAssetTimer = window.setTimeout(markAssets, 1600);
-    return () => {
-      active = false;
-      window.clearTimeout(fallbackAssetTimer);
-      window.removeEventListener('load', markAssets);
+      // Allow React 2 animation frames to mount fetched records (avatars, gallery, events)
+      await waitNextFrame();
+      if (cancelled) return;
+      await waitNextFrame();
+      if (cancelled) return;
+
+      for (let pass = 0; pass < 3; pass += 1) {
+        const allImgs = Array.from(document.images || []).filter((img) =>
+          Boolean(img.currentSrc || img.getAttribute('src'))
+        );
+
+        if (allImgs.length === 0) {
+          setMediaProgress({ loaded: 0, total: 0 });
+          break;
+        }
+
+        let loadedCount = allImgs.filter((img) => img.complete).length;
+        setMediaProgress({ loaded: loadedCount, total: allImgs.length });
+
+        const incompleteImgs = allImgs.filter((img) => !img.complete);
+        if (incompleteImgs.length === 0) {
+          await Promise.all(allImgs.map((img) => waitSingleImage(img)));
+          break;
+        }
+
+        await Promise.all(
+          incompleteImgs.map((img) =>
+            waitSingleImage(img).then(() => {
+              if (cancelled) return;
+              loadedCount += 1;
+              setMediaProgress({
+                loaded: Math.min(allImgs.length, loadedCount),
+                total: allImgs.length,
+              });
+            })
+          )
+        );
+
+        if (cancelled) return;
+        await waitNextFrame();
+      }
+
+      if (!cancelled) {
+        setWebContentReady(true);
+      }
     };
-  }, []);
 
-  // Main network-calibrated waveform + readiness progression loop
+    verifyAllWebContent();
+
+    return () => {
+      cancelled = true;
+      cleanups.forEach((fn) => {
+        try {
+          fn();
+        } catch {
+          // Ignore
+        }
+      });
+    };
+  }, [networkSceneOpen, dataReady]);
+
+  // Main network-calibrated waveform + strict realtime progress loop
   useEffect(() => {
     if (!networkSceneOpen) return undefined;
 
@@ -121,7 +259,8 @@ export default function NetworkLoadingScene() {
     let exitTimer = null;
     let lastTs = performance.now();
     const mountedAt = lastTs;
-    let progress = 8;
+    let reached100At = null;
+    let progress = 2;
     let phase = 0;
 
     const prefersReducedMotion =
@@ -143,7 +282,6 @@ export default function NetworkLoadingScene() {
       const elapsedMs = now - mountedAt;
       const snap = latestRef.current;
       const tel = snap.networkTelemetry;
-      const hyd = snap.hydrationState;
 
       // Update live harmonic SVG waveform paths via DOM refs (zero React re-renders per frame)
       const speedFactor = tel?.speedFactor ?? 1;
@@ -152,7 +290,7 @@ export default function NetworkLoadingScene() {
       phase += dt * waveVelocity;
 
       const cyclesPrimary = tel?.tierKey === 'fiber' ? 3.2 : tel?.tierKey === '2g' ? 1.5 : 2.3;
-      const ampPrimary = (tel?.online === false ? 5 : 16 * ampScale);
+      const ampPrimary = tel?.online === false ? 5 : 16 * ampScale;
 
       if (primaryWaveRef.current) {
         primaryWaveRef.current.setAttribute('d', buildHarmonicPath(phase, ampPrimary, cyclesPrimary, 56));
@@ -170,31 +308,36 @@ export default function NetworkLoadingScene() {
         );
       }
 
-      // Compute true readiness target from network link + assets + MongoDB hydration
-      const netShare = tel?.probeSource === 'live-probe' ? 22 : 15;
-      const assetShare = snap.assetsReady ? 20 : Math.min(18, (elapsedMs / 900) * 18);
-      const streamRatio = hyd.totalStreams > 0 ? hyd.hydratedCount / hyd.totalStreams : 1;
-      const dbShare = snap.databaseEnabled ? streamRatio * 58 : 58;
-      const timedGraceReady = elapsedMs >= (tel?.maxWaitMs ?? 5600);
+      // Compute realtime readiness strictly from the 6 data groups + Step 7 web content readiness
+      const allReady = snap.dataReady && snap.webContentReady;
+      let targetPct;
 
-      let targetPct = Math.min(100, netShare + assetShare + dbShare);
-      const allReady = (hyd.bridgeReady && snap.assetsReady) || timedGraceReady;
-
-      if (allReady && elapsedMs >= (tel?.minSceneMs ?? 700)) {
+      if (allReady) {
         targetPct = 100;
-      } else if (!allReady) {
-        targetPct = Math.min(94, targetPct);
+      } else {
+        const probeContrib = tel?.probeSource === 'live-probe' ? 3 : 1;
+        const groupsContrib = (snap.dataGroupsCount / 7) * 84;
+        const mediaRatio =
+          snap.mediaProgress.total > 0 ? snap.mediaProgress.loaded / snap.mediaProgress.total : 0.25;
+        const webContentContrib = snap.dataReady ? 6 + mediaRatio * 10 : 0;
+        targetPct = Math.min(98, probeContrib + groupsContrib + webContentContrib);
       }
 
-      const lerpRate = prefersReducedMotion ? 10 : 3.2 * Math.max(0.55, speedFactor);
+      const lerpRate = prefersReducedMotion ? 12 : 4.2 * Math.max(0.6, speedFactor);
       progress = progress + (targetPct - progress) * Math.min(1, dt * lerpRate);
       if (Math.abs(targetPct - progress) < 0.35) progress = targetPct;
 
-      setVisualPct(Math.round(progress));
+      const displayPct = allReady ? Math.min(100, Math.round(progress)) : Math.min(98, Math.round(progress));
+      setVisualPct(displayPct);
 
-      if (allReady && elapsedMs >= (tel?.minSceneMs ?? 700) && progress >= 99) {
-        beginExit();
-        return;
+      if (allReady && displayPct >= 100) {
+        if (reached100At === null) reached100At = now;
+        if (elapsedMs >= (tel?.minSceneMs ?? 550) && now - reached100At >= 280) {
+          beginExit();
+          return;
+        }
+      } else {
+        reached100At = null;
       }
 
       rafId = window.requestAnimationFrame(step);
@@ -230,41 +373,38 @@ export default function NetworkLoadingScene() {
         ? 'DEVICE LINK API'
         : 'TIMING ESTIMATE';
 
-  const totalStreams = Math.max(1, Number(hydrationState.totalStreams) || 7);
-  const hydratedCount = Math.min(totalStreams, Math.max(0, Number(hydrationState.hydratedCount) || 0));
-  const streamPct = Math.round((hydratedCount / totalStreams) * 100);
-  const probeDone = !isOnline || networkTelemetry?.probeSource === 'live-probe' || visualPct >= 28;
-  const streamDone = !databaseEnabled || hydratedCount >= totalStreams;
+  const totalSteps = 7;
+  const completedSteps = Math.min(totalSteps, dataGroupsCount + (effectiveWebContentReady ? 1 : 0));
+  const isComplete = completedSteps >= totalSteps && visualPct >= 100;
   const themeLabel = theme === 'dark' ? 'Eclipse Night' : 'Sunlit Travertine';
 
-  let stageKey = 'calibration';
-  let stageHeadline = !isOnline
-    ? 'Koneksi offline · Memuat mode arsip lokal'
-    : `Mengkalibrasi jaringan · Tempo ${Number(networkTelemetry?.speedFactor ?? 1).toFixed(2)}x (${networkTelemetry?.effectiveLabel || 'Mengukur'})`;
-  let stageDetail = isOnline
-    ? `Orbit ${networkTelemetry?.orbitSeconds || 18}s · Menyesuaikan animasi & prefetch`
-    : 'Menggunakan data arsip lokal sementara';
-
-  if (probeDone && (!assetsReady || visualPct < 52)) {
-    stageKey = 'assets';
-    stageHeadline = assetsReady
-      ? 'Tipografi & lambang terpasang'
-      : 'Menyiapkan font & aset visual...';
-    stageDetail = `Tema aktif: ${themeLabel}`;
-  } else if (probeDone && assetsReady && (!streamDone || visualPct < 96)) {
-    stageKey = 'mongodb';
-    stageHeadline = databaseEnabled
-      ? `Menyinkronkan MongoDB (${hydratedCount}/${totalStreams} koleksi · ${streamPct}%)`
-      : 'Menyiapkan mode preview lokal';
-    stageDetail = databaseEnabled
-      ? 'Memuat status guild, leaderboard, dan konfigurasi'
-      : 'Data lokal siap digunakan';
-  } else if (probeDone && assetsReady && streamDone && visualPct >= 96) {
+  let stageKey = 'data';
+  if (isComplete) {
     stageKey = 'ready';
-    stageHeadline = databaseEnabled
-      ? `Seluruh ${totalStreams} koleksi tersinkron — membuka Amphoreus`
-      : 'Siap — membuka Amphoreus Universe';
-    stageDetail = `Tempo ${Number(networkTelemetry?.speedFactor ?? 1).toFixed(2)}x · ${themeLabel}`;
+  } else if (dataReady && !effectiveWebContentReady) {
+    stageKey = 'assets';
+  }
+
+  const stageHeadline = `Menyiapkan data komunitas (${completedSteps}/${totalSteps})`;
+  let stageDetail = 'Mengkalibrasi koneksi & menyinkronkan data komunitas secara realtime...';
+
+  if (isComplete) {
+    stageDetail =
+      effectiveMediaProgress.total > 0
+        ? `Seluruh data komunitas & ${effectiveMediaProgress.total} konten visual siap · ${themeLabel}`
+        : `Seluruh data komunitas & konten website siap · ${themeLabel}`;
+  } else if (!isOnline) {
+    stageDetail = 'Koneksi jaringan terputus, menunggu sinyal untuk memuat data...';
+  } else if (databaseError && !dataReady) {
+    stageDetail = 'Gangguan koneksi server terdeteksi, menghubungkan ulang secara otomatis...';
+  } else if (!dataReady) {
+    stageDetail =
+      hydrationState.nextPendingLabel || 'Menyinkronkan data komunitas secara realtime...';
+  } else if (!effectiveWebContentReady) {
+    stageDetail =
+      effectiveMediaProgress.total > 0
+        ? `Memuat font & konten visual website (${effectiveMediaProgress.loaded}/${effectiveMediaProgress.total})...`
+        : 'Memverifikasi font dan kesiapan seluruh konten halaman...';
   }
 
   return (
@@ -373,17 +513,17 @@ export default function NetworkLoadingScene() {
               />
             </div>
             <div className="loading-progress-meta mono">
-              <span>Synchronization Progress</span>
+              <span>Sinkronisasi Realtime</span>
               <span style={{ color: accent, fontWeight: 700 }}>{visualPct}%</span>
             </div>
 
-            <div key={stageKey} className="loading-live-stage">
+            <div className="loading-live-stage">
               <div className="loading-live-stage-main">
                 {stageKey === 'ready' ? (
                   <CheckCircle2 size={14} color={accent} aria-hidden="true" />
                 ) : stageKey === 'assets' ? (
                   <Layers size={14} color={accent} aria-hidden="true" />
-                ) : stageKey === 'mongodb' ? (
+                ) : stageKey === 'data' ? (
                   <Radio size={14} color={accent} aria-hidden="true" />
                 ) : (
                   <Activity size={14} color={accent} aria-hidden="true" />

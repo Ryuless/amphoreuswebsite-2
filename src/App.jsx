@@ -2,7 +2,9 @@ import './styles/layout.css';
 import { useEffect } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { AmphoreusProvider, useAmphoreus } from './context/AmphoreusContext';
+import { installGlobalErrorMonitors } from './services/errorMonitor';
 import { installModalScrollLock } from './utils/modalScrollLock';
+import AppErrorBoundary from './components/AppErrorBoundary';
 import HeaderShell from './components/HeaderShell';
 import FooterShell from './components/FooterShell';
 import DiscordAuthModal from './components/DiscordAuthModal';
@@ -40,6 +42,7 @@ function AmphoreusShell() {
   const safePage = isGuildRegistered ? activePage : 'home';
 
   useEffect(() => installModalScrollLock(), []);
+  useEffect(() => installGlobalErrorMonitors(), []);
 
   const renderPage = () => {
     switch (safePage) {
@@ -80,17 +83,18 @@ function AmphoreusShell() {
       <NetworkLoadingScene key={networkSceneCycle} />
       <HeaderShell />
       {databaseError && (
-        <div className="db-alert-banner" role="alert">
+        <div className="db-alert-banner" role="alert" aria-live="assertive">
           <div className="db-alert-inner">
-            <AlertTriangle size={16} className="db-alert-icon" />
-            <div className="db-alert-copy mono">
-              <strong>Koneksi MongoDB Terputus:</strong> {databaseError}
+            <AlertTriangle size={18} className="db-alert-icon" aria-hidden="true" />
+            <div className="db-alert-copy">
+              <strong className="db-alert-title">Koneksi Server Terputus</strong>
+              <span className="db-alert-msg">{databaseError}</span>
             </div>
             <button
               type="button"
               className="db-alert-close"
               onClick={clearDatabaseError}
-              aria-label="Tutup peringatan koneksi database"
+              aria-label="Tutup notifikasi koneksi server"
             >
               <X size={15} />
             </button>
@@ -116,8 +120,10 @@ function AmphoreusShell() {
 
 export default function App() {
   return (
-    <AmphoreusProvider>
-      <AmphoreusShell />
-    </AmphoreusProvider>
+    <AppErrorBoundary>
+      <AmphoreusProvider>
+        <AmphoreusShell />
+      </AmphoreusProvider>
+    </AppErrorBoundary>
   );
 }

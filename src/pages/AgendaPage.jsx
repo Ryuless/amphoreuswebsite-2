@@ -42,8 +42,7 @@ export default function AgendaPage() {
             <h1 className="page-title">Agenda</h1>
           </div>
           <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-            Weekly Discord voice lounges, lore talks, and co-op sessions synchronized via <code>/agenda create</code>.
-            Select any node to view host notes or set a session reminder.
+            Jadwal ngobrol di voice, diskusi bareng, dan sesi mabar mingguan dari <code>/agenda create</code> di Discord. Klik salah satu agenda untuk melihat catatan lengkap atau memasang pengingat.
           </p>
         </div>
       </section>
@@ -140,7 +139,7 @@ export default function AgendaPage() {
                           onClick={(e) => toggleReminder(e, slot)}
                         >
                           {reminded ? <Check size={14} /> : <Bell size={14} />}
-                          <span>{reminded ? 'Reminder Saved' : 'Remind Me'}</span>
+                          <span>{reminded ? 'Pengingat Tersimpan' : 'Ingatkan Saya'}</span>
                         </button>
                       </div>
                     </div>

@@ -30,7 +30,7 @@ export default function CosmeticAvatar({
   member = null,
   frameId = '',
   src = '',
-  alt = 'Citizen',
+  alt = 'Member',
   size = 40,
   borderWidth,
   className = '',

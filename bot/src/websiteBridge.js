@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, GatewayIntentBits } from 'discord.js';
-import { computeLevelFromXp, db, FieldValue, GOD_TIERS, resolveGodTierFromMember } from './db.js';
+import { computeLevelFromXp, db, FieldValue, GOD_TIERS, resolveBotError, resolveGodTierFromMember } from './db.js';
 import {
   EMBED_COLORS,
   applyEmbedSiteMeta,
@@ -1022,6 +1022,7 @@ export function startWebsiteBridge(client) {
 
             if (type === 'SYNC_GUILD') {
               const res = await syncGuildProfiles(client);
+              resolveBotError({ module: 'ProfileSync' });
               const rankRes = await syncAllAdventurerRankRoles(client).catch(() => ({ updated: 0 }));
               await publishStatusHeartbeat(client);
               await publishBotLog(
@@ -1086,6 +1087,7 @@ export function startWebsiteBridge(client) {
 
             if (type === 'CONNECT_GUILD') {
               const res = await syncGuildProfiles(client);
+              resolveBotError({ module: 'ProfileSync' });
               await updateBotConfig({ connected: true });
               await publishStatusHeartbeat(client);
               await publishBotLog(

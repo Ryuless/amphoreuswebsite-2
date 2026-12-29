@@ -1,3 +1,5 @@
+import { recordFrontendError, registerRemoteResolvedHook, resolveFrontendErrors } from './errorMonitor';
+
 const DB_API_ENDPOINT = '/api/db';
 const DB_WRITE_TIMEOUT_MS = 14000;
 const CHAT_POLL_MS = 2500;
@@ -20,7 +22,10 @@ function getSubscriptionIntervalMs(querySpec) {
   }
   if (
     col === 'friendships' ||
-    (col === 'system' && (querySpec?.docId === 'botStatus' || querySpec?.docId === 'activityStats'))
+    (col === 'system' &&
+      (querySpec?.docId === 'botStatus' ||
+        querySpec?.docId === 'activityStats' ||
+        querySpec?.docId === 'errorLogs'))
   ) {
     return LIVE_POLL_MS;
   }
@@ -51,17 +56,17 @@ export function isDatabaseConfigured() {
   return import.meta.env.VITE_DB_MODE !== 'preview';
 }
 
-export function formatDatabaseError(err, fallback = 'Gagal menulis data ke MongoDB.') {
+export function formatDatabaseError(err, fallback = 'Gagal menyimpan data ke server.') {
   const code = String(err?.code || '').toUpperCase();
   const rawMsg = String(err?.message || '');
   if (code === 'MONGODB_NOT_CONFIGURED') {
-    return 'MONGODB_URI belum disetel pada Environment Variables Vercel (Production) atau file .env, lalu lakukan Redeploy.';
+    return 'Konfigurasi database server belum terpasang di environment produksi.';
   }
   if (code === 'WRITE_TIMEOUT') {
-    return 'Server MongoDB tidak merespons konfirmasi dalam 14 detik. Periksa koneksi jaringan atau Atlas IP Access List (0.0.0.0/0).';
+    return 'Server tidak merespons dalam 14 detik. Periksa koneksi jaringan Anda lalu coba lagi.';
   }
   if (rawMsg.includes('ERR_SSL_TLSV1_ALERT') || rawMsg.includes('Server selection timed out')) {
-    return 'Koneksi ke MongoDB Atlas ditolak atau timeout. Pastikan IP Access List di MongoDB Atlas mengizinkan akses (0.0.0.0/0).';
+    return 'Koneksi ke database server terputus atau timeout. Silakan coba beberapa saat lagi.';
   }
   return rawMsg || fallback;
 }
@@ -181,22 +186,70 @@ async function callDbApi(payload, opName = 'db') {
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json.ok === false) {
       recordClientApiTelemetry(payload, opName, rttMs, true);
-      const apiErr = new Error(json.error || `HTTP ${res.status} (${opName})`);
-      apiErr.code = json.code || `HTTP_${res.status}`;
+      const code = json.code || `HTTP_${res.status}`;
+      const apiMsg = json.error || `HTTP ${res.status} (${opName})`;
+      recordFrontendError({
+        source: 'frontend',
+        severity: code === 'MONGODB_NOT_CONFIGURED' ? 'warn' : 'error',
+        module: 'MongoClient',
+        code,
+        message: apiMsg,
+        route: opName,
+        syncToServer: false,
+      });
+      const apiErr = new Error(apiMsg);
+      apiErr.code = code;
       throw apiErr;
     }
     recordClientApiTelemetry(payload, opName, rttMs, false, json);
+    resolveFrontendErrors(
+      [
+        { source: 'frontend', module: 'MongoClient', route: opName },
+        { source: 'frontend', module: 'NetworkAPI', route: opName },
+        {
+          source: 'frontend',
+          module: 'MongoClient',
+          codes: ['MONGODB_NOT_CONFIGURED', 'WRITE_TIMEOUT', 'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504'],
+        },
+        {
+          source: 'frontend',
+          module: 'NetworkAPI',
+          codes: ['FETCH_FAILED', 'MONGODB_FAILED'],
+        },
+      ],
+      { syncToServer: true }
+    );
     return json;
   } catch (err) {
     const rttMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
     if (err?.name === 'AbortError') {
       recordClientApiTelemetry(payload, opName, rttMs, true);
       const timeoutErr = new Error(
-        `${opName} melewati batas waktu tunggu MongoDB (${Math.round(DB_WRITE_TIMEOUT_MS / 1000)}s).`,
+        `${opName} melewati batas waktu tunggu server (${Math.round(DB_WRITE_TIMEOUT_MS / 1000)} dtk).`,
         { cause: err }
       );
       timeoutErr.code = 'WRITE_TIMEOUT';
+      recordFrontendError({
+        source: 'frontend',
+        severity: 'error',
+        module: 'MongoClient',
+        code: 'WRITE_TIMEOUT',
+        message: formatDatabaseError(timeoutErr),
+        route: opName,
+        syncToServer: false,
+      });
       throw new Error(formatDatabaseError(timeoutErr), { cause: err });
+    }
+    if (!err?.code || (!String(err.code).startsWith('HTTP_') && err.code !== 'MONGODB_NOT_CONFIGURED' && err.code !== 'INVALID_COLLECTION')) {
+      recordFrontendError({
+        source: 'frontend',
+        severity: 'error',
+        module: 'NetworkAPI',
+        code: err?.code || 'FETCH_FAILED',
+        message: err?.message || `Network failure on ${opName}`,
+        route: opName,
+        syncToServer: false,
+      });
     }
     const friendly = new Error(formatDatabaseError(err), { cause: err });
     friendly.code = err?.code || 'MONGODB_FAILED';
@@ -225,7 +278,9 @@ function ensureVisibilityHook() {
         const col = sub.query?.collection;
         const docId = sub.query?.docId;
         const isHotChat = col === 'chatMessages' || col === 'chatThreads';
-        const isHotStats = col === 'system' && (docId === 'activityStats' || docId === 'botStatus');
+        const isHotStats =
+          col === 'system' &&
+          (docId === 'activityStats' || docId === 'botStatus' || docId === 'errorLogs');
         if ((isHotChat || isHotStats) && now - sub.lastFetchedAt >= CHAT_POLL_MS) {
           sub.dirty = true;
         }
@@ -238,6 +293,10 @@ function ensureVisibilityHook() {
 function getNextPollDelayMs(now = Date.now()) {
   let minDelay = STATIC_POLL_MS;
   for (const sub of activeSubscriptions.values()) {
+    if (sub.retryAfterMs > now) {
+      minDelay = Math.min(minDelay, Math.max(MIN_SCHEDULER_TICK_MS, sub.retryAfterMs - now));
+      continue;
+    }
     if (sub.dirty || sub.lastFetchedAt === 0) {
       return MIN_SCHEDULER_TICK_MS;
     }
@@ -266,6 +325,88 @@ function scheduleNextPoll() {
   }, getNextPollDelayMs());
 }
 
+async function runBatchChunk(chunkSubs) {
+  if (!Array.isArray(chunkSubs) || chunkSubs.length === 0) return;
+
+  try {
+    const queries = chunkSubs.map((sub) => ({
+      key: sub.key,
+      ...sub.query,
+    }));
+
+    const json = await callDbApi({ action: 'batchSync', queries }, 'batchSync');
+    const results = json.results || {};
+    const fetchedAt = Date.now();
+    const resolvedBatchMatchers = [];
+
+    for (const sub of chunkSubs) {
+      if (!activeSubscriptions.has(sub.key)) continue;
+      const entryRes = results[sub.key];
+      if (!entryRes) {
+        if (!sub.settledOnce) {
+          sub.lastFetchedAt = 0;
+          sub.dirty = true;
+          sub.retryAfterMs = fetchedAt + 2000;
+          sub.onSettled?.(false);
+        }
+        continue;
+      }
+      if (!entryRes.ok) {
+        if (!sub.settledOnce) {
+          sub.lastFetchedAt = 0;
+          sub.dirty = true;
+          sub.retryAfterMs = fetchedAt + 2000;
+          sub.onSettled?.(false);
+        } else {
+          sub.lastFetchedAt = fetchedAt;
+          sub.dirty = false;
+        }
+        sub.onError?.(new Error(entryRes.error || 'Gangguan sinkronisasi server'));
+        continue;
+      }
+
+      sub.lastFetchedAt = fetchedAt;
+      sub.retryAfterMs = 0;
+      sub.dirty = false;
+      sub.settledOnce = true;
+
+      resolvedBatchMatchers.push({
+        source: 'api',
+        module: 'BatchSync',
+        route: `${sub.query.collection}:${sub.query.type || 'query'}`,
+      });
+
+      if (sub.query.type === 'doc' && !entryRes.data) {
+        sub.onSettled?.(true);
+        continue;
+      }
+
+      const nextSig = JSON.stringify(entryRes.data);
+      if (nextSig !== sub.lastSig) {
+        sub.lastSig = nextSig;
+        sub.onData(entryRes.data);
+      }
+      sub.onSettled?.(true);
+    }
+
+    if (resolvedBatchMatchers.length > 0) {
+      resolveFrontendErrors(resolvedBatchMatchers, { syncToServer: false });
+    }
+  } catch (err) {
+    const failedAt = Date.now();
+    for (const sub of chunkSubs) {
+      if (!activeSubscriptions.has(sub.key)) continue;
+      if (!sub.settledOnce) {
+        sub.lastFetchedAt = 0;
+        sub.dirty = true;
+        sub.retryAfterMs = failedAt + 2000;
+        sub.onSettled?.(false);
+      }
+      sub.onError?.(err);
+    }
+  }
+}
+
 async function runBatchSync() {
   if (activeSubscriptions.size === 0 || !isDatabaseConfigured()) return;
   if (syncInFlight) {
@@ -280,6 +421,7 @@ async function runBatchSync() {
   const now = Date.now();
   const dueEntries = [];
   for (const sub of activeSubscriptions.values()) {
+    if (sub.retryAfterMs > now) continue;
     if (sub.dirty || sub.lastFetchedAt === 0 || now - sub.lastFetchedAt >= sub.intervalMs) {
       dueEntries.push(sub);
     }
@@ -293,38 +435,30 @@ async function runBatchSync() {
   syncInFlight = true;
 
   try {
-    const queries = dueEntries.map((sub) => ({
-      key: sub.key,
-      ...sub.query,
-    }));
-
-    const json = await callDbApi({ action: 'batchSync', queries }, 'batchSync');
-    const results = json.results || {};
-    const fetchedAt = Date.now();
+    // Partition initial unsettled subscriptions by bootstrapGroup so each server group
+    // settles concurrently and reports authentic realtime (0/7 -> 6/7) hydration steps.
+    const bootstrapByGroup = new Map();
+    const regularChunk = [];
 
     for (const sub of dueEntries) {
-      if (!activeSubscriptions.has(sub.key)) continue;
-      const entryRes = results[sub.key];
-      if (!entryRes) continue;
-      sub.lastFetchedAt = fetchedAt;
-      sub.dirty = false;
-      if (!entryRes.ok) {
-        if (sub.onError) sub.onError(new Error(entryRes.error || 'MongoDB sync error'));
-        continue;
-      }
-      if (sub.query.type === 'doc' && !entryRes.data) {
-        continue;
-      }
-      const nextSig = JSON.stringify(entryRes.data);
-      if (nextSig !== sub.lastSig) {
-        sub.lastSig = nextSig;
-        sub.onData(entryRes.data);
+      if (!sub.settledOnce && sub.bootstrapGroup) {
+        const list = bootstrapByGroup.get(sub.bootstrapGroup) || [];
+        list.push(sub);
+        bootstrapByGroup.set(sub.bootstrapGroup, list);
+      } else {
+        regularChunk.push(sub);
       }
     }
-  } catch (err) {
-    for (const sub of dueEntries) {
-      if (sub.onError) sub.onError(err);
+
+    const tasks = [];
+    for (const groupChunk of bootstrapByGroup.values()) {
+      tasks.push(runBatchChunk(groupChunk));
     }
+    if (regularChunk.length > 0) {
+      tasks.push(runBatchChunk(regularChunk));
+    }
+
+    await Promise.all(tasks);
   } finally {
     syncInFlight = false;
     if (pendingImmediateResync && activeSubscriptions.size > 0) {
@@ -336,7 +470,7 @@ async function runBatchSync() {
   }
 }
 
-function registerSubscription(querySpec, onData, onError) {
+function registerSubscription(querySpec, onData, onError, options = {}) {
   if (!isDatabaseConfigured()) return () => {};
   ensureVisibilityHook();
 
@@ -346,7 +480,11 @@ function registerSubscription(querySpec, onData, onError) {
     query: querySpec,
     intervalMs: getSubscriptionIntervalMs(querySpec),
     lastFetchedAt: 0,
+    retryAfterMs: 0,
     dirty: true,
+    bootstrapGroup: options?.bootstrapGroup || null,
+    onSettled: typeof options?.onSettled === 'function' ? options.onSettled : null,
+    settledOnce: false,
     onData,
     onError,
     lastSig: null,
@@ -379,41 +517,46 @@ export function triggerImmediateSync(targetCollection = '') {
         (targetCollection === 'chatMessages' && col === 'chatThreads')
       ) {
         sub.dirty = true;
+        sub.retryAfterMs = 0;
       }
     }
   } else {
     for (const sub of activeSubscriptions.values()) {
       sub.dirty = true;
+      sub.retryAfterMs = 0;
     }
   }
   runBatchSync();
 }
 
-export function subscribeCollection(collectionName, sortField, sortDir, onData, onError) {
+export function subscribeCollection(collectionName, sortField, sortDir, onData, onError, options) {
   return registerSubscription(
     { type: 'collection', collection: collectionName, sortField: sortField || '', sortDir: sortDir || 'desc' },
     onData,
-    onError
+    onError,
+    options
   );
 }
 
-export function subscribeWhereCollection(collectionName, field, op, value, onData, onError) {
+export function subscribeWhereCollection(collectionName, field, op, value, onData, onError, options) {
   if (!field || value === undefined || value === null || value === '') {
     return () => {};
   }
   return registerSubscription(
     { type: 'where', collection: collectionName, field, op: op || '==', value },
     onData,
-    onError
+    onError,
+    options
   );
 }
 
-export function subscribeDoc(collectionName, docId, onData, onError) {
+export function subscribeDoc(collectionName, docId, onData, onError, options) {
   if (!docId) return () => {};
   return registerSubscription(
     { type: 'doc', collection: collectionName, docId },
     onData,
-    onError
+    onError,
+    options
   );
 }
 
@@ -489,3 +632,14 @@ export async function resetDbTelemetry() {
   triggerImmediateSync('system');
   return json;
 }
+
+registerRemoteResolvedHook(() => triggerImmediateSync('system'));
+
+export async function clearRemoteErrorLogs() {
+  if (!isDatabaseConfigured()) return null;
+  const json = await callDbApi({ action: 'clearErrorLogs' }, 'clearErrorLogs');
+  triggerImmediateSync('system');
+  return json;
+}
+
+registerRemoteResolvedHook(() => triggerImmediateSync('system'));

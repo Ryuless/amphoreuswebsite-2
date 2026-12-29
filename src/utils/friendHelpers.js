@@ -118,13 +118,13 @@ export function evaluateChatAccess({
     return { allowed: false, code: 'auth_required', reason: 'Login Discord untuk memulai Live Chat.' };
   }
   if (!target || me === target) {
-    return { allowed: false, code: 'invalid_target', reason: 'Pilih warga lain untuk memulai percakapan.' };
+    return { allowed: false, code: 'invalid_target', reason: 'Pilih member lain untuk memulai percakapan.' };
   }
   if (relationKind === 'blocked_by_me') {
     return {
       allowed: false,
       code: 'blocked_by_me',
-      reason: 'Anda telah memblokir warga ini. Buka blokir terlebih dahulu untuk mengirim pesan.',
+      reason: 'Anda telah memblokir member ini. Buka blokir terlebih dahulu untuk mengirim pesan.',
     };
   }
   if (relationKind === 'blocked_by_them') {
@@ -139,14 +139,14 @@ export function evaluateChatAccess({
     return {
       allowed: false,
       code: 'dm_disabled',
-      reason: 'Warga ini menonaktifkan pesan langsung (DM Ditutup) dalam pengaturan privasinya.',
+      reason: 'Member ini menonaktifkan pesan langsung (DM Ditutup) dalam pengaturan privasinya.',
     };
   }
   if (p.dmPermission === 'friends' && relationKind !== 'friends') {
     return {
       allowed: false,
       code: 'friends_only',
-      reason: 'Warga ini mengatur privasi Live Chat hanya untuk Teman (Friendlist).',
+      reason: 'Member ini mengatur privasi Live Chat hanya untuk Teman (Friendlist).',
     };
   }
   return { allowed: true, code: 'ok', reason: '' };

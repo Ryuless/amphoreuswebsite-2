@@ -81,7 +81,7 @@ const ICON_MAP = {
 function resolveRoleLabel(role) {
   if (role === 'high-god') return 'HIGH GOD (PRIMODIAL / TITAN)';
   if (role === 'god') return 'GOD STAFF';
-  return 'CITIZEN';
+  return 'MEMBER';
 }
 
 function resolveRoleToneClass(role) {
@@ -385,7 +385,7 @@ export default function WikiPage() {
                 <span className="section-sublabel" style={{ marginBottom: '8px' }}>Status Ekosistem</span>
                 <p style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
                   Bot <strong>{botStatus.botTag}</strong> ({botStatus.online ? 'ONLINE' : 'STANDBY'}) ·{' '}
-                  {botStatus.humanCount} Humans &amp; {botStatus.botCount} Bots tersinkron ke MongoDB.
+                  {botStatus.humanCount} Member &amp; {botStatus.botCount} Bot tersinkron langsung.
                 </p>
               </div>
             </aside>
@@ -556,7 +556,7 @@ export default function WikiPage() {
                         Tangga Rank Human (F - SSS)
                       </h3>
                       <p style={{ color: 'var(--ink-secondary)', marginBottom: '16px', maxWidth: '64ch', lineHeight: 1.6 }}>
-                        Semua citizen memulai dari <strong>Rank F (New Human)</strong>. Promosi tidak terjadi secara otomatis;
+                        Semua member memulai dari <strong>Rank F (New Human)</strong>. Promosi tidak terjadi secara otomatis;
                         setelah memenuhi syarat aktivitas, ajukan lewat tombol website atau <code>/guild request-rank</code> agar
                         Dewan GOD memverifikasi melalui Admin Dashboard atau <code>/guild promote</code>.
                       </p>
@@ -750,7 +750,7 @@ export default function WikiPage() {
                     <div className="tab-row" role="tablist" aria-label="Filter role command bot">
                       {[
                         ['all', `Semua (${WIKI_BOT_COMMANDS.length})`],
-                        ['citizen', 'Citizen'],
+                        ['citizen', 'Member'],
                         ['god', 'GOD Staff'],
                         ['high-god', 'High GOD'],
                       ].map(([id, label]) => (

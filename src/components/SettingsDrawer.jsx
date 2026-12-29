@@ -92,7 +92,7 @@ export default function SettingsDrawer() {
   const dmPermissionOptions = [
     {
       id: 'everyone',
-      label: 'Semua Warga Amphoreus',
+      label: 'Semua Member Amphoreus',
       detail: 'Siapa saja (selain yang diblokir) bisa memulai Live Chat',
       icon: Globe,
     },
@@ -105,7 +105,7 @@ export default function SettingsDrawer() {
     {
       id: 'nobody',
       label: 'Tutup Live Chat Masuk',
-      detail: 'Tidak ada warga lain yang bisa mengirim DM ke Anda',
+      detail: 'Tidak ada member lain yang bisa mengirim DM ke Anda',
       icon: ShieldOff,
     },
   ];
@@ -299,7 +299,7 @@ export default function SettingsDrawer() {
                 hint={
                   myPrivacySettings.autoRejectFriends
                     ? 'Permintaan pertemanan baru otomatis ditolak'
-                    : 'Menerima permintaan pertemanan dari warga lain'
+                    : 'Menerima permintaan pertemanan dari member lain'
                 }
               />
 
@@ -317,7 +317,7 @@ export default function SettingsDrawer() {
                 hint={
                   myPrivacySettings.privateProfile
                     ? 'Statistik, Title Arsenal, Game UID & riwayat disembunyikan'
-                    : 'Semua warga dapat melihat halaman profil Anda'
+                    : 'Semua member dapat melihat halaman profil Anda'
                 }
               />
 
@@ -374,11 +374,11 @@ export default function SettingsDrawer() {
                   handlePrivacyToggle(
                     'hideFromSearch',
                     val,
-                    'Akun disembunyikan dari pencarian warga publik.',
-                    'Akun tampil kembali di pencarian warga.'
+                    'Akun disembunyikan dari pencarian member publik.',
+                    'Akun tampil kembali di pencarian member.'
                   )
                 }
-                label="Sembunyikan dari Pencarian Warga"
+                label="Sembunyikan dari Pencarian Member"
                 hint="Tidak tampil di hasil Search untuk non-teman"
               />
 
@@ -610,9 +610,9 @@ export default function SettingsDrawer() {
               </span>
             </div>
             <div className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0' }}>
-              <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>Sumber Sinkronisasi</span>
+              <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>Status Sinkronisasi</span>
               <span className="mono" style={{ fontSize: '0.82rem', fontWeight: 600, color: liveSyncSource === 'mongodb' ? 'var(--accent-laurel)' : 'var(--accent-bronze)' }}>
-                {liveSyncSource === 'mongodb' ? 'MONGODB LIVE' : 'LOCAL PREVIEW'}
+                {liveSyncSource === 'mongodb' ? 'Terhubung ke Discord · Live' : 'Mode Lokal'}
               </span>
             </div>
           </div>

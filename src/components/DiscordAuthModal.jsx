@@ -13,8 +13,8 @@ const ACCESS_STEPS = [
   },
   {
     numeral: '02',
-    title: 'Aktivasi Adventurer Guild',
-    detail: 'Wajib memilih Ras & Class satu kali setelah login Discord untuk mengaktifkan akun Human.',
+    title: 'Daftar Adventurer Guild',
+    detail: 'Pilih Ras & Class satu kali setelah login Discord untuk membuka seluruh menu member.',
     icon: Compass,
   },
   {
@@ -59,9 +59,9 @@ export default function DiscordAuthModal() {
             <div className="auth-emblem-header mono">
               <span className="pulse-beacon-wrap">
                 <span className={`pulse-beacon ${botStatus.online ? '' : 'offline'}`} aria-hidden="true" />
-                <span>{botStatus.online ? 'ORACLE LIVE' : 'BRIDGE IDLE'}</span>
+                <span>{botStatus.online ? 'Bot Online' : 'Menunggu Koneksi'}</span>
               </span>
-              <span>DISCORD GATE</span>
+              <span>Login Discord</span>
             </div>
 
             <div className="auth-emblem-orbit" aria-hidden="true">
@@ -74,19 +74,19 @@ export default function DiscordAuthModal() {
 
             <div className="auth-emblem-footer">
               <div className="auth-emblem-stat-row">
-                <span className="field-label">Sanctuary Realm</span>
+                <span className="field-label">Server Discord</span>
                 <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>
                   {botStatus.guildName || 'Amphoreus Universe'}
                 </span>
               </div>
               <div className="auth-emblem-stat-row">
-                <span className="field-label">Populasi Discord</span>
+                <span className="field-label">Jumlah Anggota</span>
                 <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)', fontWeight: 600 }}>
-                  {botStatus.humanCount || 0} Humans · {botStatus.botCount || 0} Bots
+                  {botStatus.humanCount || 0} Member · {botStatus.botCount || 0} Bot
                 </span>
               </div>
               <div className="auth-emblem-stat-row">
-                <span className="field-label">Active Presence</span>
+                <span className="field-label">Aktif Sekarang</span>
                 <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--accent-laurel)', fontWeight: 600 }}>
                   {botStatus.onlineCount || 0} Online · {botStatus.voiceActiveCount || 0} Voice
                 </span>
@@ -108,7 +108,7 @@ export default function DiscordAuthModal() {
             </div>
 
             <h2 className="auth-portal-title">
-              Enter the <em>Chalice</em> Orbit
+              Masuk ke <span className="auth-title-accent">Amphoreus Universe</span>
             </h2>
 
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.92rem', lineHeight: 1.65, marginTop: '10px' }}>
@@ -171,7 +171,7 @@ export default function DiscordAuthModal() {
                   rel="noreferrer"
                   className="auth-invite-link"
                 >
-                  <span>Join Server Discord</span>
+                  <span>Gabung Server Discord</span>
                   <ArrowUpRight size={13} />
                 </a>
               </div>

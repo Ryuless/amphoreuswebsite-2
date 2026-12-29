@@ -18,18 +18,18 @@ function useLiveCountdown(targetIso) {
 
   if (!targetIso) return 'LIVE';
   const diff = new Date(targetIso).getTime() - now;
-  if (Number.isNaN(diff) || diff <= 0) return 'LIVE NOW';
+  if (Number.isNaN(diff) || diff <= 0) return 'SEDANG BERLANGSUNG';
 
   const days = Math.floor(diff / 86400000);
   const hours = Math.floor((diff % 86400000) / 3600000);
   const mins = Math.floor((diff % 3600000) / 60000);
   const secs = Math.floor((diff % 60000) / 1000);
-  return `${days}d ${String(hours).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+  return `${days}h ${String(hours).padStart(2, '0')}j ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}d`;
 }
 
 function formatShortDate(iso) {
   try {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat('id-ID', {
       day: '2-digit',
       month: 'short',
       hour: '2-digit',
@@ -104,12 +104,12 @@ export default function HomePage() {
   };
 
   const tickerEntries = [
-    `${botStatus.botTag} ONLINE (${botStatus.pingMs}ms)`,
-    `${botStatus.onlineCount} USERS ONLINE NOW`,
-    `${botStatus.humanCount} HUMANS · ${botStatus.botCount} BOTS`,
-    `${botStatus.voiceActiveCount} VOICES IN SANCTUM HALLS`,
-    activeEvent ? `NEXT EVENT: ${activeEvent.title.toUpperCase()} (${countdownText})` : 'AMPHOREUS EVENTS OPEN',
-    announcements[0] ? `PINNED DECREE: ${announcements[0].title.toUpperCase()}` : 'CHRONICLE SYNCED',
+    `${botStatus.botTag} ONLINE (${botStatus.pingMs} ms)`,
+    `${botStatus.onlineCount} MEMBER SEDANG ONLINE`,
+    `${botStatus.humanCount} MEMBER · ${botStatus.botCount} BOT`,
+    `${botStatus.voiceActiveCount} MEMBER DI VOICE`,
+    activeEvent ? `EVENT TERDEKAT: ${activeEvent.title} (${countdownText})` : 'EVENT KOMUNITAS AKTIF',
+    announcements[0] ? `PENGUMUMAN: ${announcements[0].title}` : 'TERHUBUNG KE DISCORD',
   ];
 
   return (
@@ -127,7 +127,7 @@ export default function HomePage() {
                   <div style={{ fontSize: '0.84rem', lineHeight: 1.45 }}>
                     <strong style={{ color: 'var(--ink-primary)' }}>
                       {currentUser
-                        ? 'Akun belum terdaftar di Adventurer Guild — Halaman lain dikunci'
+                        ? 'Akun belum terdaftar di Adventurer Guild, halaman lain masih dikunci'
                         : 'Hanya halaman Home yang dapat diakses sebelum terdaftar'}
                     </strong>
                     <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
@@ -150,18 +150,17 @@ export default function HomePage() {
             )}
 
             <h1 className="hero-display-title">
-              Where Legends Orbit the <em>Chalice</em>
+              Pusat Aktivitas <span className="hero-title-accent">Amphoreus Universe</span>
             </h1>
             <p className="hero-summary">
-              An interactive home for lorekeepers, co-op squads, and visual creators of Amphoreus Universe.
-              Stewarded by the four orders of GOD (Primodial, Titan, Olimpus, and Demigod) with live
-              leaderboards, events, and dispatches streamed directly from Discord via MongoDB.
+              Portal utama untuk berinteraksi dengan komunitas Discord Amphoreus yang dipandu oleh jajaran Primodial,
+              Titan, Olimpus, hingga Demigod dengan statistik, event, dan progres member secara langsung.
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap', marginTop: '30px' }}>
               {isGuildRegistered ? (
                 <button type="button" className="action-primary" onClick={() => navigate('guild')}>
-                  <span>Enter Adventurer Guild</span>
+                  <span>Masuk Adventurer Guild</span>
                   <ArrowRight size={16} aria-hidden="true" />
                 </button>
               ) : currentUser ? (
@@ -171,34 +170,34 @@ export default function HomePage() {
                 </button>
               ) : (
                 <button type="button" className="action-primary" onClick={() => setAuthModalOpen(true)}>
-                  <span>Login via Discord</span>
+                  <span>Login Discord</span>
                   <ArrowRight size={16} />
                 </button>
               )}
 
               <a href={DISCORD_CONFIG.inviteUrl} target="_blank" rel="noreferrer" className="action-outline">
-                <span>Join Discord Server</span>
+                <span>Gabung Server Discord</span>
                 <ArrowUpRight size={16} />
               </a>
 
               <button type="button" className="action-subtle" onClick={() => navigate('staff')}>
-                <span>Inspect GOD Pantheon</span>
+                <span>Lihat Jajaran GOD</span>
                 {!isGuildRegistered && <Lock size={12} aria-hidden="true" />}
               </button>
             </div>
 
             <div className="hero-metrics-strip">
-              <div className="metric-item" title="Total user Discord aktif yang sedang online (tanpa bot)">
+              <div className="metric-item" title="Total member Discord yang sedang online (tanpa bot)">
                 <span className="metric-figure">
                   <AnimatedNumber value={botStatus.onlineCount} />
                 </span>
-                <span className="metric-caption">Online Now</span>
+                <span className="metric-caption">Sedang Online</span>
               </div>
               <div className="metric-item">
                 <span className="metric-figure">
                   <AnimatedNumber value={botStatus.humanCount} />
                 </span>
-                <span className="metric-caption">Total Humans</span>
+                <span className="metric-caption">Total Member</span>
               </div>
               <div
                 className="metric-item"
@@ -218,20 +217,20 @@ export default function HomePage() {
                   />
                 </span>
                 <span className="metric-caption">
-                  {typeof botStatus.activeBotCount === 'number' ? 'Active Bots' : 'Total Bots'}
+                  {typeof botStatus.activeBotCount === 'number' ? 'Bot Aktif' : 'Total Bot'}
                 </span>
               </div>
               <div className="metric-item">
                 <span className="metric-figure">
                   <AnimatedNumber value={botStatus.voiceActiveCount} />
                 </span>
-                <span className="metric-caption">Active in Voice</span>
+                <span className="metric-caption">Lagi di Voice</span>
               </div>
               <div className="metric-item">
                 <span className="metric-figure">
                   <AnimatedNumber value={staff.length} />
                 </span>
-                <span className="metric-caption">GOD Council</span>
+                <span className="metric-caption">Dewan GOD</span>
               </div>
             </div>
           </div>
@@ -262,11 +261,10 @@ export default function HomePage() {
           <div className="sticky-col">
             <Reveal>
               <h2 className="section-title">
-                Council Dispatches
+                Pengumuman Dewan
               </h2>
               <p style={{ color: 'var(--ink-secondary)', marginTop: '14px', maxWidth: '38ch', lineHeight: 1.65 }}>
-                Select any decree below to expand its full manuscript in place, or open the broadsheet view for
-                filtering and archives.
+                Klik salah satu pengumuman di samping untuk membaca isi lengkapnya langsung, atau buka halaman khusus untuk melihat arsip pengumuman.
               </p>
               <button
                 type="button"
@@ -274,7 +272,7 @@ export default function HomePage() {
                 style={{ marginTop: '22px' }}
                 onClick={() => navigate('annocement')}
               >
-                <span>Open Full Broadsheet</span>
+                <span>Lihat Semua Pengumuman</span>
                 {!isGuildRegistered ? <Lock size={14} aria-hidden="true" /> : <ArrowRight size={15} />}
               </button>
             </Reveal>
@@ -348,7 +346,7 @@ export default function HomePage() {
                             {item.body}
                           </p>
                           <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '12px' }}>
-                            Issued by {item.authorName}
+                            Diterbitkan oleh {item.authorName}
                           </div>
                         </div>
                       </div>
@@ -369,7 +367,7 @@ export default function HomePage() {
               <div className="section-bar">
                 <div>
                   <h2 className="section-title">
-                    Featured Gatherings
+                    Event Pilihan
                   </h2>
                 </div>
                 <div className="tab-row">
@@ -399,7 +397,7 @@ export default function HomePage() {
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <span className="mono" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--accent-laurel)' }}>
-                    COUNTDOWN {countdownText}
+                    {countdownText === 'SEDANG BERLANGSUNG' ? 'SEDANG BERLANGSUNG' : `MULAI DALAM ${countdownText}`}
                   </span>
                   <TierBadge tier={activeEvent.hostTier} />
                   <RetentionCountdown item={activeEvent} compact />
@@ -415,19 +413,19 @@ export default function HomePage() {
                     <span className="mono" style={{ fontSize: '0.92rem', fontWeight: 600 }}>
                       {activeEvent.channelName}
                     </span>
-                    <span className="metric-caption">Discord Stage</span>
+                    <span className="metric-caption">Channel Discord</span>
                   </div>
                   <div className="metric-item">
                     <span className="mono" style={{ fontSize: '0.92rem', fontWeight: 600 }}>
                       {(activeEvent.attendees || []).length} / {activeEvent.maxParticipants}
                     </span>
-                    <span className="metric-caption">Roster Joined</span>
+                    <span className="metric-caption">Peserta Bergabung</span>
                   </div>
                   <div className="metric-item">
                     <span className="mono" style={{ fontSize: '0.92rem', fontWeight: 600 }}>
                       {activeEvent.hostName}
                     </span>
-                    <span className="metric-caption">GOD Host</span>
+                    <span className="metric-caption">Penyelenggara</span>
                   </div>
                 </div>
 
@@ -440,13 +438,13 @@ export default function HomePage() {
                         className="action-primary"
                         onClick={() => toggleEventRsvp(activeEvent.id)}
                       >
-                        <span>{joined ? 'Joined (Click to Leave)' : 'RSVP via Discord'}</span>
+                        <span>{joined ? 'Terdaftar (Klik untuk Batal)' : 'Daftar Ikut Event'}</span>
                         <ArrowRight size={15} />
                       </button>
                     );
                   })()}
                   <button type="button" className="action-outline" onClick={() => navigate('event')}>
-                    <span>All Events</span>
+                    <span>Semua Event</span>
                     {!isGuildRegistered && <Lock size={13} aria-hidden="true" />}
                   </button>
                 </div>
@@ -463,11 +461,11 @@ export default function HomePage() {
             <div className="section-bar">
               <div>
                 <h2 className="section-title">
-                  Galery Exhibition Strip
+                  Galeri Komunitas
                 </h2>
               </div>
               <button type="button" className="action-outline" onClick={() => navigate('galery')}>
-                <span>Enter Full Galery</span>
+                <span>Lihat Semua Galeri</span>
                 {!isGuildRegistered ? <Lock size={14} aria-hidden="true" /> : <ArrowRight size={15} />}
               </button>
             </div>
@@ -487,7 +485,7 @@ export default function HomePage() {
                   onClick={() => navigate('galery')}
                 >
                   <div className="plate-frame" style={{ aspectRatio: '4 / 3' }}>
-                    <img src={plate.imageUrl} alt={plate.title} loading="lazy" referrerPolicy="no-referrer" draggable={false} />
+                    <img src={plate.imageUrl} alt={plate.title} loading="eager" referrerPolicy="no-referrer" draggable={false} />
                   </div>
                   <figcaption style={{ paddingTop: '14px', borderBottom: '1px solid var(--rule-hairline)', paddingBottom: '14px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -520,7 +518,7 @@ export default function HomePage() {
             <div className="section-bar">
               <div>
                 <h2 className="section-title">
-                  Vanguard Standings
+                  Papan Peringkat
                 </h2>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
@@ -542,7 +540,7 @@ export default function HomePage() {
                   ))}
                 </div>
                 <button type="button" className="action-outline" onClick={() => navigate('leaderboard')}>
-                  <span>Inspect Full Leaderboard</span>
+                  <span>Lihat Leaderboard Lengkap</span>
                   {!isGuildRegistered ? <Lock size={14} aria-hidden="true" /> : <ArrowRight size={15} />}
                 </button>
               </div>
@@ -553,12 +551,12 @@ export default function HomePage() {
             <table className="ledger-table">
               <thead>
                 <tr>
-                  <th>Rank</th>
-                  <th>Citizen</th>
-                  <th>Order</th>
+                  <th>Peringkat</th>
+                  <th>Member</th>
+                  <th>Tingkat</th>
                   <th>Level</th>
-                  <th>{homeLbMode === 'chat' ? 'Chat XP' : homeLbMode === 'voice' ? 'Voice XP' : homeLbMode === 'level' ? 'Level Progress' : 'Chat & Voice XP'}</th>
-                  <th>Voice Time</th>
+                  <th>{homeLbMode === 'chat' ? 'Chat XP' : homeLbMode === 'voice' ? 'Voice XP' : homeLbMode === 'level' ? 'Progres Level' : 'Chat & Voice XP'}</th>
+                  <th>Waktu Voice</th>
                 </tr>
               </thead>
               <tbody>
@@ -600,7 +598,7 @@ export default function HomePage() {
             </table>
           </div>
 
-          <div className="mobile-ledger-list" role="list" aria-label="Vanguard Standings mobile list">
+          <div className="mobile-ledger-list" role="list" aria-label="Daftar Papan Peringkat">
             {topFive.map((member, index) => {
               const cell = getHomeLbCell(member);
               const voiceH = Math.floor((member.voiceMinutes || 0) / 60);

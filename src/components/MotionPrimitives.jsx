@@ -38,7 +38,7 @@ export function Reveal({ children, delay = 0, className = '' }) {
   );
 }
 
-export function AnimatedNumber({ value, duration = 700, suffix = '' }) {
+export function AnimatedNumber({ value, duration = 700, suffix = '', formatter = null }) {
   const target = Number(value) || 0;
   const [display, setDisplay] = useState(target);
   const prevRef = useRef(target);
@@ -72,8 +72,7 @@ export function AnimatedNumber({ value, duration = 700, suffix = '' }) {
 
   return (
     <span>
-      {display.toLocaleString()}
-      {suffix}
+      {formatter ? formatter(display) : `${display.toLocaleString()}${suffix}`}
     </span>
   );
 }

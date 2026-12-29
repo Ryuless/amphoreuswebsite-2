@@ -228,7 +228,7 @@ export default function MongoMonitorPanel() {
       if (!snap && databaseEnabled) {
         setPanelNotice({
           tone: 'error',
-          text: 'Gagal mengambil snapshot langsung dari /api/db. Pastikan Vercel / dev server dan MONGODB_URI aktif.',
+          text: 'Gagal mengambil snapshot langsung dari server. Pastikan koneksi server aktif.',
         });
       }
     } finally {
@@ -506,7 +506,7 @@ export default function MongoMonitorPanel() {
       } else {
         setPanelNotice({
           tone: 'error',
-          text: 'Gagal mereset counter MongoDB. Periksa koneksi /api/db.',
+          text: 'Gagal mereset penghitung database. Periksa koneksi server.',
         });
       }
     } finally {
@@ -539,11 +539,11 @@ export default function MongoMonitorPanel() {
   return (
     <div className="dbmon-wrap">
       {/* Header & Controls */}
-      <div className="dbmon-header">
-        <div>
+      <div className="adm-panel-head">
+        <div className="adm-panel-title-wrap">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <Database size={20} style={{ color: 'var(--accent-cobalt)' }} />
-            <h2 style={{ fontSize: '2.15rem', margin: 0 }}>Monitor Database MongoDB</h2>
+            <Database size={19} style={{ color: 'var(--accent-cobalt)' }} aria-hidden="true" />
+            <h2 className="adm-panel-title">Monitor Database Server</h2>
             <span className="stats-sync-pill">
               <span
                 className="stats-legend-dot"
@@ -552,14 +552,12 @@ export default function MongoMonitorPanel() {
                 }}
               />
               {liveSyncSource === 'mongodb'
-                ? `ATLAS LIVE · ${dbSnapshot?.pingMs ?? clientDbStats?.avgRttMs ?? '--'} MS`
-                : 'PREVIEW MODE'}
+                ? `Server Live · ${dbSnapshot?.pingMs ?? clientDbStats?.avgRttMs ?? '--'} ms`
+                : 'Mode Lokal'}
             </span>
           </div>
-          <p style={{ color: 'var(--ink-secondary)', marginTop: '8px', maxWidth: '68ch', lineHeight: 1.6 }}>
-            Pantau trafik Read &amp; Write dari API Web dan Bot Discord secara non-rekursif (teragregasi di{' '}
-            <code>system/dbMetrics</code>), digabungkan dengan ukuran storage, jumlah dokumen per koleksi, dan{' '}
-            <code>opcounters</code> MongoDB Atlas.
+          <p className="adm-panel-desc">
+            Pantau trafik baca dan tulis data antara website dan bot Discord secara langsung, lengkap dengan pemakaian ruang penyimpanan dan jumlah data per kategori.
           </p>
         </div>
 
@@ -571,15 +569,15 @@ export default function MongoMonitorPanel() {
               disabled={!atlasCloud?.series1h?.length}
               title={
                 atlasCloud?.series1h?.length
-                  ? 'Grafik per menit langsung dari MongoDB Atlas Cloud'
-                  : 'Aktif jika ATLAS_PUBLIC_KEY & ATLAS_PRIVATE_KEY terhubung'
+                  ? 'Grafik per menit langsung dari Cloud Server'
+                  : 'Aktif jika pemantauan cloud server terhubung'
               }
               onClick={() => {
                 setTimeframe('1h');
                 setHoveredIdx(null);
               }}
             >
-              1 Jam (Atlas/mnt)
+              1 Jam (Cloud/mnt)
             </button>
             <button
               type="button"
@@ -725,7 +723,7 @@ export default function MongoMonitorPanel() {
           <div className="stats-kpi-head">
             <span className="field-label">
               <HardDrive size={13} />
-              Storage &amp; Dokumen Atlas
+              Penyimpanan &amp; Dokumen Server
             </span>
           </div>
           <div className="stats-kpi-value">
@@ -788,7 +786,7 @@ export default function MongoMonitorPanel() {
           <div className="dbmon-atlas-head">
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <Cloud size={16} style={{ color: 'var(--accent-cobalt)' }} />
-              <span className="field-label">MongoDB Atlas Cloud (Live Admin API)</span>
+              <span className="field-label">Server Cloud (Pemantauan Langsung)</span>
               <span className="dbmon-doc-pill mono">
                 {atlasCloud.clusterName} · {atlasCloud.instanceSize} · {atlasCloud.region || 'AP'}
               </span>
@@ -829,7 +827,7 @@ export default function MongoMonitorPanel() {
           {atlasCloud.latest && (
             <div className="dbmon-atlas-grid">
               <div className="dbmon-opcounter-cell">
-                <span className="field-label">Atlas Read Ops / dtk</span>
+                <span className="field-label">Read Ops Server / dtk</span>
                 <strong className="mono" style={{ fontSize: '1.15rem', color: 'var(--accent-cobalt)', display: 'block', marginTop: '4px' }}>
                   {atlasCloud.latest.readPerSec} /s
                 </strong>
@@ -838,7 +836,7 @@ export default function MongoMonitorPanel() {
                 </span>
               </div>
               <div className="dbmon-opcounter-cell">
-                <span className="field-label">Atlas Write Ops / dtk</span>
+                <span className="field-label">Write Ops Server / dtk</span>
                 <strong className="mono" style={{ fontSize: '1.15rem', color: 'var(--accent-terracotta)', display: 'block', marginTop: '4px' }}>
                   {atlasCloud.latest.writePerSec} /s
                 </strong>
@@ -888,14 +886,6 @@ export default function MongoMonitorPanel() {
             </div>
           )}
         </div>
-      ) : atlasCloud && !atlasCloud.available ? (
-        <div className="dbmon-notice" style={{ marginTop: '14px' }}>
-          <Cloud size={15} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
-          <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)' }}>
-            Atlas Cloud Admin Metrics nonaktif: {atlasCloud.reason}. Tambahkan{' '}
-            <code>ATLAS_PUBLIC_KEY</code> &amp; <code>ATLAS_PRIVATE_KEY</code> di Environment Variables server untuk metrik cluster langsung.
-          </span>
-        </div>
       ) : null}
 
       {/* Interactive Dual-Bar Chart */}
@@ -905,7 +895,7 @@ export default function MongoMonitorPanel() {
             <span className="stats-focus-chip">{activePoint.fullLabel}</span>
             <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
               {timeframe === '1h'
-                ? 'Atlas Cloud Primary Ops/dtk (Granularitas 1 Menit)'
+                ? 'Cloud Server Primary Ops/dtk (Granularitas 1 Menit)'
                 : timeframe === '24h'
                   ? 'Distribusi Per Jam App (WIB)'
                   : 'Distribusi 7 Hari Terakhir App (WIB)'}
@@ -942,7 +932,7 @@ export default function MongoMonitorPanel() {
             viewBox={`0 0 ${svgW} ${svgH}`}
             className="stats-chart-svg"
             role="img"
-            aria-label="Grafik operasi Read dan Write MongoDB"
+            aria-label="Grafik operasi Read dan Write Database Server"
             onMouseLeave={() => setHoveredIdx(null)}
           >
             {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
@@ -1196,7 +1186,7 @@ export default function MongoMonitorPanel() {
                             viewBox={`0 0 ${cW} ${cH}`}
                             className="stats-chart-svg"
                             role="img"
-                            aria-label="Grafik skala operasi Read dan Write per koleksi MongoDB"
+                            aria-label="Grafik skala operasi Read dan Write per koleksi Database Server"
                             onMouseLeave={() => setHoveredColName(null)}
                           >
                             {[0, 0.25, 0.5, 0.75, 1].map((t) => {
@@ -1490,7 +1480,7 @@ export default function MongoMonitorPanel() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Clock size={16} style={{ color: 'var(--accent-bronze)' }} />
-              <h3 style={{ margin: 0, fontSize: '1.35rem' }}>Atlas Opcounters &amp; Log Terbaru</h3>
+              <h3 style={{ margin: 0, fontSize: '1.35rem' }}>Aktivitas Server &amp; Log Terbaru</h3>
               <span className="dbmon-doc-pill mono">Maks 5 log</span>
             </div>
             {dbSnapshot?.serverStatus?.uptimeSeconds ? (
@@ -1515,7 +1505,7 @@ export default function MongoMonitorPanel() {
 
           {dbSnapshot?.serverStatus && !dbSnapshot.serverStatus.available && (
             <p className="mono" style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', marginBottom: '14px' }}>
-              Server opcounters Atlas: {dbSnapshot.serverStatus.reason || 'Tidak tersedia di tier cluster ini'}
+              Statistik proses server: {dbSnapshot.serverStatus.reason || 'Tidak tersedia pada paket server ini'}
             </p>
           )}
 

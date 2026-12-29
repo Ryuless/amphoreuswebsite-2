@@ -156,13 +156,13 @@ function trackTempPrompt(userId, message, ttlMs = 60_000) {
 // Step 1: Pop-up Pilih Ras
 function buildStep1RacePopup(userId, draft) {
   const raceLines = RACE_CHOICES.map(
-    (r) => `▸ **${r.label}**${draft.race === r.value ? ' _(Default)_' : ''} — ${r.description}`
+    (r) => `▸ **${r.label}**${draft.race === r.value ? ' _(Default)_' : ''}: ${r.description}`
   ).join('\n');
 
   const embed = createAmphoreusEmbed({
     section: 'Langkah 1 dari 3 · Pilih Ras',
     color: EMBED_COLORS.GOLD,
-    title: 'Pop-up 1/3 — Pilih Ras Adventurer',
+    title: 'Pop-up 1/3: Pilih Ras Adventurer',
     description: [
       'Pilih salah satu **Ras** di bawah ini untuk melanjutkan ke pemilihan **Class**.',
       '',
@@ -189,13 +189,13 @@ function buildStep1RacePopup(userId, draft) {
 function buildStep2ClassPopup(userId, draft) {
   const raceMeta = RACE_CHOICES.find((r) => r.value === draft.race) || RACE_CHOICES[0];
   const classLines = CLASS_CHOICES.map(
-    (c) => `▸ **${c.label}**${draft.cls === c.value ? ' _(Default)_' : ''} — ${c.description}`
+    (c) => `▸ **${c.label}**${draft.cls === c.value ? ' _(Default)_' : ''}: ${c.description}`
   ).join('\n');
 
   const embed = createAmphoreusEmbed({
     section: 'Langkah 2 dari 3 · Pilih Class',
     color: EMBED_COLORS.COBALT,
-    title: 'Pop-up 2/3 — Pilih Specialization Class',
+    title: 'Pop-up 2/3: Pilih Specialization Class',
     description: [
       `Ras terpilih: **${draft.race}** (${raceMeta.description})`,
       '',
@@ -297,8 +297,8 @@ export function buildAdventurerIdCardEmbed({ user, member, guild, advDoc, coins 
     `**Pemegang Kartu:** <@${uid}> (\`@${username}\`)`,
     `**Server:** ${guild?.name || cfg.activeGuildName || 'Amphoreus Universe'}`,
     '',
-    `▸ **Ras:** **${raceName}** — _${raceMeta.description}_`,
-    `▸ **Class:** **${className}** — _${classMeta.description}_`,
+    `▸ **Ras:** **${raceName}** (_${raceMeta.description}_)`,
+    `▸ **Class:** **${className}** (_${classMeta.description}_)`,
   ];
 
   if (dmFailed) {

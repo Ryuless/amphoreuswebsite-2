@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Activity, ArrowUpRight, Award, BarChart3, Calendar, Clock, Crown, Database, Edit3, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Percent, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Trophy, Volume2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Award, BarChart3, Bug, Calendar, Clock, Crown, Database, Edit3, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Percent, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Search, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Trophy, Volume2, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { setFastBotConfigPolling } from '../services/mongoClient';
 import { GOD_HIERARCHY } from '../data/seedData';
-import AmphoreusLogo from '../components/AmphoreusLogo';
 import CustomSelect from '../components/CustomSelect';
 import { GuildReputationAdminPanel, TitleAtelierPanel } from '../components/GuildGovernancePanel';
 import ImageUploadField from '../components/ImageUploadField';
@@ -14,91 +13,113 @@ import PaginationBar from '../components/PaginationBar';
 import RealtimeStatsPanel from '../components/RealtimeStatsPanel';
 import RetentionCountdown from '../components/RetentionCountdown';
 import ShopDiscountAdminPanel from '../components/ShopDiscountAdminPanel';
+import SystemErrorPanel from '../components/SystemErrorPanel';
 import TemplateEditorField from '../components/TemplateEditorField';
-import TierBadge, { GodBadge } from '../components/TierBadge';
+import TierBadge from '../components/TierBadge';
 import ToggleSwitch from '../components/ToggleSwitch';
 import { formatVoiceDuration, getDayKey, getIsoWeekKey } from '../utils/activityStatsHelpers';
 import { stripDiscordEmoji } from '../utils/discordAuth';
 import { GUILD_CLASSES, GUILD_RACES, GUILD_RANK_LADDER } from '../utils/reputationHelpers';
 
-const TABS = [
+const TAB_GROUPS = [
   {
-    id: 'overview',
-    label: 'Bridge & Telemetry',
-    icon: Radio,
-    subtitle: 'Pantau konektivitas MongoDB, identitas bot aktif, serta aliran sinkronisasi Discord secara menyeluruh.',
+    label: 'Sistem & Pantauan',
+    items: [
+      {
+        id: 'overview',
+        label: 'Ringkasan & Telemetri',
+        icon: Radio,
+        subtitle: 'Pantau koneksi database server, status bot Discord, dan ringkasan aktivitas komunitas.',
+      },
+      {
+        id: 'analytics',
+        label: 'Statistik Realtime',
+        icon: BarChart3,
+        subtitle: 'Analisis aktivitas chat dan durasi voice harian hingga mingguan dari seluruh channel terpantau.',
+      },
+      {
+        id: 'database',
+        label: 'Monitor Database',
+        icon: Database,
+        subtitle: 'Statistik operasi baca dan tulis data antara website dan bot Discord, ruang penyimpanan, serta kategori data.',
+      },
+      {
+        id: 'errors',
+        label: 'Error & Bug',
+        icon: Bug,
+        subtitle: 'Pantau kendala sistem website, kegagalan sinkronisasi server, serta error bot Discord secara langsung.',
+      },
+      {
+        id: 'bot-settings',
+        label: 'Setting Bot',
+        icon: SlidersHorizontal,
+        subtitle: 'Konfigurasi server binding, deteksi welcome/goodbye, boost highlight, dan cakupan XP.',
+      },
+    ],
   },
   {
-    id: 'analytics',
-    label: 'Statistik Realtime',
-    icon: BarChart3,
-    subtitle: 'Analisis aktivitas chat dan durasi voice harian hingga mingguan dari seluruh channel terpantau.',
+    label: 'Guild & Ekonomi',
+    items: [
+      {
+        id: 'reputation',
+        label: 'Guild & Reputasi',
+        icon: Scale,
+        subtitle: 'Verifikasi antrean promosi Rank Adventurer Guild serta atur reputasi jalur Sanctum maupun Obsidian.',
+      },
+      {
+        id: 'titles',
+        label: 'Title Atelier',
+        icon: Award,
+        subtitle: 'Buat, ubah, dan berikan Title spesial langsung ke profil member Amphoreus.',
+      },
+      {
+        id: 'shop-discounts',
+        label: 'Shop & Diskon',
+        icon: Percent,
+        subtitle: 'Atur diskon global, diskon per grup (Item, Kosmetik, Package), atau harga satuan Treasury Shop.',
+      },
+    ],
   },
   {
-    id: 'database',
-    label: 'Monitor Database',
-    icon: Database,
-    subtitle: 'Pantau statistik operasi Read & Write MongoDB dari Web API dan Bot Discord, ukuran Atlas, koleksi, serta opcounters.',
-  },
-  {
-    id: 'bot-settings',
-    label: 'Setting Bot',
-    icon: SlidersHorizontal,
-    subtitle: 'Konfigurasi server binding, latency realtime, welcome dan goodbye detector, boost highlight, serta cakupan XP.',
-  },
-  {
-    id: 'titles',
-    label: 'Title Atelier',
-    icon: Award,
-    subtitle: 'Tempa gelar eksklusif komunitas dan anugerahkan langsung ke profil warga Amphoreus.',
-  },
-  {
-    id: 'shop-discounts',
-    label: 'Shop & Diskon',
-    icon: Percent,
-    subtitle: 'Atur diskon global menyeluruh, diskon per grup (Item, Kosmetik, Package), atau override harga satuan di Treasury Shop.',
-  },
-  {
-    id: 'reputation',
-    label: 'Guild & Reputasi',
-    icon: Scale,
-    subtitle: 'Verifikasi antrean promosi Rank Adventurer Guild serta atur reputasi jalur Sanctum maupun Obsidian.',
-  },
-  {
-    id: 'annocement',
-    label: 'Annocement',
-    icon: Megaphone,
-    subtitle: 'Terbitkan dekrit resmi Dewan GOD menuju broadsheet website dan kanal pengumuman Discord.',
-  },
-  {
-    id: 'event',
-    label: 'Event',
-    icon: Calendar,
-    subtitle: 'Jadwalkan turnamen atau acara komunitas beserta kuota partisipasi dan sinkronisasi RSVP.',
-  },
-  {
-    id: 'agenda',
-    label: 'Agenda',
-    icon: Clock,
-    subtitle: 'Susun kalender kegiatan mingguan di berbagai stage suara dan kanal diskusi komunitas.',
-  },
-  {
-    id: 'galery',
-    label: 'Galery',
-    icon: Image,
-    subtitle: 'Kurasi dan publikasikan karya visual serta dokumentasi pilihan warga Amphoreus.',
-  },
-  {
-    id: 'god',
-    label: 'GOD Roster',
-    icon: Crown,
-    subtitle: 'Kelola roster empat tatanan Dewan GOD beserta spesialisasi domain masing-masing.',
-  },
-  {
-    id: 'leaderboard',
-    label: 'Leaderboard XP',
-    icon: Trophy,
-    subtitle: 'Tinjau klasemen XP gabungan dan sesuaikan poin kontribusi warga secara langsung.',
+    label: 'Konten & Roster',
+    items: [
+      {
+        id: 'annocement',
+        label: 'Annocement',
+        icon: Megaphone,
+        subtitle: 'Terbitkan pengumuman resmi ke website dan kanal pengumuman Discord.',
+      },
+      {
+        id: 'event',
+        label: 'Event',
+        icon: Calendar,
+        subtitle: 'Jadwalkan event komunitas beserta kuota partisipasi dan sinkronisasi RSVP.',
+      },
+      {
+        id: 'agenda',
+        label: 'Agenda',
+        icon: Clock,
+        subtitle: 'Susun jadwal kegiatan mingguan di kanal suara dan diskusi komunitas.',
+      },
+      {
+        id: 'galery',
+        label: 'Galery',
+        icon: Image,
+        subtitle: 'Kurasi dan publikasikan karya visual serta dokumentasi komunitas.',
+      },
+      {
+        id: 'god',
+        label: 'GOD Roster',
+        icon: Crown,
+        subtitle: 'Kelola roster Dewan GOD beserta gelar dan domain masing-masing.',
+      },
+      {
+        id: 'leaderboard',
+        label: 'Leaderboard XP',
+        icon: Trophy,
+        subtitle: 'Tinjau klasemen XP dan sesuaikan poin kontribusi member.',
+      },
+    ],
   },
 ];
 
@@ -478,45 +499,120 @@ function toDateTimeLocalValue(raw) {
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
 }
 
-function LatencySparkline({ history, currentPing }) {
-  const points = history && history.length > 1 ? history : [currentPing || 32, currentPing || 32];
-  const width = 220;
-  const height = 44;
-  const maxVal = Math.max(80, ...points);
-  const minVal = 0;
-
-  const coords = points.map((val, idx) => {
-    const x = (idx / Math.max(1, points.length - 1)) * (width - 8) + 4;
-    const y = height - 6 - ((val - minVal) / (maxVal - minVal)) * (height - 12);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
-
-  const last = coords[coords.length - 1].split(',');
-  const pingColor =
-    currentPing < 80 ? 'var(--accent-laurel)' : currentPing < 160 ? 'var(--accent-bronze)' : 'var(--accent-terracotta)';
-
+function GodFormFields({ idPrefix, form, setForm, citizenChoices = [], leaderboard = [], staff = [] }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-label="Realtime Bot Latency">
-        <polyline
-          fill="none"
-          stroke={pingColor}
-          strokeWidth="2"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          points={coords.join(' ')}
-        />
-        <circle cx={last[0]} cy={last[1]} r="4" fill={pingColor} />
-      </svg>
-      <div>
-        <div className="mono" style={{ fontSize: '1.35rem', fontWeight: 700, color: pingColor, lineHeight: 1 }}>
-          {currentPing} ms
+    <>
+      <div className="inline-form-grid">
+        {citizenChoices.length > 0 && (
+          <div className="field-stack">
+            <label className="field-label" htmlFor={`${idPrefix}-pick`}>Pilih Member Server</label>
+            <CustomSelect
+              id={`${idPrefix}-pick`}
+              value={form.discordId}
+              placeholder="Pilih akun Discord..."
+              onChange={(val) => {
+                const lbRec = leaderboard.find((m) => (m.discordId || m.id) === val);
+                const stRec = staff.find((s) => (s.discordId || s.id) === val);
+                setForm((prev) => ({
+                  ...prev,
+                  discordId: val,
+                  name: stRec?.name || lbRec?.displayName || prev.name,
+                  handle: stRec?.handle || (lbRec?.username ? `@${lbRec.username}` : prev.handle),
+                  tier: stRec?.tier || (lbRec?.hasGodRole ? lbRec.tier : prev.tier),
+                  title: stRec?.title || prev.title,
+                  domain: stRec?.domain || prev.domain,
+                  loreQuote: stRec?.loreQuote || prev.loreQuote,
+                  responsibilities: Array.isArray(stRec?.responsibilities)
+                    ? stRec.responsibilities.join(', ')
+                    : prev.responsibilities,
+                }));
+              }}
+              options={citizenChoices}
+            />
+          </div>
+        )}
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-did`}>Discord User ID</label>
+          <input
+            id={`${idPrefix}-did`}
+            required
+            className="field-line mono"
+            placeholder="17-22 digit Discord ID"
+            value={form.discordId}
+            onChange={(e) => setForm((prev) => ({ ...prev, discordId: e.target.value.trim() }))}
+          />
         </div>
-        <div className="mono" style={{ fontSize: '0.68rem', color: 'var(--ink-muted)', marginTop: '3px' }}>
-          LIVE LATENCY
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-name`}>Nama GOD</label>
+          <input
+            id={`${idPrefix}-name`}
+            required
+            className="field-line"
+            value={form.name}
+            onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-handle`}>Discord Handle</label>
+          <input
+            id={`${idPrefix}-handle`}
+            required
+            className="field-line"
+            value={form.handle}
+            onChange={(e) => setForm((prev) => ({ ...prev, handle: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-tier`}>Hierarchy Tier</label>
+          <CustomSelect
+            id={`${idPrefix}-tier`}
+            value={form.tier}
+            onChange={(val) => setForm((prev) => ({ ...prev, tier: val }))}
+            options={GOD_HIERARCHY.map((t) => ({
+              value: t.name,
+              label: `${t.numeral}. ${t.name}`,
+              hint: t.designation,
+            }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-title`}>Epithet / Title</label>
+          <input
+            id={`${idPrefix}-title`}
+            className="field-line"
+            value={form.title}
+            onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-domain`}>Domain</label>
+          <input
+            id={`${idPrefix}-domain`}
+            className="field-line"
+            value={form.domain}
+            onChange={(e) => setForm((prev) => ({ ...prev, domain: e.target.value }))}
+          />
+        </div>
+        <div className="field-stack">
+          <label className="field-label" htmlFor={`${idPrefix}-resp`}>Responsibilities</label>
+          <input
+            id={`${idPrefix}-resp`}
+            className="field-line"
+            value={form.responsibilities}
+            onChange={(e) => setForm((prev) => ({ ...prev, responsibilities: e.target.value }))}
+          />
         </div>
       </div>
-    </div>
+      <div className="field-stack">
+        <label className="field-label" htmlFor={`${idPrefix}-quote`}>Lore Quote</label>
+        <input
+          id={`${idPrefix}-quote`}
+          className="field-line"
+          value={form.loreQuote}
+          onChange={(e) => setForm((prev) => ({ ...prev, loreQuote: e.target.value }))}
+        />
+      </div>
+    </>
   );
 }
 
@@ -524,7 +620,6 @@ function ProgressionNotifyBlock({
   idPrefix,
   contextKey,
   heading,
-  description,
   icon: HeaderIcon,
   enabled,
   onToggleEnabled,
@@ -555,18 +650,15 @@ function ProgressionNotifyBlock({
   }));
 
   return (
-    <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+    <div className="adm-section-card">
+      <div className="adm-section-head">
         <div>
-          <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-            <HeaderIcon size={18} color="var(--accent-bronze)" aria-hidden="true" />
+          <h3>
+            <HeaderIcon size={17} color="var(--accent-bronze)" aria-hidden="true" />
             <span>{heading}</span>
           </h3>
-          <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
-            {description}
-          </p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <ToggleSwitch checked={enabled} onChange={onToggleEnabled} label={enabledLabel} />
           <button
             type="button"
@@ -581,9 +673,9 @@ function ProgressionNotifyBlock({
       </div>
 
       <div className="inline-form-grid">
-        {channelOptions.length > 0 && (
+        {channelOptions.length > 0 ? (
           <div className="field-stack">
-            <label className="field-label" htmlFor={`${idPrefix}-ch-pick`}>Pilih Channel Discord</label>
+            <label className="field-label" htmlFor={`${idPrefix}-ch-pick`}>{channelLabel}</label>
             <CustomSelect
               id={`${idPrefix}-ch-pick`}
               value={channelId || ''}
@@ -592,19 +684,18 @@ function ProgressionNotifyBlock({
               options={channelOptions}
             />
           </div>
+        ) : (
+          <div className="field-stack">
+            <label className="field-label" htmlFor={`${idPrefix}-ch-id`}>{channelLabel}</label>
+            <input
+              id={`${idPrefix}-ch-id`}
+              className="field-line mono"
+              value={channelId || ''}
+              onChange={(e) => onChangeChannel(e.target.value)}
+              placeholder={channelPlaceholder}
+            />
+          </div>
         )}
-
-        <div className="field-stack">
-          <label className="field-label" htmlFor={`${idPrefix}-ch-id`}>{channelLabel}</label>
-          <input
-            id={`${idPrefix}-ch-id`}
-            list={availableChannels.length > 0 ? 'discord-channel-list' : undefined}
-            className="field-line mono"
-            value={channelId || ''}
-            onChange={(e) => onChangeChannel(e.target.value)}
-            placeholder={channelPlaceholder}
-          />
-        </div>
       </div>
 
       <div style={{ marginBottom: '16px' }}>
@@ -656,13 +747,13 @@ function ProgressionNotifyBlock({
 function BotSettingsPanel({
   botConfig,
   botStatus,
-  pingHistory,
   updateBotConfig,
   triggerBotAction,
   draftPatch,
   setDraftPatch,
 }) {
   const [saving, setSaving] = useState(false);
+  const [botSubTab, setBotSubTab] = useState('connection');
 
   useEffect(() => {
     setFastBotConfigPolling(true);
@@ -706,18 +797,35 @@ function BotSettingsPanel({
       };
       const nextFull = typeof updaterOrObj === 'function' ? updaterOrObj(currentCfg) : updaterOrObj;
       const nextDraft = { ...prevDraft };
+      const isSameFieldValue = (nextVal, baseVal) => {
+        if (nextVal === baseVal) return true;
+        if ((nextVal === '' || nextVal === undefined) && (baseVal === '' || baseVal === undefined)) return true;
+        if (typeof baseVal === 'number' && typeof nextVal === 'string' && nextVal.trim() !== '' && Number(nextVal) === baseVal) {
+          return true;
+        }
+        if (Array.isArray(nextVal) && Array.isArray(baseVal)) {
+          return JSON.stringify(nextVal) === JSON.stringify(baseVal);
+        }
+        return false;
+      };
       for (const [k, v] of Object.entries(nextFull || {})) {
         if (k === 'channels' || k === 'roles' || k === 'rankRoles') {
           const baseNested = botConfig[k] || {};
           const patchNested = { ...(prevDraft[k] || {}) };
           for (const [nk, nv] of Object.entries(v || {})) {
-            if (nv !== baseNested[nk] || nk in patchNested) {
+            if (isSameFieldValue(nv, baseNested[nk])) {
+              delete patchNested[nk];
+            } else {
               patchNested[nk] = nv;
             }
           }
           if (Object.keys(patchNested).length > 0) {
             nextDraft[k] = patchNested;
+          } else {
+            delete nextDraft[k];
           }
+        } else if (isSameFieldValue(v, botConfig[k])) {
+          delete nextDraft[k];
         } else if (v !== currentCfg[k] || k in prevDraft) {
           nextDraft[k] = v;
         }
@@ -1029,25 +1137,16 @@ function BotSettingsPanel({
 
   return (
     <form onSubmit={saveAll}>
-      {/* Live Status, Connected Server & Realtime Latency Banner */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '20px', marginBottom: '22px' }}>
-        <div>
-          <h2 style={{ fontSize: '2.35rem' }}>Setting Bot</h2>
-          <p style={{ color: 'var(--ink-secondary)', marginTop: '4px', maxWidth: '58ch' }}>
-            Kelola koneksi server, pantau status & latency realtime, atur Welcome Chat, Goodbye Chat (dengan
-            deteksi Bot/Manusia), serta Server Boost Highlight secara langsung.
+      {/* Header & Server Connection Action */}
+      <div className="adm-panel-head">
+        <div className="adm-panel-title-wrap">
+          <h2 className="adm-panel-title">Setting Bot</h2>
+          <p className="adm-panel-desc">
+            Konfigurasi server Discord, notifikasi event &amp; DM, sinkronisasi role rank, serta filter cakupan XP.
           </p>
-          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '6px' }}>
-            Tersinkron realtime: {availableChannels.length} chat · {availableVoiceChannels.length} voice ·{' '}
-            {availableCategories.length} kategori · {availableRoles.length} role
-          </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button type="button" className="action-outline" onClick={() => triggerBotAction('SYNC_GUILD')}>
-            <RefreshCw size={14} />
-            <span>Sync Channel, Role &amp; Server</span>
-          </button>
+        <div className="adm-panel-actions">
           {botConfig.connected ? (
             <button
               type="button"
@@ -1055,61 +1154,40 @@ function BotSettingsPanel({
               style={{ color: 'var(--accent-terracotta)', borderBottomColor: 'var(--accent-terracotta)' }}
               onClick={() => triggerBotAction('DISCONNECT_GUILD')}
             >
-              <Power size={14} />
+              <Power size={14} aria-hidden="true" />
               <span>Disconnect</span>
             </button>
           ) : (
             <button type="button" className="action-primary" onClick={() => triggerBotAction('CONNECT_GUILD')}>
-              <Link2 size={14} />
+              <Link2 size={14} aria-hidden="true" />
               <span>Connect Server</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* 1. Server Terkoneksi, 2. Status Bot, 3. Latency Bot Realtime */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: '24px',
-          padding: '20px 0',
-          borderTop: '1.5px solid var(--rule-strong)',
-          borderBottom: '1px solid var(--rule-hairline)',
-          alignItems: 'center',
-        }}
-      >
-        <div>
-          <span className="field-label">Server Terkoneksi</span>
-          <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.7rem', lineHeight: 1.1, marginTop: '4px' }}>
-            {botStatus.guildName || cfg.activeGuildName || 'Unbound'}
-          </div>
-          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
-            ID: {cfg.activeGuildId || botStatus.guildId || 'Run /server-connect'} | {botStatus.humanCount} Humans · {botStatus.botCount} Bots
-          </div>
-        </div>
-
-        <div>
-          <span className="field-label">Status Bot</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
-            <span className={`pulse-beacon ${botStatus.online && botConfig.connected ? '' : 'offline'}`} />
-            <strong className="mono" style={{ fontSize: '1rem', color: botStatus.online && botConfig.connected ? 'var(--accent-laurel)' : 'var(--accent-terracotta)' }}>
-              {botStatus.online && botConfig.connected ? 'ONLINE & SYNCED' : botConfig.connected ? 'OFFLINE' : 'DISCONNECTED'}
-            </strong>
-          </div>
-          <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
-            {botStatus.botTag} | {botStatus.onlineCount} Users Online | {botStatus.voiceActiveCount} Voice
-          </div>
-        </div>
-
-        <div>
-          <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <Activity size={12} /> Latency Bot Realtime
-          </span>
-          <div style={{ marginTop: '6px' }}>
-            <LatencySparkline history={pingHistory} currentPing={botStatus.pingMs} />
-          </div>
-        </div>
+      {/* Sub-navigation for Bot Setting groups */}
+      <div className="adm-subtabs" role="tablist" aria-label="Kategori Pengaturan Bot">
+        {[
+          { id: 'connection', label: 'Koneksi & XP' },
+          { id: 'notifications', label: 'Notifikasi & DM' },
+          { id: 'rank', label: 'Rank & Registrasi' },
+          { id: 'scope', label: 'Filter Aktivitas', count: activeTargets.length },
+        ].map((st) => (
+          <button
+            key={st.id}
+            type="button"
+            role="tab"
+            aria-selected={botSubTab === st.id}
+            className={`adm-subtab-btn${botSubTab === st.id ? ' active' : ''}`}
+            onClick={() => setBotSubTab(st.id)}
+          >
+            <span>{st.label}</span>
+            {Number(st.count) > 0 && (
+              <span className="adm-subtab-count mono">{st.count}</span>
+            )}
+          </button>
+        ))}
       </div>
 
       {/* Shared autocomplete datalists */}
@@ -1132,13 +1210,15 @@ function BotSettingsPanel({
         </datalist>
       )}
 
+      {botSubTab === 'notifications' && (
+        <>
       {/* 4. Welcome Chat (Member Baru Join + Deteksi Bot) */}
-      <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="adm-section-card">
+        <div className="adm-section-head">
           <div>
-            <h3 style={{ fontSize: '1.85rem' }}>Welcome Chat</h3>
+            <h3>Welcome Chat</h3>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
             <ToggleSwitch
               checked={Boolean(cfg.welcomeMessageEnabled)}
               onChange={(val) => setCfg({ ...cfg, welcomeMessageEnabled: val })}
@@ -1182,7 +1262,7 @@ function BotSettingsPanel({
               value={cfg.welcomeBotMode || 'detect_and_tag'}
               onChange={(val) => setCfg({ ...cfg, welcomeBotMode: val })}
               options={[
-                { value: 'detect_and_tag', label: 'Deteksi & Tandai (Bot vs Manusia)', hint: 'Tandai otomatis [BOT ACCOUNT] vs [HUMAN CITIZEN]' },
+                { value: 'detect_and_tag', label: 'Deteksi & Tandai (Bot vs Manusia)', hint: 'Tandai otomatis [AKUN BOT] vs [MEMBER MANUSIA]' },
                 { value: 'ignore_bots', label: 'Abaikan Bot (Hanya Member Manusia)', hint: 'Skip akun bot saat join' },
                 { value: 'allow_all', label: 'Kirim Semua Tanpa Label Deteksi', hint: 'Sama untuk seluruh akun' },
               ]}
@@ -1219,12 +1299,12 @@ function BotSettingsPanel({
       </div>
 
       {/* 5. Goodbye Chat (Member Leave + Deteksi Bot) */}
-      <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="adm-section-card">
+        <div className="adm-section-head">
           <div>
-            <h3 style={{ fontSize: '1.85rem' }}>Goodbye Chat</h3>
+            <h3>Goodbye Chat</h3>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
             <ToggleSwitch
               checked={Boolean(cfg.goodbyeMessageEnabled)}
               onChange={(val) => setCfg({ ...cfg, goodbyeMessageEnabled: val })}
@@ -1269,7 +1349,7 @@ function BotSettingsPanel({
               onChange={(val) => setCfg({ ...cfg, goodbyeBotMode: val })}
               options={[
                 { value: 'ignore_bots', label: 'Abaikan Bot (Hanya Member Manusia)', hint: 'Skip akun bot saat leave' },
-                { value: 'detect_and_tag', label: 'Deteksi & Tandai (Bot vs Manusia)', hint: 'Tandai otomatis [BOT ACCOUNT] vs [HUMAN CITIZEN]' },
+                { value: 'detect_and_tag', label: 'Deteksi & Tandai (Bot vs Manusia)', hint: 'Tandai otomatis [AKUN BOT] vs [MEMBER MANUSIA]' },
                 { value: 'allow_all', label: 'Kirim Semua Tanpa Label Deteksi', hint: 'Sama untuk seluruh akun' },
               ]}
             />
@@ -1293,15 +1373,15 @@ function BotSettingsPanel({
       </div>
 
       {/* 6. Highlight Chat (Server Boosting oleh Member / Staff GOD) */}
-      <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="adm-section-card">
+        <div className="adm-section-head">
           <div>
-            <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-              <Sparkles size={18} color="var(--accent-bronze)" aria-hidden="true" />
+            <h3>
+              <Sparkles size={17} color="var(--accent-bronze)" aria-hidden="true" />
               <span>Highlight Chat (Server Boost)</span>
             </h3>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
             <ToggleSwitch
               checked={Boolean(cfg.boostHighlightEnabled)}
               onChange={(val) => setCfg({ ...cfg, boostHighlightEnabled: val })}
@@ -1379,7 +1459,6 @@ function BotSettingsPanel({
         idPrefix="bs-lvl"
         contextKey="levelUp"
         heading="Notifikasi Naik Level"
-        description="Channel terpisah khusus pengumuman saat member naik Level EXP dari Chat Discord, Voice Room, maupun Reward."
         icon={Trophy}
         enabled={cfg.levelUpNotifyEnabled !== false}
         onToggleEnabled={(val) => setCfg({ ...cfg, levelUpNotifyEnabled: val })}
@@ -1416,7 +1495,6 @@ function BotSettingsPanel({
         idPrefix="bs-tier"
         contextKey="tierUp"
         heading="Notifikasi Naik Tier (Rank / GOD / Reputasi)"
-        description="Channel terpisah khusus pengumuman saat member naik Guild Rank (F-SSS), GOD Hierarchy Tier, atau Reputation Tier."
         icon={Crown}
         enabled={cfg.tierUpNotifyEnabled !== false}
         onToggleEnabled={(val) => setCfg({ ...cfg, tierUpNotifyEnabled: val })}
@@ -1449,16 +1527,13 @@ function BotSettingsPanel({
       />
 
       {/* 6C-2. Notifikasi Quest Selesai (Daily & Weekly) */}
-      <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="adm-section-card">
+        <div className="adm-section-head">
           <div>
-            <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-              <Award size={18} color="var(--accent-bronze)" aria-hidden="true" />
+            <h3>
+              <Award size={17} color="var(--accent-bronze)" aria-hidden="true" />
               <span>Notifikasi Quest Daily &amp; Weekly Selesai</span>
             </h3>
-            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
-              Bot memberitahu user secara otomatis ketika target Daily/Weekly Quest selesai (manual maupun auto-claim sesuai setting user).
-            </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
             <ToggleSwitch
@@ -1510,7 +1585,7 @@ function BotSettingsPanel({
             />
           </div>
 
-          {availableChannels.length > 0 && (
+          {availableChannels.length > 0 ? (
             <div className="field-stack">
               <label className="field-label" htmlFor="bs-quest-ch-pick">Channel Notifikasi Quest (Opsional)</label>
               <CustomSelect
@@ -1525,19 +1600,18 @@ function BotSettingsPanel({
                 }))}
               />
             </div>
+          ) : (
+            <div className="field-stack">
+              <label className="field-label" htmlFor="bs-quest-ch-id">Channel Quest Notify ID</label>
+              <input
+                id="bs-quest-ch-id"
+                className="field-line mono"
+                value={cfg.channels?.questNotify || ''}
+                onChange={(e) => handleChannelChange('questNotify', e.target.value)}
+                placeholder="Kosongkan untuk DM / channel asal"
+              />
+            </div>
           )}
-
-          <div className="field-stack">
-            <label className="field-label" htmlFor="bs-quest-ch-id">Channel Quest Notify ID</label>
-            <input
-              id="bs-quest-ch-id"
-              list={availableChannels.length > 0 ? 'discord-channel-list' : undefined}
-              className="field-line mono"
-              value={cfg.channels?.questNotify || ''}
-              onChange={(e) => handleChannelChange('questNotify', e.target.value)}
-              placeholder="Kosongkan untuk DM / channel asal"
-            />
-          </div>
         </div>
 
         <div style={{ marginTop: '6px' }}>
@@ -1552,18 +1626,15 @@ function BotSettingsPanel({
       </div>
 
       {/* 6D. Website Live Chat -> Discord DM Notification */}
-      <div style={{ padding: '24px 0', borderBottom: '1px solid var(--rule-hairline)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="adm-section-card">
+        <div className="adm-section-head">
           <div>
-            <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-              <MessageCircle size={18} color="var(--accent-cobalt)" aria-hidden="true" />
+            <h3>
+              <MessageCircle size={17} color="var(--accent-cobalt)" aria-hidden="true" />
               <span>Notifikasi DM Live Chat Website</span>
             </h3>
-            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '62ch' }}>
-              Bot otomatis mengirimkan DM Discord ke penerima ketika mendapat pesan Live Chat baru di website.
-            </p>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
             <ToggleSwitch
               checked={cfg.chatDmNotifyEnabled !== false}
               onChange={(val) => setCfg({ ...cfg, chatDmNotifyEnabled: val })}
@@ -1630,10 +1701,17 @@ function BotSettingsPanel({
           availableRoles={availableRoles}
         />
       </div>
+        </>
+      )}
 
-      {/* 7. Channel Dispatch, GOD Role Mapping, Presence & XP Engine */}
-      <div style={{ padding: '24px 0' }}>
-        <span className="section-sublabel">Server Binding, Channel Dispatch &amp; XP Engine</span>
+      {botSubTab === 'connection' && (
+      /* 7. Channel Dispatch, GOD Role Mapping, Presence & XP Engine */
+      <div className="adm-section-card">
+        <div className="adm-section-head">
+          <div>
+            <h3>Server Binding, Channel Dispatch &amp; XP Engine</h3>
+          </div>
+        </div>
         <div className="inline-form-grid">
           <div className="field-stack">
             <label className="field-label" htmlFor="bs-guild-name">Nama Server</label>
@@ -1796,19 +1874,18 @@ function BotSettingsPanel({
           />
         </div>
       </div>
+      )}
 
+      {botSubTab === 'rank' && (
+        <>
       {/* 8. Auto-Role Adventurer Guild Rank (F -> SSS) */}
-      <div style={{ padding: '24px 0', borderTop: '1px solid var(--rule-hairline)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="adm-section-card">
+        <div className="adm-section-head">
           <div>
-            <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-              <Award size={18} color="var(--accent-bronze)" aria-hidden="true" />
+            <h3>
+              <Award size={17} color="var(--accent-bronze)" aria-hidden="true" />
               <span>Sinkronisasi Role Discord Rank (F - SSS)</span>
             </h3>
-            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
-              Bot otomatis memberikan Role Discord yang sesuai ketika citizen mendaftar (`Rank F`), naik rank lewat
-              verifikasi GOD di website maupun `/guild promote`, atau saat melakukan sinkronisasi massal.
-            </p>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
@@ -1835,7 +1912,7 @@ function BotSettingsPanel({
             checked={cfg.rankRoleExclusive !== false}
             onChange={(val) => setCfg({ ...cfg, rankRoleExclusive: val })}
             label="Hapus Role Rank Sebelumnya Saat Naik Rank"
-            hint="Jika aktif, role rank lama otomatis dilepas ketika warga dipromosikan ke rank baru"
+            hint="Jika aktif, role rank lama otomatis dilepas ketika member dipromosikan ke rank baru"
           />
         </div>
 
@@ -1865,26 +1942,23 @@ function BotSettingsPanel({
                   )}
                 </div>
 
-                {availableRoles.length > 0 && (
-                  <div style={{ marginBottom: '8px' }}>
-                    <CustomSelect
-                      value={currentVal}
-                      onChange={(val) => handleRankRoleChange(rankMeta.id, val)}
-                      options={rankRoleSelectOptions}
-                      placeholder={`Pilih Role ${rankMeta.label}...`}
-                    />
-                  </div>
+                {availableRoles.length > 0 ? (
+                  <CustomSelect
+                    value={currentVal}
+                    onChange={(val) => handleRankRoleChange(rankMeta.id, val)}
+                    options={rankRoleSelectOptions}
+                    placeholder={`Pilih Role ${rankMeta.label}...`}
+                  />
+                ) : (
+                  <input
+                    id={`bs-rank-role-${rankMeta.id}`}
+                    className="field-line mono"
+                    style={{ fontSize: '0.78rem', padding: '7px 4px' }}
+                    value={currentVal}
+                    onChange={(e) => handleRankRoleChange(rankMeta.id, e.target.value)}
+                    placeholder={`Role ID ${rankMeta.label}`}
+                  />
                 )}
-
-                <input
-                  id={`bs-rank-role-${rankMeta.id}`}
-                  list={availableRoles.length > 0 ? 'discord-role-list' : undefined}
-                  className="field-line mono"
-                  style={{ fontSize: '0.78rem', padding: '7px 4px' }}
-                  value={currentVal}
-                  onChange={(e) => handleRankRoleChange(rankMeta.id, e.target.value)}
-                  placeholder={`Role ID ${rankMeta.label}`}
-                />
               </div>
             );
           })}
@@ -1892,17 +1966,13 @@ function BotSettingsPanel({
       </div>
 
       {/* 9. Adventurer Guild Registration via Discord Message Reaction */}
-      <div style={{ padding: '24px 0', borderTop: '1px solid var(--rule-hairline)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="adm-section-card">
+        <div className="adm-section-head">
           <div>
-            <h3 style={{ fontSize: '1.85rem', display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-              <Sparkles size={18} color="var(--accent-bronze)" aria-hidden="true" />
+            <h3>
+              <Sparkles size={17} color="var(--accent-bronze)" aria-hidden="true" />
               <span>Daftar Adventurer Guild via Reaction Chat</span>
             </h3>
-            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
-              Citizen dapat mendaftar ke Adventurer Guild hanya dengan menekan <strong>Reaction</strong> pada pesan
-              tertentu di Discord. Pilih channel lalu klik kirim pesan otomatis atau tempel Message ID yang sudah ada.
-            </p>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
@@ -1938,24 +2008,23 @@ function BotSettingsPanel({
         <div className="inline-form-grid" style={{ marginTop: '14px' }}>
           <div className="field-stack">
             <label className="field-label" htmlFor="bs-ch-guildreg">Channel Chat Pendaftaran</label>
-            {availableChannels.length > 0 && (
-              <div style={{ marginBottom: '6px' }}>
-                <CustomSelect
-                  value={cfg.channels?.guildRegistration || ''}
-                  onChange={(val) => handleChannelChange('guildRegistration', val)}
-                  options={textChannelSelectOptions}
-                  placeholder="Pilih Channel Pendaftaran..."
-                />
-              </div>
+            {availableChannels.length > 0 ? (
+              <CustomSelect
+                id="bs-ch-guildreg"
+                value={cfg.channels?.guildRegistration || ''}
+                onChange={(val) => handleChannelChange('guildRegistration', val)}
+                options={textChannelSelectOptions}
+                placeholder="Pilih Channel Pendaftaran..."
+              />
+            ) : (
+              <input
+                id="bs-ch-guildreg"
+                className="field-line mono"
+                value={cfg.channels?.guildRegistration || ''}
+                onChange={(e) => handleChannelChange('guildRegistration', e.target.value)}
+                placeholder="Channel ID untuk pesan reaction"
+              />
             )}
-            <input
-              id="bs-ch-guildreg"
-              list={availableChannels.length > 0 ? 'discord-channel-list' : undefined}
-              className="field-line mono"
-              value={cfg.channels?.guildRegistration || ''}
-              onChange={(e) => handleChannelChange('guildRegistration', e.target.value)}
-              placeholder="Channel ID untuk pesan reaction"
-            />
           </div>
 
           <div className="field-stack">
@@ -1970,7 +2039,7 @@ function BotSettingsPanel({
             <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
               {cfg.guildRegistrationMessageId
                 ? `Memantau Message ID: ${cfg.guildRegistrationMessageId}`
-                : 'Belum ada Message ID aktif — klik "Kirim Pesan Pendaftaran ke Channel" setelah memilih channel.'}
+                : 'Belum ada Message ID aktif. Klik "Kirim Pesan Pendaftaran ke Channel" setelah memilih channel.'}
             </span>
           </div>
         </div>
@@ -2079,17 +2148,15 @@ function BotSettingsPanel({
           </div>
         </div>
       </div>
+        </>
+      )}
 
-      {/* 8. Filter Channel & Category Deteksi Aktivitas Chat & Voice */}
-      <div style={{ padding: '24px 0', borderTop: '1px solid var(--rule-hairline)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+      {botSubTab === 'scope' && (
+      /* 10. Filter Channel & Category Deteksi Aktivitas Chat & Voice */
+      <div className="adm-section-card">
+        <div className="adm-section-head">
           <div>
-            <h3 style={{ fontSize: '1.85rem' }}>Filter Deteksi Chat &amp; Voice</h3>
-            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginTop: '4px', maxWidth: '64ch' }}>
-              Batasi penghitungan aktivitas chat, voice, statistik, dan XP hanya pada Channel ID atau Category ID
-              tertentu. Jika memakai <strong>Category ID</strong>, seluruh channel (chat, thread, dan voice) di
-              dalam kategori tersebut otomatis ikut terdeteksi.
-            </p>
+            <h3>Filter Deteksi Chat &amp; Voice</h3>
           </div>
           <ToggleSwitch
             checked={Boolean(cfg.activityScopeEnabled)}
@@ -2174,7 +2241,7 @@ function BotSettingsPanel({
               (cfg.activityScopeEnabled
                 ? activeTargets.length > 0
                   ? `AKTIF: Hanya mendeteksi ${activeTargets.length} Channel/Category terdaftar.`
-                  : 'PERHATIAN: Filter aktif tetapi belum ada target — semua aktivitas chat & voice tidak dicatat.'
+                  : 'PERHATIAN: Filter aktif tetapi belum ada target, sehingga semua aktivitas chat & voice tidak dicatat.'
                 : 'MODE NON-TERFILTER: Semua channel chat & voice saat ini terdeteksi (tambahkan target untuk membatasi).')}
           </span>
           <button
@@ -2260,23 +2327,25 @@ function BotSettingsPanel({
           )}
         </div>
       </div>
+      )}
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', paddingTop: '18px', borderTop: '1px solid var(--rule-strong)' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-          <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-            Updated by {botConfig.updatedBy || 'System'} | {botConfig.updatedAt ? new Date(botConfig.updatedAt).toLocaleTimeString() : 'Ready'}
-          </span>
-          {hasUnsavedChanges && (
-            <span className="mono" style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--accent-bronze)' }}>
-              Ada perubahan belum disimpan ke MongoDB — klik Save Setting Bot
+      {(hasUnsavedChanges || saving) && (
+        <div className="adm-bot-savebar">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+            <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--accent-bronze)', fontWeight: 600 }}>
+              Ada perubahan pengaturan yang belum disimpan
             </span>
-          )}
+            <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+              Terakhir diperbarui oleh {botConfig.updatedBy || 'System'} ·{' '}
+              {botConfig.updatedAt ? new Date(botConfig.updatedAt).toLocaleTimeString() : 'Ready'}
+            </span>
+          </div>
+          <button type="submit" className="action-primary" disabled={saving}>
+            <Save size={15} />
+            <span>{saving ? 'Menyimpan...' : 'Simpan Pengaturan Bot'}</span>
+          </button>
         </div>
-        <button type="submit" className="action-primary" disabled={saving}>
-          <Save size={15} />
-          <span>{saving ? 'Menyimpan...' : 'Save Setting Bot'}</span>
-        </button>
-      </div>
+      )}
     </form>
   );
 }
@@ -2286,21 +2355,17 @@ export default function AdminDashboardPage() {
     currentUser,
     canAccessAdmin,
     setAuthModalOpen,
-    openProfilePage,
     setTelemetryOpen,
     botStatus,
-    pingHistory,
     botConfig,
     activityStats,
     adminTab,
     setAdminTab,
     liveSyncSource,
-    databaseError,
-    clearDatabaseError,
     networkTelemetry,
-    replayNetworkScene,
     dbMetrics,
     clientDbStats,
+    systemErrors,
     staff,
     leaderboard,
     adventurers,
@@ -2308,8 +2373,6 @@ export default function AdminDashboardPage() {
     agenda,
     announcements,
     gallery,
-    titles,
-    quests,
     createAnnouncement,
     updateAnnouncement,
     togglePinAnnouncement,
@@ -2337,51 +2400,28 @@ export default function AdminDashboardPage() {
   const [submittingForm, setSubmittingForm] = useState('');
   const [botDraftPatch, setBotDraftPatch] = useState({});
   const [lbPage, setLbPage] = useState(1);
-
-  const [annForm, setAnnForm] = useState({
-    title: '',
-    category: 'Decree',
-    priority: 'normal',
-    mentionTarget: '',
-    tags: '',
-    imageUrl: '',
-    body: '',
-  });
+  const [lbQuery, setLbQuery] = useState('');
   const [editingRecord, setEditingRecord] = useState(null);
   const [saveMentionAsDefault, setSaveMentionAsDefault] = useState(false);
-  const [evtForm, setEvtForm] = useState({
-    title: '',
-    game: 'Honkai: Star Rail',
-    category: 'Tournament',
-    startsAt: '2026-12-22T20:00',
-    channelName: '#colosseum-stage',
-    maxParticipants: 48,
-    reward: '',
-    imageUrl: '',
-    description: '',
-  });
-  const [agdForm, setAgdForm] = useState({
-    title: '',
-    dayLabel: 'Saturday',
-    dateISO: '2026-12-19',
-    timeRange: '20:00 to 22:00 WIB',
-    channelName: '#agora-voice',
-    category: 'Games Co-op',
-    imageUrl: '',
-    status: 'upcoming',
-    description: '',
-  });
-  const [galForm, setGalForm] = useState({ title: '', category: 'Fanart', imageUrl: '', artistName: '', caption: '' });
-  const [godForm, setGodForm] = useState({
-    discordId: '',
-    name: '',
-    handle: '',
-    tier: 'Demigod',
-    title: '',
-    domain: '',
-    loreQuote: '',
-    responsibilities: '',
-  });
+  const contentPaneRef = useRef(null);
+
+  const handleSelectAdminTab = (nextTabId) => {
+    setTab(nextTabId);
+    if (contentPaneRef.current) {
+      contentPaneRef.current.scrollTop = 0;
+    }
+  };
+
+  useEffect(() => {
+    if (!editingRecord) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !submittingForm) {
+        setEditingRecord(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingRecord, submittingForm]);
 
   if (!canAccessAdmin) {
     return (
@@ -2390,15 +2430,15 @@ export default function AdminDashboardPage() {
           <div className="wrap" style={{ maxWidth: '640px', padding: '48px 0' }}>
             <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <ShieldAlert size={26} color="var(--accent-terracotta)" aria-hidden="true" />
-              <span>Council Sanctum Locked</span>
+              <span>Akses Panel Admin Terbatas</span>
             </h1>
             <p style={{ color: 'var(--ink-secondary)', marginTop: '16px', lineHeight: 1.7 }}>
               {currentUser
-                ? `Signed in as ${currentUser.displayName} (${currentUser.tier}). Only Primodial, Titan, Olimpus, or Demigod accounts may enter the Admin Dashboard.`
-                : 'Authenticate via Discord with a GOD role (Primodial, Titan, Olimpus, or Demigod) to manage community chronicles, events, and MongoDB sync.'}
+                ? `Masuk sebagai ${currentUser.displayName} (${currentUser.tier}). Hanya jajaran Dewan GOD (Primodial, Titan, Olimpus, atau Demigod) yang dapat membuka Admin Dashboard.`
+                : 'Masuk dengan akun Discord yang memiliki role Dewan GOD (Primodial, Titan, Olimpus, atau Demigod) untuk mengelola konten komunitas, event, dan pengaturan server.'}
             </p>
             <button type="button" className="action-primary" style={{ marginTop: '24px' }} onClick={() => setAuthModalOpen(true)}>
-              Switch or Login Discord Account
+              Ganti atau Masuk Akun Discord
             </button>
           </div>
         </section>
@@ -2406,14 +2446,9 @@ export default function AdminDashboardPage() {
     );
   }
 
-  const activeTabIdx = Math.max(0, TABS.findIndex((t) => t.id === tab));
-  const activeTabMeta = TABS[activeTabIdx] || TABS[0];
-  const todayStatsSnap = activityStats?.daily?.[getDayKey()] || {};
-  const todayChat = todayStatsSnap.chatMessages || 0;
-  const todayVoice = todayStatsSnap.voiceMinutes || 0;
   const pendingRankCount = adventurers.filter((a) => a.rankRequest?.status === 'pending').length;
+  const activeErrorCount = systemErrors.filter((e) => e.severity !== 'warn').length;
   const botConnectedAndOnline = Boolean(botStatus.online && botConfig.connected);
-  const operatorInitial = String(currentUser?.displayName || currentUser?.username || 'G').trim().charAt(0).toUpperCase();
 
   const handleHeaderSync = async () => {
     if (syncingGuild) return;
@@ -2427,467 +2462,203 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="page-transition">
-      <section className="admin-masthead">
+      <header className="admin-header">
         <div className="wrap">
-          <div className="admin-masthead-bar">
-            <div className="admin-status-cluster">
+          <div className="admin-header-row">
+            <div className="admin-header-copy">
+              <h1 className="admin-header-title">Admin Dashboard</h1>
+            </div>
+
+            <div className="admin-header-actions">
               <button
                 type="button"
-                className={`admin-status-pill ${botConnectedAndOnline ? 'is-online' : 'is-offline'}`}
+                className={`admin-status-chip ${botConnectedAndOnline ? 'is-online' : 'is-offline'}`}
                 onClick={() => setTelemetryOpen(true)}
-                title="Buka panel telemetri live"
+                title="Lihat detail koneksi bot dan server"
               >
                 <span className={`pulse-beacon ${botConnectedAndOnline ? '' : 'offline'}`} aria-hidden="true" />
-                <span className="mono">
-                  {botConnectedAndOnline ? 'BOT ONLINE' : botConfig.connected ? 'BOT OFFLINE' : 'DISCONNECTED'}
+                <span>
+                  {botConnectedAndOnline
+                    ? `Bot Online · ${botStatus.pingMs ?? 0} ms`
+                    : botConfig.connected
+                      ? 'Bot Offline'
+                      : 'Bot Terputus'}
                 </span>
-                <span className="admin-status-sep" aria-hidden="true" />
-                <span className="mono">{botStatus.pingMs ?? 0} ms</span>
-                <span className="admin-status-sep" aria-hidden="true" />
-                <span>{botStatus.guildName || botConfig.activeGuildName || 'Unbound Guild'}</span>
               </button>
 
               <button
                 type="button"
-                className="admin-status-pill"
-                onClick={() => setTab('overview')}
-                title="Buka ringkasan MongoDB Bridge"
+                className="action-outline admin-sync-btn"
+                disabled={syncingGuild}
+                onClick={handleHeaderSync}
+                title="Sinkronkan ulang profil member dan Dewan GOD dari Discord"
               >
-                <Radio
-                  size={12}
-                  color={liveSyncSource === 'mongodb' ? 'var(--accent-laurel)' : 'var(--accent-bronze)'}
-                  aria-hidden="true"
-                />
-                <span className="mono">
-                  {liveSyncSource === 'mongodb' ? 'MONGODB LIVE' : 'LOCAL PREVIEW'}
-                </span>
+                <RefreshCw size={14} className={syncingGuild ? 'admin-spin' : ''} aria-hidden="true" />
+                <span>{syncingGuild ? 'Menyinkronkan...' : 'Sync Server'}</span>
               </button>
-
-              <span className="admin-module-crumb mono">
-                {String(activeTabIdx + 1).padStart(2, '0')} / {activeTabMeta.label}
-              </span>
             </div>
-
-            <button
-              type="button"
-              className="admin-operator-plate"
-              onClick={() => openProfilePage(currentUser.discordId)}
-              title="Buka halaman profil operator"
-            >
-              <span className="admin-operator-avatar-wrap">
-                {currentUser.avatar ? (
-                  <img
-                    src={currentUser.avatar}
-                    alt={currentUser.displayName}
-                    className="admin-operator-avatar"
-                  />
-                ) : (
-                  <span className="admin-operator-fallback">{operatorInitial}</span>
-                )}
-              </span>
-              <span className="admin-operator-meta">
-                <span className="admin-operator-name-row">
-                  <span className="admin-operator-name">{currentUser.displayName}</span>
-                  <GodBadge compact hasGodRole={Boolean(currentUser.hasGodRole)} tier={currentUser.tier} />
-                  <TierBadge tier={currentUser.tier} showRank />
-                </span>
-                <span className="admin-operator-handle mono">
-                  SOVEREIGN OPERATOR · @{currentUser.username || 'admin'}
-                </span>
-              </span>
-              <ArrowUpRight size={14} className="admin-operator-arrow" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="admin-masthead-main">
-            <div className="admin-masthead-heading">
-              <div className="admin-kicker-row">
-                <div className="admin-crest-orbit" aria-hidden="true">
-                  <svg className="admin-crest-ring" viewBox="0 0 48 48">
-                    <circle
-                      cx="24"
-                      cy="24"
-                      r="22"
-                      fill="none"
-                      stroke="var(--rule-strong)"
-                      strokeWidth="1"
-                    />
-                    <circle
-                      cx="24"
-                      cy="2"
-                      r="1.8"
-                      fill="var(--accent-bronze)"
-                    />
-                    <circle
-                      cx="24"
-                      cy="24"
-                      r="17"
-                      fill="none"
-                      stroke="var(--rule-hairline)"
-                      strokeWidth="1"
-                    />
-                  </svg>
-                  <AmphoreusLogo size={26} showText={false} />
-                </div>
-                <h1 className="page-title">Admin Dashboard</h1>
-              </div>
-              <p className="admin-masthead-sub">{activeTabMeta.subtitle}</p>
-            </div>
-
-            <div className="admin-command-dock">
-              <div className="admin-dock-actions">
-                <button
-                  type="button"
-                  className="admin-dock-btn"
-                  disabled={syncingGuild}
-                  onClick={handleHeaderSync}
-                  title="Sinkronkan ulang profil member, avatar, dan Dewan GOD dari Discord"
-                >
-                  <RefreshCw size={14} className={syncingGuild ? 'admin-spin' : ''} aria-hidden="true" />
-                  <span>{syncingGuild ? 'Menyinkronkan...' : 'Sync Server'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`admin-dock-btn ${tab === 'bot-settings' ? 'is-active' : ''}`}
-                  onClick={() => setTab('bot-settings')}
-                >
-                  <SlidersHorizontal size={14} aria-hidden="true" />
-                  <span>Setting Bot</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="admin-dock-btn is-primary"
-                  onClick={() => setTelemetryOpen(true)}
-                >
-                  <Activity size={14} aria-hidden="true" />
-                  <span>Live Telemetry</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="admin-telemetry-rail" role="navigation" aria-label="Ringkasan kendali realtime">
-            <button
-              type="button"
-              className="admin-rail-cell"
-              onClick={() => setTab('bot-settings')}
-            >
-              <span className="admin-rail-head">
-                <span className="admin-rail-label">Server &amp; Citizens</span>
-                <ArrowUpRight size={13} className="admin-rail-arrow" aria-hidden="true" />
-              </span>
-              <span className="admin-rail-value">
-                <AnimatedNumber value={botStatus.onlineCount || 0} />
-                <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--accent-laurel)', fontWeight: 600 }}>
-                  ONLINE
-                </span>
-              </span>
-              <span className="admin-rail-sub mono">
-                {botStatus.humanCount || 0} Humans · {botStatus.botCount || 0} Bots · {botStatus.voiceActiveCount || 0} Voice
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="admin-rail-cell"
-              onClick={() => setTab('analytics')}
-            >
-              <span className="admin-rail-head">
-                <span className="admin-rail-label">Aktivitas Hari Ini</span>
-                <ArrowUpRight size={13} className="admin-rail-arrow" aria-hidden="true" />
-              </span>
-              <span className="admin-rail-value">
-                <span style={{ color: 'var(--accent-cobalt)' }}>
-                  <AnimatedNumber value={todayChat} />
-                </span>
-                <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>CHAT</span>
-                <span style={{ color: 'var(--accent-laurel)' }}>
-                  <AnimatedNumber value={todayVoice} suffix="m" />
-                </span>
-                <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>VOICE</span>
-              </span>
-              <span className="admin-rail-sub mono">
-                {formatVoiceDuration(todayVoice)} voice · Grafik 24H / 7D
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="admin-rail-cell"
-              onClick={() => setTab(pendingRankCount > 0 ? 'reputation' : 'god')}
-            >
-              <span className="admin-rail-head">
-                <span className="admin-rail-label">Antrean Rank &amp; GOD</span>
-                <ArrowUpRight size={13} className="admin-rail-arrow" aria-hidden="true" />
-              </span>
-              <span className="admin-rail-value">
-                <AnimatedNumber value={pendingRankCount > 0 ? pendingRankCount : staff.length} />
-                <span
-                  className="mono"
-                  style={{
-                    fontSize: '0.76rem',
-                    fontWeight: 600,
-                    color: pendingRankCount > 0 ? 'var(--accent-terracotta)' : 'var(--accent-bronze)',
-                  }}
-                >
-                  {pendingRankCount > 0 ? 'PENDING RANK' : 'DEWAN GOD'}
-                </span>
-              </span>
-              <span className="admin-rail-sub mono">
-                {pendingRankCount > 0
-                  ? `${pendingRankCount} pengajuan promosi · ${staff.length} Dewan GOD`
-                  : `${adventurers.length} Adventurer terdaftar · ${titles.length} Title`}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="admin-rail-cell"
-              onClick={() => setTab('annocement')}
-            >
-              <span className="admin-rail-head">
-                <span className="admin-rail-label">Arsip Komunitas</span>
-                <ArrowUpRight size={13} className="admin-rail-arrow" aria-hidden="true" />
-              </span>
-              <span className="admin-rail-value">
-                <AnimatedNumber value={announcements.length + events.length + gallery.length} />
-                <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>PUBLIKASI</span>
-              </span>
-              <span className="admin-rail-sub mono">
-                {announcements.length} Decree · {events.length} Event · {gallery.length} Karya
-              </span>
-            </button>
           </div>
         </div>
-      </section>
+      </header>
 
       <section className="band-base" style={{ paddingTop: 0 }}>
         <div className="wrap">
           <div className="admin-layout">
-            <aside className="admin-nav" aria-label="Admin sections">
-              <div className="admin-nav-head">
-                <span className="section-sublabel">Command Modules</span>
-                <span className="admin-nav-count mono">{TABS.length} Modules</span>
-              </div>
+            <aside className="admin-nav" aria-label="Menu Admin Dashboard">
+              <nav className="admin-nav-groups" aria-label="Daftar modul admin">
+                {TAB_GROUPS.map((group) => (
+                  <div key={group.label} className="admin-nav-group">
+                    <div className="admin-nav-group-label">{group.label}</div>
+                    <div className="admin-nav-list">
+                      {group.items.map((t) => {
+                        const TabIcon = t.icon;
+                        const isActive = tab === t.id;
 
-              <div className="admin-nav-list">
-                {(() => {
-                  const navChipMap = {
-                    overview: { label: 'LIVE', tone: 'is-live' },
-                    analytics: { label: '24H/7D', tone: '' },
-                    database: { label: 'R/W', tone: '' },
-                    'bot-settings': {
-                      label: botConfig.connected ? 'ON' : 'OFF',
-                      tone: botConfig.connected ? 'is-on' : 'is-off',
-                    },
-                    titles: { label: titles.length, tone: '' },
-                    reputation: {
-                      label: pendingRankCount > 0 ? `${pendingRankCount} REQ` : quests.length,
-                      tone: pendingRankCount > 0 ? 'is-alert' : '',
-                    },
-                    annocement: { label: announcements.length, tone: '' },
-                    event: { label: events.length, tone: '' },
-                    agenda: { label: agenda.length, tone: '' },
-                    galery: { label: gallery.length, tone: '' },
-                    god: { label: staff.length, tone: '' },
-                    leaderboard: { label: leaderboard.length, tone: '' },
-                  };
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            aria-current={isActive ? 'page' : undefined}
+                            className={`admin-nav-btn${isActive ? ' active' : ''}`}
+                            onClick={() => handleSelectAdminTab(t.id)}
+                          >
+                            <span className="admin-nav-main">
+                              <TabIcon size={15} strokeWidth={1.85} className="admin-nav-icon" aria-hidden="true" />
+                              <span className="admin-nav-label">{t.label}</span>
+                            </span>
 
-                  return TABS.map((t) => {
-                    const TabIcon = t.icon;
-                    const isActive = tab === t.id;
-                    const chip = navChipMap[t.id] || { label: 'LIVE', tone: '' };
-
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        aria-current={isActive ? 'page' : undefined}
-                        className={`admin-nav-btn${isActive ? ' active' : ''}${t.id === 'overview' ? ' is-lead' : ''}`}
-                        onClick={() => setTab(t.id)}
-                      >
-                        <span className="admin-nav-main">
-                          <span className="admin-nav-icon" aria-hidden="true">
-                            <TabIcon size={14} strokeWidth={1.9} />
-                          </span>
-                          <span className="admin-nav-label">{t.label}</span>
-                        </span>
-                        <span className={`admin-nav-chip mono${chip.tone ? ` ${chip.tone}` : ''}`}>
-                          {chip.label}
-                        </span>
-                      </button>
-                    );
-                  });
-                })()}
-              </div>
+                            {t.id === 'bot-settings' && (
+                              <span
+                                className={`admin-nav-dot ${botConnectedAndOnline ? 'is-online' : 'is-offline'}`}
+                                aria-label={botConnectedAndOnline ? 'Bot online' : 'Bot offline'}
+                              />
+                            )}
+                            {t.id === 'reputation' && pendingRankCount > 0 && (
+                              <span className="admin-nav-badge mono" title={`${pendingRankCount} pengajuan promosi rank`}>
+                                {pendingRankCount}
+                              </span>
+                            )}
+                            {t.id === 'errors' && (activeErrorCount > 0 || systemErrors.length > 0) && (
+                              <span
+                                className="admin-nav-badge mono"
+                                title={`${activeErrorCount || systemErrors.length} error/peringatan sistem tercatat`}
+                              >
+                                {activeErrorCount > 0 ? activeErrorCount : systemErrors.length}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </nav>
 
               <div className="admin-nav-dispatch">
-                <span className="section-sublabel" style={{ marginBottom: '10px' }}>Discord Dispatch</span>
                 <ToggleSwitch
                   checked={dispatchToBot}
                   onChange={setDispatchToBot}
-                  label="Auto-post ke Discord Bot"
-                  hint={dispatchToBot ? 'Publikasi ke botOutbox aktif' : 'Simpan website saja'}
+                  label="Auto-post Discord"
+                  hint={dispatchToBot ? 'Kirim ke Discord' : 'Website saja'}
                 />
               </div>
             </aside>
 
-            <div key={tab} className="page-transition">
-              {databaseError && (
-                <div
-                  role="alert"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    flexWrap: 'wrap',
-                    padding: '12px 16px',
-                    marginBottom: '20px',
-                    borderRadius: '12px',
-                    background: 'color-mix(in srgb, var(--accent-terracotta) 12%, var(--surface-nav-capsule))',
-                    border: '1px solid color-mix(in srgb, var(--accent-terracotta) 42%, transparent)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                    <ShieldAlert size={16} color="var(--accent-terracotta)" style={{ flexShrink: 0 }} />
-                    <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}>
-                      MongoDB Sync Notice: {databaseError}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="action-subtle"
-                    onClick={clearDatabaseError}
-                    style={{ fontSize: '0.74rem' }}
-                  >
-                    Tutup
-                  </button>
-                </div>
-              )}
+            <div ref={contentPaneRef} className="admin-content-pane">
+              <div key={tab} className="page-transition">
 
               {tab === 'overview' && (
                 <div>
-                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>MongoDB & Discord Bot Bridge</h2>
-                  <p style={{ color: 'var(--ink-secondary)', maxWidth: '62ch', lineHeight: 1.65 }}>
-                    Website collections mirror the exact MongoDB schema written by the Discord bot in{' '}
-                    <code>bot/src/</code>. When <code>MONGODB_URI</code> is configured in <code>.env</code> /{' '}
-                    Vercel Environment Variables, every action here persists directly to MongoDB Atlas and queues{' '}
-                    <code>botOutbox</code> dispatches.
-                  </p>
+                  <div className="adm-panel-head">
+                    <div className="adm-panel-title-wrap">
+                      <h2 className="adm-panel-title">Koneksi Server &amp; Bot Discord</h2>
+                      <p className="adm-panel-desc">
+                        Semua perubahan di Admin Dashboard otomatis tersimpan ke server dan langsung diteruskan ke bot Discord.
+                      </p>
+                    </div>
+                  </div>
 
                   {(() => {
                     const todaySnap = activityStats?.daily?.[getDayKey()] || {};
                     const weekSnap = activityStats?.weekly?.[getIsoWeekKey()] || {};
+                    const totalReads = (dbMetrics?.web?.readsTotal || 0) + (dbMetrics?.bot?.readsTotal || 0);
+                    const totalWrites = (dbMetrics?.web?.writesTotal || 0) + (dbMetrics?.bot?.writesTotal || 0);
                     return (
-                      <div className="stats-kpi-grid" style={{ marginTop: '24px' }}>
-                        <div className="stats-kpi-cell">
-                          <span className="field-label">Chat Hari Ini</span>
-                          <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-cobalt)' }}>
-                            <AnimatedNumber value={todaySnap.chatMessages || 0} />
+                      <>
+                        <div className="stats-kpi-grid">
+                          <div className="stats-kpi-cell">
+                            <span className="field-label">Chat Hari Ini</span>
+                            <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-cobalt)' }}>
+                              <AnimatedNumber value={todaySnap.chatMessages || 0} />
+                            </div>
+                          </div>
+                          <div className="stats-kpi-cell">
+                            <span className="field-label">Voice Hari Ini</span>
+                            <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-laurel)' }}>
+                              <AnimatedNumber value={todaySnap.voiceMinutes || 0} formatter={formatVoiceDuration} />
+                            </div>
+                          </div>
+                          <div className="stats-kpi-cell">
+                            <span className="field-label">Chat Minggu Ini</span>
+                            <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-cobalt)' }}>
+                              <AnimatedNumber value={weekSnap.chatMessages || 0} />
+                            </div>
+                          </div>
+                          <div className="stats-kpi-cell">
+                            <span className="field-label">Voice Minggu Ini</span>
+                            <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-laurel)' }}>
+                              <AnimatedNumber value={weekSnap.voiceMinutes || 0} formatter={formatVoiceDuration} />
+                            </div>
                           </div>
                         </div>
-                        <div className="stats-kpi-cell">
-                          <span className="field-label">Voice Hari Ini</span>
-                          <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-laurel)' }}>
-                            <AnimatedNumber value={todaySnap.voiceMinutes || 0} suffix=" mnt" />
+
+                        <div className="adm-spec-grid">
+                          <div className="adm-spec-card">
+                            <div className="adm-spec-card-title">Koneksi &amp; Identitas Bot</div>
+                            {[
+                              ['Mode Sinkronisasi', liveSyncSource === 'mongodb' ? 'Server Aktif · Live' : 'Mode Lokal'],
+                              ['Identitas Bot', `${botStatus.botTag} (${botStatus.online ? 'Online' : 'Offline'})`],
+                              ['Server Discord', `${botStatus.guildName || botConfig.activeGuildName || 'Amphoreus'} (${botStatus.humanCount} human · ${botStatus.botCount} bot)`],
+                              ['Heartbeat Terakhir', botStatus.lastHeartbeat ? new Date(botStatus.lastHeartbeat).toLocaleString() : 'Menunggu bot...'],
+                            ].map(([k, v]) => (
+                              <div key={k} className="adm-spec-row">
+                                <span className="adm-spec-key">{k}</span>
+                                <span className="adm-spec-val mono">{v}</span>
+                              </div>
+                            ))}
                           </div>
-                          <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
-                            {formatVoiceDuration(todaySnap.voiceMinutes || 0)}
+
+                          <div className="adm-spec-card">
+                            <div className="adm-spec-card-title">Performa &amp; Trafik Data</div>
+                            {[
+                              ['Latency Bot', `${botStatus.pingMs} ms`],
+                              ['Total Baca / Tulis Data', `${totalReads.toLocaleString('id-ID')} Read · ${totalWrites.toLocaleString('id-ID')} Write`],
+                              ['Session Tab Ini', `${clientDbStats?.sessionReads || 0} Read · ${clientDbStats?.sessionWrites || 0} Write`],
+                              [
+                                'Jaringan Klien',
+                                networkTelemetry
+                                  ? `${networkTelemetry.effectiveLabel} · ${networkTelemetry.downlinkLabel} (${networkTelemetry.rttMs} ms)`
+                                  : 'Calibrating...',
+                              ],
+                            ].map(([k, v]) => (
+                              <div key={k} className="adm-spec-row">
+                                <span className="adm-spec-key">{k}</span>
+                                <span className="adm-spec-val mono">{v}</span>
+                              </div>
+                            ))}
                           </div>
                         </div>
-                        <div className="stats-kpi-cell">
-                          <span className="field-label">Chat Minggu Ini</span>
-                          <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-cobalt)' }}>
-                            <AnimatedNumber value={weekSnap.chatMessages || 0} />
-                          </div>
-                        </div>
-                        <div className="stats-kpi-cell">
-                          <span className="field-label">Voice Minggu Ini</span>
-                          <div className="stats-kpi-value" style={{ fontSize: '1.85rem', color: 'var(--accent-laurel)' }}>
-                            <AnimatedNumber value={weekSnap.voiceMinutes || 0} suffix=" mnt" />
-                          </div>
-                          <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
-                            {formatVoiceDuration(weekSnap.voiceMinutes || 0)}
-                          </div>
-                        </div>
-                      </div>
+                      </>
                     );
                   })()}
-
-                  <div className="stream-list" style={{ marginTop: '24px' }}>
-                    {[
-                      ['Sync Mode', liveSyncSource === 'mongodb' ? 'MongoDB Atlas Live' : 'Local Realtime Preview'],
-                      ['Bot Identity', `${botStatus.botTag} (${botStatus.online ? 'ONLINE' : 'OFFLINE'})`],
-                      ['Guild', `${botStatus.guildName} (${botStatus.humanCount} humans · ${botStatus.botCount} bots)`],
-                      ['Latency', `${botStatus.pingMs} ms`],
-                      [
-                        'MongoDB Read / Write',
-                        `${(((dbMetrics?.web?.readsTotal || 0) + (dbMetrics?.bot?.readsTotal || 0))).toLocaleString('id-ID')} Read · ${(((dbMetrics?.web?.writesTotal || 0) + (dbMetrics?.bot?.writesTotal || 0))).toLocaleString('id-ID')} Write (Tab: ${clientDbStats?.sessionReads || 0}R / ${clientDbStats?.sessionWrites || 0}W)`,
-                      ],
-                      [
-                        'Client Network',
-                        networkTelemetry
-                          ? `${networkTelemetry.effectiveLabel} · ${networkTelemetry.downlinkLabel} (${networkTelemetry.rttMs} ms)`
-                          : 'Calibrating...',
-                      ],
-                      ['Last Heartbeat', botStatus.lastHeartbeat ? new Date(botStatus.lastHeartbeat).toLocaleString() : 'Menunggu bot...'],
-                    ].map(([k, v]) => (
-                      <div key={k} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 0' }}>
-                        <span className="field-label">{k}</span>
-                        <span className="mono" style={{ fontSize: '0.88rem', fontWeight: 600 }}>{v}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {databaseError && (
-                    <p className="mono" style={{ color: 'var(--accent-terracotta)', fontSize: '0.82rem', marginTop: '14px' }}>
-                      MongoDB Notice: {databaseError}
-                    </p>
-                  )}
-
-                  <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '28px' }}>
-                    <button
-                      type="button"
-                      className="action-primary"
-                      onClick={() => setTab('analytics')}
-                    >
-                      <BarChart3 size={15} />
-                      <span>Lihat Statistik Chat &amp; Voice</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="action-outline"
-                      onClick={() => setTab('database')}
-                    >
-                      <Database size={15} />
-                      <span>Monitor Database (R/W)</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="action-outline"
-                      onClick={() => setTab('bot-settings')}
-                    >
-                      <Activity size={15} />
-                      <span>Buka Setting Bot</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="action-outline"
-                      onClick={replayNetworkScene}
-                    >
-                      <Radio size={15} />
-                      <span>Uji Kecepatan &amp; Loading Scene</span>
-                    </button>
-                  </div>
                 </div>
               )}
 
               {tab === 'analytics' && <RealtimeStatsPanel />}
 
               {tab === 'database' && <MongoMonitorPanel />}
+
+              {tab === 'errors' && <SystemErrorPanel />}
 
               {tab === 'titles' && <TitleAtelierPanel />}
 
@@ -2899,7 +2670,6 @@ export default function AdminDashboardPage() {
                 <BotSettingsPanel
                   botConfig={botConfig}
                   botStatus={botStatus}
-                  pingHistory={pingHistory}
                   updateBotConfig={updateBotConfig}
                   triggerBotAction={triggerBotAction}
                   draftPatch={botDraftPatch}
@@ -2909,120 +2679,84 @@ export default function AdminDashboardPage() {
 
               {tab === 'annocement' && (() => {
                 const defaultAnnMention = botConfig?.announcementMentionTarget || 'everyone';
-                const effectiveAnnMention = annForm.mentionTarget || defaultAnnMention;
-                const mentionOptions = buildAnnouncementMentionOptions(botConfig?.availableRoles || []);
                 return (
                 <div>
-                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Publish Annocement</h2>
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (submittingForm) return;
-                      setSubmittingForm('annocement');
-                      try {
-                        if (saveMentionAsDefault && effectiveAnnMention !== defaultAnnMention) {
-                          await updateBotConfig({ announcementMentionTarget: effectiveAnnMention });
-                        }
-                        const ok = await createAnnouncement(
-                          { ...annForm, mentionTarget: effectiveAnnMention },
-                          dispatchToBot
-                        );
-                        if (ok !== false) {
-                          setAnnForm({
-                            title: '',
-                            category: 'Decree',
-                            priority: 'normal',
-                            mentionTarget: '',
-                            tags: '',
-                            imageUrl: '',
-                            body: '',
-                          });
-                          setSaveMentionAsDefault(false);
-                        }
-                      } finally {
-                        setSubmittingForm('');
-                      }
-                    }}
-                  >
-                    <AnnouncementFormFields
-                      idPrefix="adm-ann"
-                      form={annForm}
-                      setForm={setAnnForm}
-                      effectiveMention={effectiveAnnMention}
-                      mentionOptions={mentionOptions}
-                      mentionExtra={(
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
-                          <ToggleSwitch
-                            checked={saveMentionAsDefault}
-                            onChange={setSaveMentionAsDefault}
-                            label={`Jadikan ${formatAnnouncementMentionLabel(effectiveAnnMention, botConfig?.availableRoles)} sebagai Tag Default`}
-                          />
-                          {effectiveAnnMention !== defaultAnnMention && (
-                            <button
-                              type="button"
-                              className="media-inline-btn mono"
-                              onClick={() => updateBotConfig({ announcementMentionTarget: effectiveAnnMention })}
-                            >
-                              Simpan Default Sekarang
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    />
-                    <div className="adm-submit-row">
-                      <button type="submit" className="action-primary" disabled={submittingForm === 'annocement'}>
-                        <Plus size={15} />
-                        <span>{submittingForm === 'annocement' ? 'Menyimpan...' : 'Publish Dispatch'}</span>
-                      </button>
-                      <span className="adm-retention-note mono">
-                        Semua unggahan &amp; gambar akan terhapus otomatis dalam 30 hari.
-                      </span>
+                  <div className="adm-panel-head">
+                    <div className="adm-panel-title-wrap">
+                      <h2 className="adm-panel-title">Annocement ({announcements.length})</h2>
+                      <p className="adm-panel-desc">
+                        Kelola pengumuman resmi untuk website dan Discord. Semua unggahan &amp; gambar akan terhapus otomatis dalam 30 hari.
+                      </p>
                     </div>
-                  </form>
+                    <div className="adm-panel-actions">
+                      <button
+                        type="button"
+                        className="action-primary"
+                        onClick={() => {
+                          setSaveMentionAsDefault(false);
+                          setEditingRecord({
+                            kind: 'annocement',
+                            mode: 'create',
+                            data: {
+                              title: '',
+                              category: 'Decree',
+                              priority: 'normal',
+                              mentionTarget: defaultAnnMention,
+                              tags: '',
+                              imageUrl: '',
+                              body: '',
+                            },
+                          });
+                        }}
+                      >
+                        <Plus size={15} aria-hidden="true" />
+                        <span>Buat Annocement</span>
+                      </button>
+                    </div>
+                  </div>
 
-                  <div className="stream-list" style={{ marginTop: '32px' }}>
+                  <div className="stream-list">
                     {announcements.length === 0 ? (
-                      <p style={{ color: 'var(--ink-muted)', padding: '14px 0' }}>
-                        Belum ada announcement. Terbitkan announcement melalui form di atas atau command Discord /announce.
+                      <p style={{ color: 'var(--ink-muted)', padding: '18px 0' }}>
+                        Belum ada announcement. Klik <strong>Buat Annocement</strong> di atas atau gunakan command Discord <code>/announce</code>.
                       </p>
                     ) : (
                       announcements.map((item) => (
-                        <div key={item.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 200px', minWidth: 0 }}>
+                        <div key={item.id} className="adm-list-row">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 240px', minWidth: 0 }}>
                             {item.imageUrl && (
                               <img
                                 src={item.imageUrl}
                                 alt={item.title}
                                 referrerPolicy="no-referrer"
-                                style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }}
+                                className="adm-thumb"
                               />
                             )}
                             <div style={{ minWidth: 0 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                                <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-terracotta)' }}>
-                                  {item.priority === 'pinned' ? 'PINNED ' : ''}
-                                  {item.category} by {item.authorName}
+                              <div className="adm-row-meta">
+                                {item.priority === 'pinned' && (
+                                  <span className="adm-meta-pill is-pin">Pinned</span>
+                                )}
+                                <span className="adm-meta-pill">
+                                  {item.category} · {item.authorName}
                                 </span>
-                                <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-cobalt)' }}>
+                                <span className="adm-meta-pill is-accent mono">
                                   {formatAnnouncementMentionLabel(item.mentionTarget || defaultAnnMention, botConfig?.availableRoles)}
                                 </span>
-                                {item.updatedAt && (
-                                  <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)' }}>
-                                    Diedit
-                                  </span>
-                                )}
                                 <RetentionCountdown item={item} compact />
                               </div>
-                              <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{item.title}</h3>
+                              <h3 className="adm-row-title">{item.title}</h3>
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                          <div className="adm-row-actions">
                             <button
                               type="button"
-                              className="action-outline"
-                              onClick={() =>
+                              className="title-action-btn"
+                              onClick={() => {
+                                setSaveMentionAsDefault(false);
                                 setEditingRecord({
                                   kind: 'annocement',
+                                  mode: 'edit',
                                   data: {
                                     id: item.id,
                                     title: item.title || '',
@@ -3033,24 +2767,23 @@ export default function AdminDashboardPage() {
                                     imageUrl: item.imageUrl || '',
                                     body: item.body || '',
                                   },
-                                })
-                              }
+                                });
+                              }}
                             >
-                              <Edit3 size={13} />
+                              <Edit3 size={13} aria-hidden="true" />
                               <span>Edit</span>
                             </button>
-                            <button type="button" className="action-outline" onClick={() => togglePinAnnouncement(item.id, dispatchToBot)}>
-                              <Pin size={13} />
+                            <button type="button" className="title-action-btn" onClick={() => togglePinAnnouncement(item.id, dispatchToBot)}>
+                              <Pin size={13} aria-hidden="true" />
                               <span>{item.priority === 'pinned' ? 'Unpin' : 'Pin'}</span>
                             </button>
                             <button
                               type="button"
-                              className="icon-action"
-                              style={{ color: 'var(--accent-terracotta)' }}
+                              className="title-action-btn is-danger"
                               onClick={() => deleteAnnouncement(item.id)}
                               aria-label={`Hapus announcement ${item.title}`}
                             >
-                              <Trash2 size={15} />
+                              <Trash2 size={14} aria-hidden="true" />
                             </button>
                           </div>
                         </div>
@@ -3063,83 +2796,78 @@ export default function AdminDashboardPage() {
 
               {tab === 'event' && (
                 <div>
-                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Create Community Event</h2>
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (submittingForm) return;
-                      setSubmittingForm('event');
-                      try {
-                        const ok = await createEvent(evtForm, dispatchToBot);
-                        if (ok !== false) {
-                          setEvtForm({
-                            title: '',
-                            game: 'Honkai: Star Rail',
-                            category: 'Tournament',
-                            startsAt: '2026-12-22T20:00',
-                            channelName: '#colosseum-stage',
-                            maxParticipants: 48,
-                            reward: '',
-                            imageUrl: '',
-                            description: '',
-                          });
-                        }
-                      } finally {
-                        setSubmittingForm('');
-                      }
-                    }}
-                  >
-                    <EventFormFields idPrefix="adm-evt" form={evtForm} setForm={setEvtForm} />
-                    <div className="adm-submit-row">
-                      <button type="submit" className="action-primary" disabled={submittingForm === 'event'}>
-                        <Plus size={15} />
-                        <span>{submittingForm === 'event' ? 'Menyimpan...' : 'Create Event'}</span>
-                      </button>
-                      <span className="adm-retention-note mono">
-                        Semua unggahan &amp; gambar akan terhapus otomatis dalam 30 hari.
-                      </span>
+                  <div className="adm-panel-head">
+                    <div className="adm-panel-title-wrap">
+                      <h2 className="adm-panel-title">Community Event ({events.length})</h2>
+                      <p className="adm-panel-desc">
+                        Jadwalkan turnamen atau kegiatan komunitas serta kelola kuota RSVP. Unggahan &amp; gambar terhapus otomatis dalam 30 hari.
+                      </p>
                     </div>
-                  </form>
+                    <div className="adm-panel-actions">
+                      <button
+                        type="button"
+                        className="action-primary"
+                        onClick={() =>
+                          setEditingRecord({
+                            kind: 'event',
+                            mode: 'create',
+                            data: {
+                              title: '',
+                              game: 'Honkai: Star Rail',
+                              category: 'Tournament',
+                              startsAt: '2026-12-22T20:00',
+                              channelName: '#colosseum-stage',
+                              maxParticipants: 48,
+                              reward: '',
+                              imageUrl: '',
+                              description: '',
+                            },
+                          })
+                        }
+                      >
+                        <Plus size={15} aria-hidden="true" />
+                        <span>Buat Event</span>
+                      </button>
+                    </div>
+                  </div>
 
-                  <div className="stream-list" style={{ marginTop: '32px' }}>
+                  <div className="stream-list">
                     {events.length === 0 ? (
-                      <p style={{ color: 'var(--ink-muted)', padding: '14px 0' }}>
-                        Belum ada event. Buat event melalui form di atas atau command Discord /event.
+                      <p style={{ color: 'var(--ink-muted)', padding: '18px 0' }}>
+                        Belum ada event. Klik <strong>Buat Event</strong> di atas atau gunakan command Discord <code>/event</code>.
                       </p>
                     ) : (
                       events.map((evt) => (
-                        <div key={evt.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 200px', minWidth: 0 }}>
+                        <div key={evt.id} className="adm-list-row">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 240px', minWidth: 0 }}>
                             {evt.imageUrl && (
                               <img
                                 src={evt.imageUrl}
                                 alt={evt.title}
                                 referrerPolicy="no-referrer"
-                                style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }}
+                                className="adm-thumb"
                               />
                             )}
                             <div style={{ minWidth: 0 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                                <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
-                                  {evt.category} | {evt.game} | {(evt.attendees || []).length}/{evt.maxParticipants} RSVPs
+                              <div className="adm-row-meta">
+                                <span className="adm-meta-pill">{evt.category}</span>
+                                <span className="adm-meta-pill">{evt.game}</span>
+                                <span className="adm-meta-pill is-accent mono">
+                                  {(evt.attendees || []).length}/{evt.maxParticipants} RSVPs
                                 </span>
-                                {evt.updatedAt && (
-                                  <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)' }}>
-                                    Diedit
-                                  </span>
-                                )}
                                 <RetentionCountdown item={evt} compact />
                               </div>
-                              <h3 style={{ fontSize: '1.45rem', marginTop: '4px' }}>{evt.title}</h3>
+                              <h3 className="adm-row-title">{evt.title}</h3>
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                          <div className="adm-row-actions">
                             <button
                               type="button"
-                              className="action-outline"
+                              className="title-action-btn"
                               onClick={() =>
                                 setEditingRecord({
                                   kind: 'event',
+                                  mode: 'edit',
                                   data: {
                                     id: evt.id,
                                     title: evt.title || '',
@@ -3156,17 +2884,16 @@ export default function AdminDashboardPage() {
                                 })
                               }
                             >
-                              <Edit3 size={13} />
+                              <Edit3 size={13} aria-hidden="true" />
                               <span>Edit</span>
                             </button>
                             <button
                               type="button"
-                              className="icon-action"
-                              style={{ color: 'var(--accent-terracotta)' }}
+                              className="title-action-btn is-danger"
                               onClick={() => deleteEvent(evt.id)}
                               aria-label={`Hapus event ${evt.title}`}
                             >
-                              <Trash2 size={15} />
+                              <Trash2 size={14} aria-hidden="true" />
                             </button>
                           </div>
                         </div>
@@ -3178,83 +2905,76 @@ export default function AdminDashboardPage() {
 
               {tab === 'agenda' && (
                 <div>
-                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Schedule Agenda Slot</h2>
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (submittingForm) return;
-                      setSubmittingForm('agenda');
-                      try {
-                        const ok = await createAgenda(agdForm, dispatchToBot);
-                        if (ok !== false) {
-                          setAgdForm({
-                            title: '',
-                            dayLabel: 'Saturday',
-                            dateISO: '2026-12-19',
-                            timeRange: '20:00 to 22:00 WIB',
-                            channelName: '#agora-voice',
-                            category: 'Games Co-op',
-                            imageUrl: '',
-                            status: 'upcoming',
-                            description: '',
-                          });
-                        }
-                      } finally {
-                        setSubmittingForm('');
-                      }
-                    }}
-                  >
-                    <AgendaFormFields idPrefix="adm-agd" form={agdForm} setForm={setAgdForm} />
-                    <div className="adm-submit-row">
-                      <button type="submit" className="action-primary" disabled={submittingForm === 'agenda'}>
-                        <Plus size={15} />
-                        <span>{submittingForm === 'agenda' ? 'Menyimpan...' : 'Add Agenda Slot'}</span>
-                      </button>
-                      <span className="adm-retention-note mono">
-                        Semua unggahan &amp; gambar akan terhapus otomatis dalam 30 hari.
-                      </span>
+                  <div className="adm-panel-head">
+                    <div className="adm-panel-title-wrap">
+                      <h2 className="adm-panel-title">Agenda Mingguan ({agenda.length})</h2>
+                      <p className="adm-panel-desc">
+                        Kelola slot jadwal suara &amp; diskusi rutin mingguan. Unggahan &amp; gambar terhapus otomatis dalam 30 hari.
+                      </p>
                     </div>
-                  </form>
+                    <div className="adm-panel-actions">
+                      <button
+                        type="button"
+                        className="action-primary"
+                        onClick={() =>
+                          setEditingRecord({
+                            kind: 'agenda',
+                            mode: 'create',
+                            data: {
+                              title: '',
+                              dayLabel: 'Saturday',
+                              dateISO: '2026-12-19',
+                              timeRange: '20:00 to 22:00 WIB',
+                              channelName: '#agora-voice',
+                              category: 'Games Co-op',
+                              imageUrl: '',
+                              status: 'upcoming',
+                              description: '',
+                            },
+                          })
+                        }
+                      >
+                        <Plus size={15} aria-hidden="true" />
+                        <span>Tambah Agenda</span>
+                      </button>
+                    </div>
+                  </div>
 
-                  <div className="stream-list" style={{ marginTop: '32px' }}>
+                  <div className="stream-list">
                     {agenda.length === 0 ? (
-                      <p style={{ color: 'var(--ink-muted)', padding: '14px 0' }}>
-                        Belum ada agenda mingguan. Tambahkan jadwal melalui form di atas atau command Discord /agenda.
+                      <p style={{ color: 'var(--ink-muted)', padding: '18px 0' }}>
+                        Belum ada agenda mingguan. Klik <strong>Tambah Agenda</strong> di atas atau gunakan command Discord <code>/agenda</code>.
                       </p>
                     ) : (
                       agenda.map((slot) => (
-                        <div key={slot.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 200px', minWidth: 0 }}>
+                        <div key={slot.id} className="adm-list-row">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 240px', minWidth: 0 }}>
                             {slot.imageUrl && (
                               <img
                                 src={slot.imageUrl}
                                 alt={slot.title}
                                 referrerPolicy="no-referrer"
-                                style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }}
+                                className="adm-thumb"
                               />
                             )}
                             <div style={{ minWidth: 0 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                                <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
-                                  {slot.dateISO} | {slot.timeRange} | {slot.channelName}
-                                </span>
-                                {slot.updatedAt && (
-                                  <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)' }}>
-                                    Diedit
-                                  </span>
-                                )}
+                              <div className="adm-row-meta">
+                                <span className="adm-meta-pill mono">{slot.dateISO}</span>
+                                <span className="adm-meta-pill mono">{slot.timeRange}</span>
+                                <span className="adm-meta-pill is-accent mono">{slot.channelName}</span>
                                 <RetentionCountdown item={slot} compact />
                               </div>
-                              <h3 style={{ fontSize: '1.35rem', marginTop: '4px' }}>{slot.title}</h3>
+                              <h3 className="adm-row-title">{slot.title}</h3>
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                          <div className="adm-row-actions">
                             <button
                               type="button"
-                              className="action-outline"
+                              className="title-action-btn"
                               onClick={() =>
                                 setEditingRecord({
                                   kind: 'agenda',
+                                  mode: 'edit',
                                   data: {
                                     id: slot.id,
                                     title: slot.title || '',
@@ -3270,17 +2990,16 @@ export default function AdminDashboardPage() {
                                 })
                               }
                             >
-                              <Edit3 size={13} />
+                              <Edit3 size={13} aria-hidden="true" />
                               <span>Edit</span>
                             </button>
                             <button
                               type="button"
-                              className="icon-action"
-                              style={{ color: 'var(--accent-terracotta)' }}
+                              className="title-action-btn is-danger"
                               onClick={() => deleteAgenda(slot.id)}
                               aria-label={`Hapus agenda ${slot.title}`}
                             >
-                              <Trash2 size={15} />
+                              <Trash2 size={14} aria-hidden="true" />
                             </button>
                           </div>
                         </div>
@@ -3292,71 +3011,64 @@ export default function AdminDashboardPage() {
 
               {tab === 'galery' && (
                 <div>
-                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Curate Galery</h2>
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (submittingForm) return;
-                      setSubmittingForm('galery');
-                      try {
-                        const ok = await createGalleryItem(galForm, dispatchToBot);
-                        if (ok !== false) {
-                          setGalForm({ title: '', category: 'Fanart', imageUrl: '', artistName: '', caption: '' });
-                        }
-                      } finally {
-                        setSubmittingForm('');
-                      }
-                    }}
-                  >
-                    <GalleryFormFields idPrefix="adm-gal" form={galForm} setForm={setGalForm} />
-                    <div className="adm-submit-row">
-                      <button type="submit" className="action-primary" disabled={submittingForm === 'galery'}>
-                        <Plus size={15} />
-                        <span>{submittingForm === 'galery' ? 'Menyimpan...' : 'Add Plate'}</span>
-                      </button>
-                      <span className="adm-retention-note mono">
-                        Semua unggahan &amp; gambar akan terhapus otomatis dalam 30 hari.
-                      </span>
+                  <div className="adm-panel-head">
+                    <div className="adm-panel-title-wrap">
+                      <h2 className="adm-panel-title">Kurasi Galery ({gallery.length})</h2>
+                      <p className="adm-panel-desc">
+                        Kurasi fanart, screenshot event, serta dokumentasi komunitas. Unggahan &amp; gambar terhapus otomatis dalam 30 hari.
+                      </p>
                     </div>
-                  </form>
+                    <div className="adm-panel-actions">
+                      <button
+                        type="button"
+                        className="action-primary"
+                        onClick={() =>
+                          setEditingRecord({
+                            kind: 'galery',
+                            mode: 'create',
+                            data: { title: '', category: 'Fanart', imageUrl: '', artistName: '', caption: '' },
+                          })
+                        }
+                      >
+                        <Plus size={15} aria-hidden="true" />
+                        <span>Tambah Karya</span>
+                      </button>
+                    </div>
+                  </div>
 
-                  <div className="stream-list" style={{ marginTop: '32px' }}>
+                  <div className="stream-list">
                     {gallery.length === 0 ? (
-                      <p style={{ color: 'var(--ink-muted)', padding: '14px 0' }}>
-                        Belum ada karya galeri. Tambahkan karya melalui form di atas atau command Discord /gallery.
+                      <p style={{ color: 'var(--ink-muted)', padding: '18px 0' }}>
+                        Belum ada karya galeri. Klik <strong>Tambah Karya</strong> di atas atau gunakan command Discord <code>/gallery</code>.
                       </p>
                     ) : (
                       gallery.map((g) => (
-                        <div key={g.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 200px', minWidth: 0 }}>
+                        <div key={g.id} className="adm-list-row">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 240px', minWidth: 0 }}>
                             <img
                               src={g.imageUrl}
                               alt={g.title}
                               referrerPolicy="no-referrer"
-                              style={{ width: '64px', height: '48px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }}
+                              className="adm-thumb"
                             />
                             <div style={{ minWidth: 0 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                                <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
-                                  {g.category} | {g.artistName} | {g.likes} likes
-                                </span>
-                                {g.updatedAt && (
-                                  <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)' }}>
-                                    Diedit
-                                  </span>
-                                )}
+                              <div className="adm-row-meta">
+                                <span className="adm-meta-pill">{g.category}</span>
+                                <span className="adm-meta-pill">{g.artistName}</span>
+                                <span className="adm-meta-pill is-accent mono">{g.likes} likes</span>
                                 <RetentionCountdown item={g} compact />
                               </div>
-                              <h3 style={{ fontSize: '1.35rem', marginTop: '2px' }}>{g.title}</h3>
+                              <h3 className="adm-row-title">{g.title}</h3>
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                          <div className="adm-row-actions">
                             <button
                               type="button"
-                              className="action-outline"
+                              className="title-action-btn"
                               onClick={() =>
                                 setEditingRecord({
                                   kind: 'galery',
+                                  mode: 'edit',
                                   data: {
                                     id: g.id,
                                     title: g.title || '',
@@ -3368,17 +3080,16 @@ export default function AdminDashboardPage() {
                                 })
                               }
                             >
-                              <Edit3 size={13} />
+                              <Edit3 size={13} aria-hidden="true" />
                               <span>Edit</span>
                             </button>
                             <button
                               type="button"
-                              className="icon-action"
-                              style={{ color: 'var(--accent-terracotta)' }}
+                              className="title-action-btn is-danger"
                               onClick={() => deleteGalleryItem(g.id)}
                               aria-label={`Hapus karya galery ${g.title}`}
                             >
-                              <Trash2 size={15} />
+                              <Trash2 size={14} aria-hidden="true" />
                             </button>
                           </div>
                         </div>
@@ -3388,245 +3099,179 @@ export default function AdminDashboardPage() {
                 </div>
               )}
 
-              {tab === 'god' && (() => {
-                const citizenChoices = leaderboard.map((m) => ({
-                  value: m.discordId || m.id,
-                  label: `${m.displayName} (@${m.username}) — ${m.tier || 'Mortal'}`,
-                  hint: `ID ${m.discordId || m.id}`,
-                }));
-                return (
+              {tab === 'god' && (
                 <div>
-                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Manage GOD Pantheon</h2>
-                  <p style={{ color: 'var(--ink-secondary)', marginBottom: '18px', maxWidth: '62ch' }}>
-                    Pilih member Discord atau masukkan Discord User ID valid (17-22 digit) agar gelar, domain, dan
-                    jabatan GOD tersinkronisasi realtime ke halaman GOD dan Profil.
-                  </p>
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (submittingForm) return;
-                      setSubmittingForm('god');
-                      try {
-                        const ok = await upsertStaffMember(godForm);
-                        if (ok !== false) {
-                          setGodForm({
-                            discordId: '',
-                            name: '',
-                            handle: '',
-                            tier: 'Demigod',
-                            title: '',
-                            domain: '',
-                            loreQuote: '',
-                            responsibilities: '',
-                          });
+                  <div className="adm-panel-head">
+                    <div className="adm-panel-title-wrap">
+                      <h2 className="adm-panel-title">Roster Dewan GOD ({staff.length})</h2>
+                      <p className="adm-panel-desc">
+                        Angkat, perbarui gelar, atau kelola domain Dewan GOD agar tersinkron otomatis ke halaman GOD dan Profil member.
+                      </p>
+                    </div>
+                    <div className="adm-panel-actions">
+                      <button
+                        type="button"
+                        className="action-primary"
+                        onClick={() =>
+                          setEditingRecord({
+                            kind: 'god',
+                            mode: 'create',
+                            data: {
+                              discordId: '',
+                              name: '',
+                              handle: '',
+                              tier: 'Demigod',
+                              title: '',
+                              domain: '',
+                              loreQuote: '',
+                              responsibilities: '',
+                            },
+                          })
                         }
-                      } finally {
-                        setSubmittingForm('');
-                      }
-                    }}
-                  >
-                    <div className="inline-form-grid">
-                      {citizenChoices.length > 0 && (
-                        <div className="field-stack">
-                          <label className="field-label" htmlFor="adm-god-pick">Pilih Citizen Server</label>
-                          <CustomSelect
-                            id="adm-god-pick"
-                            value={godForm.discordId}
-                            placeholder="Pilih akun Discord..."
-                            onChange={(val) => {
-                              const lbRec = leaderboard.find((m) => (m.discordId || m.id) === val);
-                              const stRec = staff.find((s) => (s.discordId || s.id) === val);
-                              setGodForm((prev) => ({
-                                ...prev,
-                                discordId: val,
-                                name: stRec?.name || lbRec?.displayName || prev.name,
-                                handle: stRec?.handle || (lbRec?.username ? `@${lbRec.username}` : prev.handle),
-                                tier: stRec?.tier || (lbRec?.hasGodRole ? lbRec.tier : prev.tier),
-                                title: stRec?.title || prev.title,
-                                domain: stRec?.domain || prev.domain,
-                                loreQuote: stRec?.loreQuote || prev.loreQuote,
-                                responsibilities: Array.isArray(stRec?.responsibilities)
-                                  ? stRec.responsibilities.join(', ')
-                                  : prev.responsibilities,
-                              }));
-                            }}
-                            options={citizenChoices}
-                          />
-                        </div>
-                      )}
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-god-did">Discord User ID</label>
-                        <input
-                          id="adm-god-did"
-                          required
-                          className="field-line mono"
-                          placeholder="17-22 digit Discord ID"
-                          value={godForm.discordId}
-                          onChange={(e) => setGodForm({ ...godForm, discordId: e.target.value.trim() })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-god-name">GOD Name</label>
-                        <input
-                          id="adm-god-name"
-                          required
-                          className="field-line"
-                          value={godForm.name}
-                          onChange={(e) => setGodForm({ ...godForm, name: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-god-handle">Discord Handle</label>
-                        <input
-                          id="adm-god-handle"
-                          required
-                          className="field-line"
-                          value={godForm.handle}
-                          onChange={(e) => setGodForm({ ...godForm, handle: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-god-tier">Hierarchy Tier</label>
-                        <CustomSelect
-                          id="adm-god-tier"
-                          value={godForm.tier}
-                          onChange={(val) => setGodForm({ ...godForm, tier: val })}
-                          options={GOD_HIERARCHY.map((t) => ({
-                            value: t.name,
-                            label: `${t.numeral}. ${t.name}`,
-                            hint: t.designation,
-                          }))}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-god-title">Epithet / Title</label>
-                        <input
-                          id="adm-god-title"
-                          className="field-line"
-                          value={godForm.title}
-                          onChange={(e) => setGodForm({ ...godForm, title: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-god-domain">Domain</label>
-                        <input
-                          id="adm-god-domain"
-                          className="field-line"
-                          value={godForm.domain}
-                          onChange={(e) => setGodForm({ ...godForm, domain: e.target.value })}
-                        />
-                      </div>
-                      <div className="field-stack">
-                        <label className="field-label" htmlFor="adm-god-resp">Responsibilities</label>
-                        <input
-                          id="adm-god-resp"
-                          className="field-line"
-                          value={godForm.responsibilities}
-                          onChange={(e) => setGodForm({ ...godForm, responsibilities: e.target.value })}
-                        />
-                      </div>
+                      >
+                        <Plus size={15} aria-hidden="true" />
+                        <span>Angkat / Tambah GOD</span>
+                      </button>
                     </div>
-                    <div className="field-stack">
-                      <label className="field-label" htmlFor="adm-god-quote">Lore Quote</label>
-                      <input
-                        id="adm-god-quote"
-                        className="field-line"
-                        value={godForm.loreQuote}
-                        onChange={(e) => setGodForm({ ...godForm, loreQuote: e.target.value })}
-                      />
-                    </div>
-                    <button type="submit" className="action-primary" style={{ marginTop: '20px' }} disabled={submittingForm === 'god'}>
-                      <Plus size={15} />
-                      <span>{submittingForm === 'god' ? 'Menyimpan...' : 'Appoint / Update GOD'}</span>
-                    </button>
-                  </form>
+                  </div>
 
-                  <div className="stream-list" style={{ marginTop: '32px' }}>
-                    {staff.map((s) => (
-                      <div key={s.id} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <img src={s.avatar} alt={s.name} className="avatar-circle" />
-                          <div>
-                            <div style={{ fontWeight: 600 }}>{s.name}</div>
-                            <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                              {s.handle} | {s.title}
+                  <div className="stream-list">
+                    {staff.length === 0 ? (
+                      <p style={{ color: 'var(--ink-muted)', padding: '18px 0' }}>
+                        Belum ada anggota Dewan GOD terdaftar. Klik <strong>Angkat / Tambah GOD</strong> untuk menambahkan.
+                      </p>
+                    ) : (
+                      staff.map((s) => (
+                        <div key={s.id} className="adm-list-row">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 220px' }}>
+                            <img src={s.avatar} alt={s.name} className="avatar-circle" />
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontWeight: 600, fontSize: '0.96rem' }}>{s.name}</div>
+                              <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
+                                {s.handle} {s.title ? `· ${s.title}` : ''}
+                              </div>
                             </div>
                           </div>
+                          <div className="adm-row-actions" style={{ flexWrap: 'wrap' }}>
+                            <TierBadge tier={s.tier} showRank />
+                            <button
+                              type="button"
+                              className="title-action-btn"
+                              onClick={() =>
+                                setEditingRecord({
+                                  kind: 'god',
+                                  mode: 'edit',
+                                  data: {
+                                    discordId: s.discordId || s.id,
+                                    name: s.name || '',
+                                    handle: s.handle || '',
+                                    tier: s.tier || 'Demigod',
+                                    title: s.title || '',
+                                    domain: s.domain || '',
+                                    loreQuote: s.loreQuote || '',
+                                    responsibilities: Array.isArray(s.responsibilities)
+                                      ? s.responsibilities.join(', ')
+                                      : String(s.responsibilities || ''),
+                                  },
+                                })
+                              }
+                            >
+                              <Edit3 size={13} aria-hidden="true" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="title-action-btn is-danger"
+                              onClick={() => deleteStaffMember(s.id)}
+                              aria-label={`Hapus GOD ${s.name}`}
+                            >
+                              <Trash2 size={14} aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <TierBadge tier={s.tier} showRank />
-                          <button
-                            type="button"
-                            className="action-outline"
-                            style={{ padding: '4px 10px', fontSize: '0.74rem' }}
-                            onClick={() =>
-                              setGodForm({
-                                discordId: s.discordId || s.id,
-                                name: s.name || '',
-                                handle: s.handle || '',
-                                tier: s.tier || 'Demigod',
-                                title: s.title || '',
-                                domain: s.domain || '',
-                                loreQuote: s.loreQuote || '',
-                                responsibilities: Array.isArray(s.responsibilities)
-                                  ? s.responsibilities.join(', ')
-                                  : String(s.responsibilities || ''),
-                              })
-                            }
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-action"
-                            style={{ color: 'var(--accent-terracotta)' }}
-                            onClick={() => deleteStaffMember(s.id)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 </div>
-                );
-              })()}
+              )}
 
               {tab === 'leaderboard' && (() => {
+                const q = lbQuery.trim().toLowerCase();
+                const indexedLeaderboard = leaderboard.map((m, idx) => ({ ...m, rankNum: idx + 1 }));
+                const filteredLeaderboard = q
+                  ? indexedLeaderboard.filter((m) =>
+                      `${m.displayName || ''} ${m.username || ''} ${m.tier || ''} ${m.discordId || ''}`
+                        .toLowerCase()
+                        .includes(q)
+                    )
+                  : indexedLeaderboard;
                 const lbPageSize = 10;
-                const lbTotalPages = Math.max(1, Math.ceil(leaderboard.length / lbPageSize));
+                const lbTotalPages = Math.max(1, Math.ceil(filteredLeaderboard.length / lbPageSize));
                 const safeLbPage = Math.min(lbPage, lbTotalPages);
                 const lbStart = (safeLbPage - 1) * lbPageSize;
-                const pagedLeaderboard = leaderboard.slice(lbStart, lbStart + lbPageSize);
+                const pagedLeaderboard = filteredLeaderboard.slice(lbStart, lbStart + lbPageSize);
                 return (
                 <div>
-                  <h2 style={{ fontSize: '2.2rem', marginBottom: '12px' }}>Leaderboard XP Adjustments</h2>
-                  <p style={{ color: 'var(--ink-secondary)', marginBottom: '20px' }}>
-                    Grant bonus event XP or apply adjustments directly to MongoDB <code>leaderboard</code> records.
-                  </p>
+                  <div className="adm-panel-head">
+                    <div className="adm-panel-title-wrap">
+                      <h2 className="adm-panel-title">Leaderboard XP ({leaderboard.length})</h2>
+                      <p className="adm-panel-desc">
+                        Tinjau klasemen XP member dan berikan bonus atau penyesuaian XP secara langsung.
+                      </p>
+                    </div>
+                    <div className="adm-panel-actions">
+                      <div className="title-catalog-search" style={{ minWidth: 'min(260px, 100%)' }}>
+                        <Search size={14} className="title-catalog-search-icon" aria-hidden="true" />
+                        <input
+                          type="search"
+                          className="title-catalog-search-input"
+                          aria-label="Cari member di leaderboard"
+                          placeholder="Cari nama, username, ID..."
+                          value={lbQuery}
+                          onChange={(e) => {
+                            setLbQuery(e.target.value);
+                            setLbPage(1);
+                          }}
+                        />
+                        {lbQuery && (
+                          <button
+                            type="button"
+                            className="title-catalog-search-clear"
+                            aria-label="Bersihkan pencarian"
+                            onClick={() => {
+                              setLbQuery('');
+                              setLbPage(1);
+                            }}
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
 
                   <div className="ledger-table-wrap desktop-ledger-only">
                     <table className="ledger-table">
                       <thead>
                         <tr>
-                          <th>Rank</th>
-                          <th>Citizen</th>
+                          <th>Peringkat</th>
+                          <th>Member</th>
                           <th>Level</th>
-                          <th>Current XP</th>
-                          <th>Adjustments</th>
+                          <th>Total XP</th>
+                          <th>Penyesuaian</th>
                         </tr>
                       </thead>
                       <tbody>
                         {pagedLeaderboard.length === 0 ? (
                           <tr>
                             <td colSpan={5} style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--ink-muted)' }}>
-                              Belum ada user tersinkron di leaderboard.
+                              {q ? 'Tidak ada member yang cocok dengan pencarian.' : 'Belum ada member tersinkron di leaderboard.'}
                             </td>
                           </tr>
                         ) : (
-                          pagedLeaderboard.map((m, idx) => (
+                          pagedLeaderboard.map((m) => (
                             <tr key={m.id}>
-                              <td className="mono">{String(lbStart + idx + 1).padStart(2, '0')}</td>
+                              <td className="mono">{String(m.rankNum).padStart(2, '0')}</td>
                               <td>
                                 <div style={{ fontWeight: 600 }}>{m.displayName}</div>
                                 <TierBadge tier={m.tier} />
@@ -3636,27 +3281,24 @@ export default function AdminDashboardPage() {
                                 {m.xp.toLocaleString()} XP
                               </td>
                               <td>
-                                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                   <button
                                     type="button"
-                                    className="action-outline"
-                                    style={{ padding: '4px 8px', fontSize: '0.76rem' }}
+                                    className="title-action-btn"
                                     onClick={() => grantLeaderboardXp(m.discordId, 100)}
                                   >
                                     +100 XP
                                   </button>
                                   <button
                                     type="button"
-                                    className="action-outline"
-                                    style={{ padding: '4px 8px', fontSize: '0.76rem' }}
+                                    className="title-action-btn"
                                     onClick={() => grantLeaderboardXp(m.discordId, 500)}
                                   >
                                     +500 XP
                                   </button>
                                   <button
                                     type="button"
-                                    className="action-subtle"
-                                    style={{ padding: '4px 8px', fontSize: '0.76rem', color: 'var(--accent-terracotta)' }}
+                                    className="title-action-btn is-danger"
                                     onClick={() => grantLeaderboardXp(m.discordId, -100)}
                                   >
                                     -100
@@ -3673,15 +3315,15 @@ export default function AdminDashboardPage() {
                   <div className="mobile-ledger-list">
                     {pagedLeaderboard.length === 0 ? (
                       <p style={{ color: 'var(--ink-muted)', padding: '20px 0' }}>
-                        Belum ada user tersinkron di leaderboard.
+                        {q ? 'Tidak ada member yang cocok dengan pencarian.' : 'Belum ada member tersinkron di leaderboard.'}
                       </p>
                     ) : (
-                      pagedLeaderboard.map((m, idx) => (
+                      pagedLeaderboard.map((m) => (
                         <div key={m.id} className="mobile-ledger-row" style={{ cursor: 'default' }}>
                           <div className="mobile-ledger-head" style={{ justifyContent: 'space-between' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
                               <span className="mobile-ledger-rank mono">
-                                {String(lbStart + idx + 1).padStart(2, '0')}
+                                {String(m.rankNum).padStart(2, '0')}
                               </span>
                               <div style={{ minWidth: 0, flex: 1 }}>
                                 <div style={{ fontWeight: 600, wordBreak: 'break-word' }}>{m.displayName}</div>
@@ -3699,27 +3341,24 @@ export default function AdminDashboardPage() {
                               </span>
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                             <button
                               type="button"
-                              className="action-outline"
-                              style={{ padding: '5px 10px', fontSize: '0.76rem' }}
+                              className="title-action-btn"
                               onClick={() => grantLeaderboardXp(m.discordId, 100)}
                             >
                               +100 XP
                             </button>
                             <button
                               type="button"
-                              className="action-outline"
-                              style={{ padding: '5px 10px', fontSize: '0.76rem' }}
+                              className="title-action-btn"
                               onClick={() => grantLeaderboardXp(m.discordId, 500)}
                             >
                               +500 XP
                             </button>
                             <button
                               type="button"
-                              className="action-subtle"
-                              style={{ padding: '5px 10px', fontSize: '0.76rem', color: 'var(--accent-terracotta)' }}
+                              className="title-action-btn is-danger"
                               onClick={() => grantLeaderboardXp(m.discordId, -100)}
                             >
                               -100
@@ -3732,7 +3371,7 @@ export default function AdminDashboardPage() {
 
                   <PaginationBar
                     page={safeLbPage}
-                    totalItems={leaderboard.length}
+                    totalItems={filteredLeaderboard.length}
                     pageSize={lbPageSize}
                     itemLabel="user"
                     onPageChange={setLbPage}
@@ -3740,6 +3379,7 @@ export default function AdminDashboardPage() {
                 </div>
                 );
               })()}
+              </div>
             </div>
           </div>
         </div>
@@ -3751,7 +3391,7 @@ export default function AdminDashboardPage() {
             className="scrim-center"
             role="dialog"
             aria-modal="true"
-            aria-label={`Edit ${editingRecord.kind}`}
+            aria-label={`${editingRecord.mode === 'create' ? 'Tambah' : 'Edit'} ${editingRecord.kind}`}
             onClick={() => {
               if (!submittingForm) setEditingRecord(null);
             }}
@@ -3762,14 +3402,37 @@ export default function AdminDashboardPage() {
               onClick={(e) => e.stopPropagation()}
             >
               {(() => {
+                const isCreate = editingRecord.mode === 'create';
                 const kindMeta = {
-                  annocement: { kicker: 'Edit Council Dispatch', title: 'Edit Annocement' },
-                  event: { kicker: 'Edit Sanctuary Event', title: 'Edit Community Event' },
-                  agenda: { kicker: 'Edit Sanctuary Schedule', title: 'Edit Agenda Slot' },
-                  galery: { kicker: 'Edit Visual Vault', title: 'Edit Karya Galery' },
+                  annocement: {
+                    title: isCreate ? 'Buat Annocement' : 'Edit Annocement',
+                    submitLabel: isCreate ? 'Terbitkan Annocement' : 'Simpan & Update Discord',
+                  },
+                  event: {
+                    title: isCreate ? 'Buat Community Event' : 'Edit Community Event',
+                    submitLabel: isCreate ? 'Simpan Event' : 'Simpan & Update Discord',
+                  },
+                  agenda: {
+                    title: isCreate ? 'Tambah Agenda Mingguan' : 'Edit Agenda Slot',
+                    submitLabel: isCreate ? 'Simpan Agenda' : 'Simpan & Update Discord',
+                  },
+                  galery: {
+                    title: isCreate ? 'Tambah Karya Galery' : 'Edit Karya Galery',
+                    submitLabel: isCreate ? 'Simpan Karya' : 'Simpan & Update Discord',
+                  },
+                  god: {
+                    title: isCreate ? 'Angkat Anggota Dewan GOD' : 'Edit Anggota Dewan GOD',
+                    submitLabel: isCreate ? 'Angkat GOD' : 'Simpan Perubahan GOD',
+                  },
                 }[editingRecord.kind];
                 const defaultMention = botConfig?.announcementMentionTarget || 'everyone';
                 const mentionOpts = buildAnnouncementMentionOptions(botConfig?.availableRoles || []);
+                const effectiveModalMention = editingRecord.data.mentionTarget || defaultMention;
+                const citizenChoices = leaderboard.map((m) => ({
+                  value: m.discordId || m.id,
+                  label: `${m.displayName} (@${m.username}) · ${m.tier || 'Mortal'}`,
+                  hint: `ID ${m.discordId || m.id}`,
+                }));
                 const setModalForm = (updater) =>
                   setEditingRecord((prev) =>
                     prev
@@ -3782,21 +3445,14 @@ export default function AdminDashboardPage() {
 
                 return (
                   <>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', marginBottom: '18px' }}>
-                      <div>
-                        <h2 style={{ fontSize: '2rem', lineHeight: 1.06 }}>{kindMeta.title}</h2>
-                        <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '6px' }}>
-                          {dispatchToBot
-                            ? 'Perubahan teks, jadwal, kategori, dan gambar akan diperbarui di website sekaligus mengedit pesan bot di Discord.'
-                            : 'Mode saat ini hanya menyimpan ke website (Dispatch to Bot sedang nonaktif).'}
-                        </p>
-                      </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', marginBottom: '18px' }}>
+                      <h2 style={{ fontSize: '1.65rem', lineHeight: 1.15 }}>{kindMeta.title}</h2>
                       <button
                         type="button"
                         className="icon-action"
                         disabled={submittingForm === 'modal-edit'}
                         onClick={() => setEditingRecord(null)}
-                        aria-label="Tutup popup edit"
+                        aria-label="Tutup popup"
                       >
                         <X size={18} />
                       </button>
@@ -3810,16 +3466,33 @@ export default function AdminDashboardPage() {
                         try {
                           let ok = false;
                           if (editingRecord.kind === 'annocement') {
-                            ok = await updateAnnouncement(editingRecord.data.id, editingRecord.data, dispatchToBot);
+                            if (saveMentionAsDefault && effectiveModalMention !== defaultMention) {
+                              await updateBotConfig({ announcementMentionTarget: effectiveModalMention });
+                            }
+                            ok = isCreate
+                              ? await createAnnouncement(
+                                  { ...editingRecord.data, mentionTarget: effectiveModalMention },
+                                  dispatchToBot
+                                )
+                              : await updateAnnouncement(editingRecord.data.id, editingRecord.data, dispatchToBot);
                           } else if (editingRecord.kind === 'event') {
-                            ok = await updateEvent(editingRecord.data.id, editingRecord.data, dispatchToBot);
+                            ok = isCreate
+                              ? await createEvent(editingRecord.data, dispatchToBot)
+                              : await updateEvent(editingRecord.data.id, editingRecord.data, dispatchToBot);
                           } else if (editingRecord.kind === 'agenda') {
-                            ok = await updateAgenda(editingRecord.data.id, editingRecord.data, dispatchToBot);
+                            ok = isCreate
+                              ? await createAgenda(editingRecord.data, dispatchToBot)
+                              : await updateAgenda(editingRecord.data.id, editingRecord.data, dispatchToBot);
                           } else if (editingRecord.kind === 'galery') {
-                            ok = await updateGalleryItem(editingRecord.data.id, editingRecord.data, dispatchToBot);
+                            ok = isCreate
+                              ? await createGalleryItem(editingRecord.data, dispatchToBot)
+                              : await updateGalleryItem(editingRecord.data.id, editingRecord.data, dispatchToBot);
+                          } else if (editingRecord.kind === 'god') {
+                            ok = await upsertStaffMember(editingRecord.data);
                           }
                           if (ok !== false) {
                             setEditingRecord(null);
+                            setSaveMentionAsDefault(false);
                           }
                         } finally {
                           setSubmittingForm('');
@@ -3828,34 +3501,53 @@ export default function AdminDashboardPage() {
                     >
                       {editingRecord.kind === 'annocement' && (
                         <AnnouncementFormFields
-                          idPrefix="adm-ann-edit"
+                          idPrefix="adm-ann-modal"
                           form={editingRecord.data}
                           setForm={setModalForm}
-                          effectiveMention={editingRecord.data.mentionTarget || defaultMention}
+                          effectiveMention={effectiveModalMention}
                           mentionOptions={mentionOpts}
+                          mentionExtra={(
+                            <div style={{ marginBottom: '14px' }}>
+                              <ToggleSwitch
+                                checked={saveMentionAsDefault}
+                                onChange={setSaveMentionAsDefault}
+                                label={`Jadikan ${formatAnnouncementMentionLabel(effectiveModalMention, botConfig?.availableRoles)} sebagai Tag Default`}
+                              />
+                            </div>
+                          )}
                         />
                       )}
                       {editingRecord.kind === 'event' && (
                         <EventFormFields
-                          idPrefix="adm-evt-edit"
+                          idPrefix="adm-evt-modal"
                           form={editingRecord.data}
                           setForm={setModalForm}
-                          includeStatus
+                          includeStatus={!isCreate}
                         />
                       )}
                       {editingRecord.kind === 'agenda' && (
                         <AgendaFormFields
-                          idPrefix="adm-agd-edit"
+                          idPrefix="adm-agd-modal"
                           form={editingRecord.data}
                           setForm={setModalForm}
-                          includeStatus
+                          includeStatus={!isCreate}
                         />
                       )}
                       {editingRecord.kind === 'galery' && (
                         <GalleryFormFields
-                          idPrefix="adm-gal-edit"
+                          idPrefix="adm-gal-modal"
                           form={editingRecord.data}
                           setForm={setModalForm}
+                        />
+                      )}
+                      {editingRecord.kind === 'god' && (
+                        <GodFormFields
+                          idPrefix="adm-god-modal"
+                          form={editingRecord.data}
+                          setForm={setModalForm}
+                          citizenChoices={citizenChoices}
+                          leaderboard={leaderboard}
+                          staff={staff}
                         />
                       )}
 
@@ -3874,7 +3566,7 @@ export default function AdminDashboardPage() {
                           disabled={submittingForm === 'modal-edit'}
                         >
                           <Save size={15} />
-                          <span>{submittingForm === 'modal-edit' ? 'Menyimpan...' : 'Simpan & Update Discord'}</span>
+                          <span>{submittingForm === 'modal-edit' ? 'Menyimpan...' : kindMeta.submitLabel}</span>
                         </button>
                       </div>
                     </form>

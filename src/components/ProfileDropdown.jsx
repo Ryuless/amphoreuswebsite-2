@@ -221,7 +221,7 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
                     setOpen(false);
                     setSettingsOpen(true);
                   }}
-                  title={`Status: ${statusMeta.label} (${myStatusState?.mode === 'manual' ? 'Manual' : 'Discord'}) — Klik untuk ubah`}
+                  title={`Status: ${statusMeta.label} (${myStatusState?.mode === 'manual' ? 'Manual' : 'Discord'}), klik untuk ubah`}
                 >
                   <UserStatusDot status={safeStatus} size="sm" bordered={false} />
                   <span>{statusMeta.shortLabel}</span>
@@ -260,25 +260,25 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
               <div className="profile-dd-rank-item">
                 <span className="profile-dd-micro">Combined</span>
                 <span className="profile-dd-rank-val mono" style={{ color: 'var(--accent-terracotta)' }}>
-                  {standing.combinedRank ? `#${standing.combinedRank}` : '—'}
+                  {standing.combinedRank ? `#${standing.combinedRank}` : '--'}
                 </span>
               </div>
               <div className="profile-dd-rank-item">
                 <span className="profile-dd-micro">Level</span>
                 <span className="profile-dd-rank-val mono" style={{ color: 'var(--accent-bronze)' }}>
-                  {standing.levelRank ? `#${standing.levelRank}` : '—'}
+                  {standing.levelRank ? `#${standing.levelRank}` : '--'}
                 </span>
               </div>
               <div className="profile-dd-rank-item">
                 <span className="profile-dd-micro">Chat</span>
                 <span className="profile-dd-rank-val mono" style={{ color: 'var(--accent-cobalt)' }}>
-                  {standing.chatRank ? `#${standing.chatRank}` : '—'}
+                  {standing.chatRank ? `#${standing.chatRank}` : '--'}
                 </span>
               </div>
               <div className="profile-dd-rank-item">
                 <span className="profile-dd-micro">Voice</span>
                 <span className="profile-dd-rank-val mono" style={{ color: 'var(--accent-laurel)' }}>
-                  {standing.voiceRank ? `#${standing.voiceRank}` : '—'}
+                  {standing.voiceRank ? `#${standing.voiceRank}` : '--'}
                 </span>
               </div>
             </div>

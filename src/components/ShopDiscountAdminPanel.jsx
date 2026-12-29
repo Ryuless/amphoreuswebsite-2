@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Percent, RotateCcw, Save, Search, Tag } from 'lucide-react';
+import { Percent, RotateCcw, Save, Search, Tag, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import {
   ALL_COSMETIC_ITEMS,
@@ -132,7 +132,7 @@ export default function ShopDiscountAdminPanel() {
       const ok = await updateBotConfig({ shopDiscounts: normalized });
       if (ok !== false) {
         setDraft(null);
-        notify('Pengaturan diskon Treasury Shop berhasil disimpan ke MongoDB & Bot Discord.', 'success');
+        notify('Pengaturan diskon Treasury Shop berhasil disimpan dan disinkronkan ke Bot Discord.', 'success');
       }
     } finally {
       setSaving(false);
@@ -158,33 +158,40 @@ export default function ShopDiscountAdminPanel() {
 
   return (
     <form onSubmit={handleSave}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px', marginBottom: '22px' }}>
-        <div>
-          <h2 style={{ fontSize: '2.2rem' }}>Shop &amp; Diskon</h2>
-          <p style={{ color: 'var(--ink-secondary)', marginTop: '4px', maxWidth: '62ch' }}>
-            Atur diskon global menyeluruh, diskon global terpisah (Item, Kosmetik, Package), atau override diskon spesifik per item/kosmetik/package hingga maksimal 90%. Perubahan langsung tersinkron ke Website &amp; Bot `/shop`.
+      <div className="adm-panel-head">
+        <div className="adm-panel-title-wrap">
+          <h2 className="adm-panel-title">Shop &amp; Diskon</h2>
+          <p className="adm-panel-desc">
+            Atur diskon global atau override harga per item hingga 90% untuk Website &amp; Bot <code>/shop</code>.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <div className="adm-panel-actions">
+          {hasUnsaved && (
+            <span className="adm-meta-pill is-pin mono">Belum disimpan</span>
+          )}
           <button
             type="button"
             className="action-outline"
             disabled={saving}
             onClick={handleResetAll}
           >
-            <RotateCcw size={14} />
-            <span>Reset Semua ke 0%</span>
+            <RotateCcw size={14} aria-hidden="true" />
+            <span>Reset 0%</span>
           </button>
           <button type="submit" className="action-primary" disabled={saving}>
-            <Save size={15} />
-            <span>{saving ? 'Menyimpan...' : 'Simpan Pengaturan Diskon'}</span>
+            <Save size={15} aria-hidden="true" />
+            <span>{saving ? 'Menyimpan...' : 'Simpan'}</span>
           </button>
         </div>
       </div>
 
       {/* Band 1: Global Discount Mode Selector */}
-      <div style={{ padding: '20px 0', borderTop: '1px solid var(--rule-hairline)', borderBottom: '1px solid var(--rule-hairline)' }}>
-        <strong style={{ fontSize: '0.96rem', color: 'var(--ink-primary)' }}>1. Mode Diskon Global</strong>
+      <div className="adm-section-card">
+        <div className="adm-section-head">
+          <div>
+            <h3>Mode Diskon Global</h3>
+          </div>
+        </div>
         <div
           style={{
             display: 'grid',
@@ -218,7 +225,7 @@ export default function ShopDiscountAdminPanel() {
           <div className="inline-form-grid" style={{ marginTop: '18px' }}>
             <div className="field-stack">
               <label className="field-label" htmlFor="disc-all-pct">
-                Diskon Global Menyeluruh — Semua Item, Kosmetik &amp; Package (%)
+                Diskon Global Menyeluruh (Semua Item, Kosmetik &amp; Package %)
               </label>
               <input
                 id="disc-all-pct"
@@ -282,15 +289,12 @@ export default function ShopDiscountAdminPanel() {
       </div>
 
       {/* Band 2: Per-Entity Specific Discount Overrides (5 rows per page) */}
-      <div style={{ paddingTop: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '14px', marginBottom: '14px' }}>
+      <div className="adm-section-card">
+        <div className="adm-section-head" style={{ alignItems: 'flex-end' }}>
           <div>
-            <h3 style={{ fontSize: '1.5rem' }}>
-              2. Override Diskon Per Item / Kosmetik / Package ({overrideCount} Aktif)
+            <h3>
+              Override Diskon Per Entitas ({overrideCount} Aktif)
             </h3>
-            <p style={{ fontSize: '0.84rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
-              Isi persentase spesifik untuk mengganti diskon global pada entitas tertentu (kosongkan untuk kembali mengikuti diskon global).
-            </p>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
@@ -356,15 +360,15 @@ export default function ShopDiscountAdminPanel() {
                   }}
                 >
                   <div style={{ flex: '1 1 250px', minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-cobalt)', fontWeight: 700, textTransform: 'uppercase' }}>
+                    <div className="adm-row-meta">
+                      <span className="adm-meta-pill is-accent mono">
                         {row.groupLabel}
                       </span>
-                      <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--ink-muted)' }}>
+                      <span className="adm-meta-pill mono">
                         {row.tierLabel}
                       </span>
                       {priceInfo.hasDiscount && (
-                        <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--accent-laurel)', fontWeight: 700 }}>
+                        <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-laurel)', fontWeight: 700 }}>
                           <Tag size={10} style={{ verticalAlign: '-1px', marginRight: '3px' }} />
                           -{priceInfo.discountPct}% ({priceInfo.source === 'override' ? 'Override' : 'Global'})
                         </span>
@@ -398,11 +402,12 @@ export default function ShopDiscountAdminPanel() {
                     {hasExplicitOverride && (
                       <button
                         type="button"
-                        className="action-subtle mono"
-                        style={{ fontSize: '0.72rem' }}
+                        className="title-action-btn"
+                        title="Hapus override & ikuti diskon global"
+                        aria-label={`Hapus override ${row.name}`}
                         onClick={() => setOverridePct(row.id, '')}
                       >
-                        Ikuti Global
+                        <X size={13} aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -420,20 +425,6 @@ export default function ShopDiscountAdminPanel() {
           onPageChange={setPage}
         />
       </div>
-
-      {hasUnsaved && (
-        <div
-          className="mono"
-          style={{
-            marginTop: '14px',
-            fontSize: '0.76rem',
-            fontWeight: 600,
-            color: 'var(--accent-bronze)',
-          }}
-        >
-          Ada perubahan diskon yang belum disimpan — klik &quot;Simpan Pengaturan Diskon&quot;.
-        </div>
-      )}
     </form>
   );
 }

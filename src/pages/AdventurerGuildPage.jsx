@@ -161,9 +161,9 @@ export default function AdventurerGuildPage() {
           </div>
           <div>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-              Gerbang registrasi resmi member baru manusia untuk menyimpan progres ke MongoDB, mengambil
-              <strong> Daily &amp; Weekly Quest</strong>, mengumpulkan <strong>EXP &amp; Coins</strong>, serta
-              membuka keistimewaan reputasi.
+              Gerbang resmi bagi member baru untuk mendaftar, mengerjakan{' '}
+              <strong>Daily &amp; Weekly Quest</strong>, mengumpulkan <strong>EXP &amp; Coins</strong>, serta
+              membuka fitur spesial sesuai reputasi.
             </p>
             {currentUser && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '14px' }}>
@@ -187,8 +187,7 @@ export default function AdventurerGuildPage() {
               <div>
                 <h2 className="section-title">Daftar ke Adventurer Guild</h2>
                 <p style={{ color: 'var(--ink-secondary)', marginTop: '8px', maxWidth: '58ch' }}>
-                  Hubungkan akun Discord Anda untuk memverifikasi status manusia, mendaftarkan data Adventurer ke
-                  MongoDB, dan mengklaim bonus awal <strong>+250 Coins &amp; +25 Reputasi</strong>.
+                  Hubungkan akun Discord kamu untuk memverifikasi keanggotaan server, menyimpan data Adventurer secara otomatis, dan klaim bonus awal <strong>+250 Coins &amp; +25 Reputasi</strong>.
                 </p>
               </div>
               <button type="button" className="action-primary" onClick={() => setAuthModalOpen(true)}>
@@ -200,9 +199,9 @@ export default function AdventurerGuildPage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '16px 0' }}>
               <ShieldAlert size={22} color="var(--accent-terracotta)" />
               <div>
-                <strong>Akses Ditolak — Akun Bot Terdeteksi</strong>
+                <strong>Akses Ditolak: Akun Bot Terdeteksi</strong>
                 <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
-                  Sistem Adventurer Guild hanya diperuntukkan bagi member manusia (Human Citizens).
+                  Sistem Adventurer Guild hanya diperuntukkan bagi member manusia (bukan akun bot).
                 </p>
               </div>
             </div>
@@ -221,7 +220,7 @@ export default function AdventurerGuildPage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '18px', marginBottom: '22px' }}>
                 <div>
                   <h2 className="section-title">
-                    {currentUser.displayName} — Rank {myRank}
+                    {currentUser.displayName} · Rank {myRank}
                   </h2>
                   <p style={{ color: 'var(--ink-secondary)', marginTop: '4px' }}>
                     Ras <strong>{myAdventurer.guildRace}</strong> · Class <strong>{myAdventurer.guildClass}</strong> |{' '}
@@ -396,7 +395,7 @@ export default function AdventurerGuildPage() {
             </div>
             <div className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
               {isBadRep
-                ? 'Akses khusus bagi warga bereputasi negatif / status Judgement'
+                ? 'Akses khusus bagi member bereputasi negatif / status Judgement'
                 : 'Didapat dari Daily Chat, Daily Voice, Quests, serta penghargaan Dewan GOD'}
             </div>
           </div>
@@ -534,7 +533,7 @@ export default function AdventurerGuildPage() {
                         </p>
                         {repAccess.canAccessDailyStipend && stipendCooldown.onCooldown && (
                           <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)', marginTop: '6px' }}>
-                            Cooldown 24 jam aktif — siap lagi dalam {stipendCooldown.humanLabel} (pukul {stipendCooldown.unlockTimeLabel})
+                            Cooldown 24 jam sedang aktif, siap diambil lagi dalam {stipendCooldown.humanLabel} (pukul {stipendCooldown.unlockTimeLabel})
                           </div>
                         )}
                       </div>
@@ -591,7 +590,7 @@ export default function AdventurerGuildPage() {
                           <strong>Sanctified Halo Frame (+500 Rep)</strong>
                         </div>
                         <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
-                          Bingkai cahaya emas pada avatar di Profile &amp; Leaderboard serta prioritas penuh di Event Council.
+                          Bingkai cahaya emas pada avatar di Profil &amp; Leaderboard serta prioritas penuh di Event Komunitas.
                         </p>
                       </div>
                       <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 700, color: repAccess.canAccessCelestialHalo ? 'var(--accent-bronze)' : 'var(--ink-muted)' }}>
@@ -622,8 +621,8 @@ export default function AdventurerGuildPage() {
                     updatePrivacySettings({ autoClaimQuest: val });
                     notify(
                       val
-                        ? 'Auto-Claim Quest aktif — quest selesai otomatis terclaim & masuk syarat naik Rank.'
-                        : 'Manual Claim aktif — bot memberi tahu Anda saat quest selesai tanpa auto-claim.',
+                        ? 'Auto-Claim Quest aktif. Quest yang selesai otomatis terklaim dan langsung dihitung ke syarat naik Rank.'
+                        : 'Manual Claim aktif. Bot akan memberi tahu Anda saat quest selesai tanpa klaim otomatis.',
                       val ? 'success' : 'info'
                     );
                   }}

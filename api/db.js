@@ -227,6 +227,244 @@ async function flushWebDbMetrics(database, force = false) {
   }
 }
 
+const MAX_SYSTEM_ERROR_LOGS = 60;
+
+function sanitizeErrorText(raw, maxLen = 600) {
+  const cleaned = String(raw || '')
+    .replace(/mongodb(\+srv)?:\/\/[^\s"'`]+@/gi, 'mongodb$1://***@')
+    .replace(/\b(Bearer|Bot)\s+[A-Za-z0-9\-_.]{8,}/gi, '$1 ***')
+    .trim();
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}…` : cleaned;
+}
+
+function getSystemErrorBuffer() {
+  if (!globalThis.__amphoreusSystemErrBuf) {
+    globalThis.__amphoreusSystemErrBuf = [];
+  }
+  return globalThis.__amphoreusSystemErrBuf;
+}
+
+function getSystemResolveBuffer() {
+  if (!globalThis.__amphoreusSystemResolveBuf) {
+    globalThis.__amphoreusSystemResolveBuf = [];
+  }
+  return globalThis.__amphoreusSystemResolveBuf;
+}
+
+function getKnownSystemErrors() {
+  if (!Array.isArray(globalThis.__amphoreusKnownErrorEntries)) {
+    globalThis.__amphoreusKnownErrorEntries = [];
+  }
+  return globalThis.__amphoreusKnownErrorEntries;
+}
+
+function setKnownSystemErrors(entries = []) {
+  globalThis.__amphoreusKnownErrorEntries = Array.isArray(entries) ? entries.filter(Boolean) : [];
+}
+
+function matchesSystemErrorCriteria(entry, matcher) {
+  if (!entry || !matcher || typeof matcher !== 'object') return false;
+  if (matcher.fingerprint && entry.fingerprint !== matcher.fingerprint) return false;
+  if (matcher.source && entry.source !== matcher.source) return false;
+  if (matcher.module && entry.module !== matcher.module) return false;
+  if (Array.isArray(matcher.modules) && matcher.modules.length > 0 && !matcher.modules.includes(entry.module)) {
+    return false;
+  }
+  if (matcher.code && entry.code !== matcher.code) return false;
+  if (Array.isArray(matcher.codes) && matcher.codes.length > 0 && !matcher.codes.includes(entry.code)) return false;
+  if (matcher.route && entry.route !== matcher.route) return false;
+  if (matcher.routePrefix && !String(entry.route || '').startsWith(matcher.routePrefix)) return false;
+  if (matcher.messageIncludes && !String(entry.message || '').includes(matcher.messageIncludes)) return false;
+  if (matcher.excludeSessionToken && entry.sessionToken && entry.sessionToken === matcher.excludeSessionToken) {
+    return false;
+  }
+  return Boolean(
+    matcher.fingerprint ||
+      matcher.source ||
+      matcher.module ||
+      (Array.isArray(matcher.modules) && matcher.modules.length > 0) ||
+      matcher.code ||
+      (Array.isArray(matcher.codes) && matcher.codes.length > 0) ||
+      matcher.route ||
+      matcher.routePrefix ||
+      matcher.messageIncludes
+  );
+}
+
+const TRANSIENT_API_RECOVERY_CODES = [
+  'MONGODB_NOT_CONFIGURED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'MongoNetworkError',
+  'MongoServerSelectionError',
+];
+
+function queueSystemErrorResolution(matcherOrList, forceEnqueue = false) {
+  const matchers = (Array.isArray(matcherOrList) ? matcherOrList : [matcherOrList]).filter(
+    (m) => m && typeof m === 'object'
+  );
+  if (matchers.length === 0) return;
+
+  const errBuf = getSystemErrorBuffer();
+  if (errBuf.length > 0) {
+    const remaining = errBuf.filter((entry) => !matchers.some((m) => matchesSystemErrorCriteria(entry, m)));
+    errBuf.splice(0, errBuf.length, ...remaining);
+  }
+
+  const known = getKnownSystemErrors();
+  const resBuf = getSystemResolveBuffer();
+  for (const m of matchers) {
+    const hasMatchInKnown = known.some((entry) => matchesSystemErrorCriteria(entry, m));
+    if (!forceEnqueue && !hasMatchInKnown) continue;
+    const sig = JSON.stringify(m);
+    if (!resBuf.some((existing) => JSON.stringify(existing) === sig)) {
+      resBuf.push(m);
+    }
+  }
+  if (hasAnyKnownMatches(known, matchers)) {
+    setKnownSystemErrors(known.filter((entry) => !matchers.some((m) => matchesSystemErrorCriteria(entry, m))));
+  }
+}
+
+function hasAnyKnownMatches(entries, matchers) {
+  return Array.isArray(entries) && entries.length > 0 && entries.some((e) => matchers.some((m) => matchesSystemErrorCriteria(e, m)));
+}
+
+function normalizeSystemErrorInput(entry = {}) {
+  const nowIso = new Date().toISOString();
+  const source = ['frontend', 'api', 'bot'].includes(entry.source) ? entry.source : 'api';
+  const severity = entry.severity === 'warn' ? 'warn' : 'error';
+  const mod = sanitizeErrorText(entry.module || 'System', 60) || 'System';
+  const code = sanitizeErrorText(entry.code || '', 60);
+  const message = sanitizeErrorText(entry.message || 'Unknown system error', 400) || 'Unknown system error';
+  const detail = sanitizeErrorText(entry.detail || '', 900);
+  const route = sanitizeErrorText(entry.route || '', 120);
+  const actor = sanitizeErrorText(entry.actor || '', 80);
+  const fingerprint = `${source}|${mod}|${code}|${message.slice(0, 140)}|${route}`;
+
+  return {
+    id: `err-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    fingerprint,
+    source,
+    severity,
+    module: mod,
+    code,
+    message,
+    detail,
+    route,
+    actor,
+    count: Math.max(1, Number(entry.count) || 1),
+    firstSeenAt: entry.firstSeenAt || nowIso,
+    lastSeenAt: entry.lastSeenAt || nowIso,
+  };
+}
+
+function mergeErrorEntries(existingEntries = [], incomingEntries = []) {
+  const byFingerprint = new Map();
+  for (const item of existingEntries) {
+    if (item && item.fingerprint) {
+      byFingerprint.set(item.fingerprint, { ...item });
+    }
+  }
+  for (const inc of incomingEntries) {
+    if (!inc || !inc.fingerprint) continue;
+    const prev = byFingerprint.get(inc.fingerprint);
+    if (prev) {
+      byFingerprint.set(inc.fingerprint, {
+        ...prev,
+        severity: inc.severity === 'error' ? 'error' : prev.severity,
+        detail: inc.detail || prev.detail,
+        actor: inc.actor || prev.actor,
+        count: (Number(prev.count) || 1) + (Number(inc.count) || 1),
+        lastSeenAt: inc.lastSeenAt || new Date().toISOString(),
+      });
+    } else {
+      byFingerprint.set(inc.fingerprint, { ...inc });
+    }
+  }
+  return Array.from(byFingerprint.values())
+    .sort((a, b) => String(b.lastSeenAt || '').localeCompare(String(a.lastSeenAt || '')))
+    .slice(0, MAX_SYSTEM_ERROR_LOGS);
+}
+
+function bufferSystemErrorEntry(entry) {
+  try {
+    const normalized = normalizeSystemErrorInput(entry);
+    const buf = getSystemErrorBuffer();
+    const merged = mergeErrorEntries(buf, [normalized]);
+    buf.splice(0, buf.length, ...merged.slice(0, 25));
+  } catch {
+    // Non-blocking error capture
+  }
+}
+
+async function flushSystemErrorLogs(database) {
+  const buf = getSystemErrorBuffer();
+  const resBuf = getSystemResolveBuffer();
+  if ((buf.length === 0 && resBuf.length === 0) || globalThis.__amphoreusSystemErrFlushing || !database) {
+    return null;
+  }
+
+  globalThis.__amphoreusSystemErrFlushing = true;
+  const pendingErrors = buf.splice(0, buf.length);
+  const pendingResolutions = resBuf.splice(0, resBuf.length);
+  try {
+    const col = database.collection('system');
+    const current = await col.findOne({ _id: 'errorLogs' });
+    const existingEntries = Array.isArray(current?.entries) ? current.entries : [];
+    const merged = mergeErrorEntries(existingEntries, pendingErrors);
+    const filtered =
+      pendingResolutions.length > 0
+        ? merged.filter((entry) => !pendingResolutions.some((m) => matchesSystemErrorCriteria(entry, m)))
+        : merged;
+
+    setKnownSystemErrors(filtered);
+
+    const prevSig = JSON.stringify(existingEntries.map((e) => `${e.fingerprint}:${e.count}:${e.lastSeenAt}`));
+    const nextSig = JSON.stringify(filtered.map((e) => `${e.fingerprint}:${e.count}:${e.lastSeenAt}`));
+    if (prevSig === nextSig) {
+      return { changed: false, entries: filtered, updatedAt: current?.updatedAt || null };
+    }
+
+    const nowIso = new Date().toISOString();
+    await col.replaceOne(
+      { _id: 'errorLogs' },
+      {
+        _id: 'errorLogs',
+        id: 'errorLogs',
+        entries: filtered,
+        updatedAt: nowIso,
+        _syncedMs: Date.now(),
+      },
+      { upsert: true }
+    );
+    invalidateQueryCache('system');
+    return { changed: true, entries: filtered, updatedAt: nowIso };
+  } catch {
+    // Restore up to 25 pending errors if flush failed so we don't lose telemetry
+    if (pendingErrors.length > 0) {
+      const restored = mergeErrorEntries(buf, pendingErrors).slice(0, 25);
+      buf.splice(0, buf.length, ...restored);
+    }
+    if (pendingResolutions.length > 0) {
+      resBuf.push(...pendingResolutions);
+    }
+    return null;
+  } finally {
+    globalThis.__amphoreusSystemErrFlushing = false;
+  }
+}
+
+async function resolveAndFlushApiActionSuccess(database, actionName) {
+  queueSystemErrorResolution([
+    { source: 'api', module: 'WebAPI', route: `POST ${actionName}` },
+    { source: 'api', module: 'WebAPI', route: 'GET' },
+    { source: 'api', module: 'WebAPI', codes: TRANSIENT_API_RECOVERY_CODES },
+  ]);
+  await flushSystemErrorLogs(database);
+}
+
 function getMongoConfig() {
   const rawUri = String(process.env.MONGODB_URI || process.env.MONGO_URL || '').trim();
   const uri = rawUri.replace(/^['"]|['"]$/g, '').trim();
@@ -592,7 +830,7 @@ function getQueryCacheStore() {
 function getSyncCacheTtlMs(item) {
   const col = String(item?.collection || '');
   if (!col || col === 'chatMessages' || col === 'chatThreads' || col === 'botOutbox') return 0;
-  if (col === 'system' && item?.docId === 'dbMetrics') return 0;
+  if (col === 'system' && (item?.docId === 'dbMetrics' || item?.docId === 'errorLogs')) return 0;
   if (col === 'system' && item?.docId === 'botConfig') return 3_000;
   if (col === 'system' && (item?.docId === 'botStatus' || item?.docId === 'activityStats')) return 1_500;
   if (col === 'leaderboard' || col === 'adventurers' || col === 'friendships') return 12_000;
@@ -1049,6 +1287,7 @@ export default async function handler(req, res) {
         const healthResult = await runMongoOp(async (database) => {
           const t0 = Date.now();
           await database.command({ ping: 1 });
+          await resolveAndFlushApiActionSuccess(database, 'health');
           return {
             db: database.databaseName,
             pingMs: Date.now() - t0,
@@ -1082,16 +1321,24 @@ export default async function handler(req, res) {
           cacheStore.clear();
         }
         let cacheHits = 0;
+        let errorLogsQueryKey = null;
+        const succeededSyncRoutes = [];
 
         const entries = await Promise.all(
           queries.map(async (q) => {
             const ttlMs = getSyncCacheTtlMs(q);
             const cacheKey = ttlMs > 0 ? buildSyncCacheKey(q) : '';
             const now = Date.now();
+            if (q.collection === 'system' && q.docId === 'errorLogs') {
+              errorLogsQueryKey = q.key;
+            }
             if (cacheKey) {
               const hit = cacheStore.get(cacheKey);
               if (hit && hit.expiresAt > now) {
                 cacheHits += 1;
+                if (q.collection === 'system' && q.docId === 'errorLogs') {
+                  setKnownSystemErrors(Array.isArray(hit.data?.entries) ? hit.data.entries : []);
+                }
                 return [q.key, { ok: true, data: hit.data }];
               }
             }
@@ -1099,6 +1346,10 @@ export default async function handler(req, res) {
             const qt0 = Date.now();
             try {
               const data = await runSingleSyncQuery(database, q);
+              if (q.collection === 'system' && q.docId === 'errorLogs') {
+                setKnownSystemErrors(Array.isArray(data?.entries) ? data.entries : []);
+              }
+              succeededSyncRoutes.push(`${q.collection}:${q.type || 'query'}`);
               if (cacheKey) {
                 cacheStore.set(cacheKey, {
                   collection: q.collection,
@@ -1127,14 +1378,43 @@ export default async function handler(req, res) {
                 latencyMs: Date.now() - qt0,
                 isError: true,
               });
+              bufferSystemErrorEntry({
+                source: 'api',
+                severity: 'error',
+                module: 'BatchSync',
+                code: err?.code || 'SYNC_QUERY_FAILED',
+                message: err?.message || 'Batch sync query failed',
+                detail: err?.stack || '',
+                route: `${q.collection}:${q.type || 'query'}`,
+              });
               return [q.key, { ok: false, error: err.message }];
             }
           })
         );
         await flushWebDbMetrics(database, false);
+        queueSystemErrorResolution([
+          ...succeededSyncRoutes.map((route) => ({
+            source: 'api',
+            module: 'BatchSync',
+            route,
+          })),
+          { source: 'api', module: 'WebAPI', route: 'POST batchSync' },
+          { source: 'api', module: 'WebAPI', codes: TRANSIENT_API_RECOVERY_CODES },
+        ]);
+        const errFlushResult = await flushSystemErrorLogs(database);
+        const resultsMap = Object.fromEntries(entries);
+        if (errFlushResult?.changed && errorLogsQueryKey && resultsMap[errorLogsQueryKey]?.ok) {
+          resultsMap[errorLogsQueryKey].data = {
+            ...(resultsMap[errorLogsQueryKey].data || {}),
+            _id: 'errorLogs',
+            id: 'errorLogs',
+            entries: errFlushResult.entries,
+            updatedAt: errFlushResult.updatedAt || new Date().toISOString(),
+          };
+        }
         return {
           ok: true,
-          results: Object.fromEntries(entries),
+          results: resultsMap,
           cacheHits,
           syncedAt: Date.now(),
           durationMs: Date.now() - tStart,
@@ -1185,6 +1465,7 @@ export default async function handler(req, res) {
           };
         }
 
+        await resolveAndFlushApiActionSuccess(database, 'dbSnapshot');
         return {
           ok: true,
           pingMs,
@@ -1236,6 +1517,73 @@ export default async function handler(req, res) {
       return;
     }
 
+    if (action === 'reportClientError') {
+      const incoming = body?.error && typeof body.error === 'object' ? body.error : {};
+      const msg = String(incoming.message || '').trim();
+      if (msg) {
+        bufferSystemErrorEntry({
+          source: 'frontend',
+          severity: incoming.severity === 'warn' ? 'warn' : 'error',
+          module: incoming.module || 'Frontend',
+          code: incoming.code || '',
+          message: msg,
+          detail: incoming.detail || '',
+          route: incoming.route || '',
+          actor: incoming.actor || '',
+          sessionToken: incoming.sessionToken || '',
+          firstSeenAt: incoming.firstSeenAt,
+          lastSeenAt: incoming.lastSeenAt,
+          count: incoming.count || 1,
+        });
+        await runMongoOp(async (dbRef) => {
+          await flushSystemErrorLogs(dbRef);
+        }, false).catch(() => {});
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (action === 'resolveSystemErrors') {
+      const matchers = Array.isArray(body?.matchers)
+        ? body.matchers
+        : body?.matcher && typeof body.matcher === 'object'
+          ? [body.matcher]
+          : [];
+      if (matchers.length > 0) {
+        queueSystemErrorResolution(matchers, true);
+        await runMongoOp(async (dbRef) => {
+          await flushSystemErrorLogs(dbRef);
+        }, false).catch(() => {});
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (action === 'clearErrorLogs') {
+      const errBuf = getSystemErrorBuffer();
+      errBuf.length = 0;
+      getSystemResolveBuffer().length = 0;
+      setKnownSystemErrors([]);
+      const nowIso = new Date().toISOString();
+      await runMongoOp(async (database) => {
+        await database.collection('system').replaceOne(
+          { _id: 'errorLogs' },
+          {
+            _id: 'errorLogs',
+            id: 'errorLogs',
+            entries: [],
+            clearedAt: nowIso,
+            updatedAt: nowIso,
+            _syncedMs: Date.now(),
+          },
+          { upsert: true }
+        );
+      }, true);
+      invalidateQueryCache('system');
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (action === 'getDoc') {
       const qt0 = Date.now();
       const colName = assertAllowedCollection(body.collection);
@@ -1248,6 +1596,7 @@ export default async function handler(req, res) {
       if (!(colName === 'system' && docId === 'dbMetrics')) {
         recordWebDbOp({ kind: 'read', collectionName: colName, opName: 'getDoc', count: 1, latencyMs: Date.now() - qt0 });
       }
+      await resolveAndFlushApiActionSuccess(database, 'getDoc');
       sendJson(res, 200, { ok: true, data: normalizeDoc(raw) });
       return;
     }
@@ -1275,6 +1624,7 @@ export default async function handler(req, res) {
       invalidateQueryCache(colName);
       recordWebDbOp({ kind: 'write', collectionName: colName, opName: 'create', count: 1, latencyMs: Date.now() - qt0 });
       await flushWebDbMetrics(database, true);
+      await resolveAndFlushApiActionSuccess(database, 'createDoc');
       sendJson(res, 200, { ok: true, id });
       return;
     }
@@ -1319,6 +1669,7 @@ export default async function handler(req, res) {
         recordWebDbOp({ kind: 'write', collectionName: colName, opName: 'set', count: 1, latencyMs: Date.now() - qt0 });
         await flushWebDbMetrics(database, true);
       }
+      await resolveAndFlushApiActionSuccess(database, 'setDoc');
       sendJson(res, 200, { ok: true, id: docId });
       return;
     }
@@ -1342,6 +1693,7 @@ export default async function handler(req, res) {
         recordWebDbOp({ kind: 'write', collectionName: colName, opName: 'update', count: 1, latencyMs: Date.now() - qt0 });
         await flushWebDbMetrics(database, true);
       }
+      await resolveAndFlushApiActionSuccess(database, 'updateDoc');
       sendJson(res, 200, { ok: true, id: docId });
       return;
     }
@@ -1358,6 +1710,7 @@ export default async function handler(req, res) {
       invalidateQueryCache(colName);
       recordWebDbOp({ kind: 'write', collectionName: colName, opName: 'delete', count: 1, latencyMs: Date.now() - qt0 });
       await flushWebDbMetrics(database, true);
+      await resolveAndFlushApiActionSuccess(database, 'deleteDoc');
       sendJson(res, 200, { ok: true, id: docId });
       return;
     }
@@ -1384,6 +1737,7 @@ export default async function handler(req, res) {
       });
       recordWebDbOp({ kind: 'write', collectionName: 'botOutbox', opName: `outbox:${type}`, count: 1, latencyMs: Date.now() - qt0 });
       await flushWebDbMetrics(database, true);
+      await resolveAndFlushApiActionSuccess(database, 'queueBotOutbox');
       sendJson(res, 200, { ok: true, id });
       return;
     }
@@ -1395,6 +1749,20 @@ export default async function handler(req, res) {
     }
     const code = err?.code || 'MONGODB_ERROR';
     const status = code === 'MONGODB_NOT_CONFIGURED' ? 503 : code === 'INVALID_COLLECTION' ? 400 : 500;
+    bufferSystemErrorEntry({
+      source: 'api',
+      severity: code === 'MONGODB_NOT_CONFIGURED' ? 'warn' : 'error',
+      module: 'WebAPI',
+      code,
+      message: err?.message || 'Gagal berkomunikasi dengan MongoDB.',
+      detail: err?.stack || '',
+      route: `${req.method || 'POST'} ${req?.body?.action || ''}`.trim(),
+    });
+    if (code !== 'MONGODB_NOT_CONFIGURED') {
+      getDatabase(false)
+        .then((dbRef) => flushSystemErrorLogs(dbRef))
+        .catch(() => {});
+    }
     sendJson(res, status, {
       ok: false,
       code,

@@ -81,7 +81,7 @@ export function buildNetworkTelemetry({
   let tierKey = '4g';
   let effectiveLabel = '4G CELESTIAL';
   let tierTitle = 'Koneksi Stabil 4G';
-  let statusHeadline = 'Menyelaraskan aliran aset visual dan koleksi MongoDB secara realtime.';
+  let statusHeadline = 'Menyelaraskan tampilan visual dan data komunitas secara langsung.';
   let signalBars = 3;
   let speedFactor = 1.05;
   let orbitSeconds = 18;
@@ -94,7 +94,7 @@ export function buildNetworkTelemetry({
     tierKey = 'fiber';
     effectiveLabel = 'FIBER OPTIC';
     tierTitle = 'Jaringan Berkecepatan Tinggi';
-    statusHeadline = 'Koneksi sangat cepat terdeteksi. Menyelaraskan jembatan MongoDB pada kecepatan penuh.';
+    statusHeadline = 'Koneksi sangat cepat terdeteksi. Menyelaraskan data server pada kecepatan penuh.';
     signalBars = 4;
     speedFactor = 1.55;
     orbitSeconds = 11.5;
@@ -106,7 +106,7 @@ export function buildNetworkTelemetry({
     tierKey = '2g';
     effectiveLabel = rawEffective === 'slow-2g' ? 'SLOW-2G SHIELD' : '2G LOW BANDWIDTH';
     tierTitle = 'Mode Hemat Bandwidth';
-    statusHeadline = 'Jaringan lambat terdeteksi. Mengalibrasi pemuatan aset ringan & paket MongoDB bertahap.';
+    statusHeadline = 'Jaringan lambat terdeteksi. Mengalibrasi pemuatan aset ringan & paket data bertahap.';
     signalBars = 1;
     speedFactor = 0.38;
     orbitSeconds = 38;

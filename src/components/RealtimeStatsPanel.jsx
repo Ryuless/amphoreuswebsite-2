@@ -384,28 +384,19 @@ export default function RealtimeStatsPanel() {
   return (
     <div>
       {/* Header & Interactive Controls */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-end',
-          flexWrap: 'wrap',
-          gap: '18px',
-          marginBottom: '22px',
-        }}
-      >
-        <div>
-          <h2 style={{ fontSize: '2.35rem' }}>Statistik Realtime</h2>
-          <p style={{ color: 'var(--ink-secondary)', marginTop: '4px', maxWidth: '58ch' }}>
+      <div className="adm-panel-head">
+        <div className="adm-panel-title-wrap">
+          <h2 className="adm-panel-title">Statistik Realtime</h2>
+          <p className="adm-panel-desc">
             Pantau trafik chat harian &amp; mingguan, durasi voice channel, pertumbuhan member, pemakaian
             slash command, serta kontribusi tier GOD secara langsung.
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <div className="adm-panel-actions">
           <span className="stats-sync-pill mono">
             <span className={`pulse-beacon ${botStatus.online && botConfig.connected ? '' : 'offline'}`} />
-            <span>{liveSyncSource === 'mongodb' ? 'MONGODB LIVE' : 'LOCAL REALTIME'}</span>
+            <span>{liveSyncSource === 'mongodb' ? 'Server Live' : 'Mode Lokal'}</span>
           </span>
 
           {/* Timeframe Switcher (Harian / Mingguan) */}
@@ -460,13 +451,10 @@ export default function RealtimeStatsPanel() {
             </span>
           </div>
           <div className="stats-kpi-value" style={{ color: 'var(--accent-laurel)' }}>
-            <AnimatedNumber value={analytics.voiceTotal} suffix=" mnt" />
+            <AnimatedNumber value={analytics.voiceTotal} formatter={formatVoiceDuration} />
           </div>
           <div className="stats-kpi-meta">
             <DeltaBadge delta={analytics.voiceDelta} suffix={compareSuffix} />
-            <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-              {formatVoiceDuration(analytics.voiceTotal)} total durasi
-            </span>
           </div>
         </div>
 
@@ -884,7 +872,7 @@ export default function RealtimeStatsPanel() {
           </div>
 
           <h4 style={{ fontSize: '1.25rem', marginTop: '28px', marginBottom: '10px' }}>
-            Top Aktif Citizens (Chat vs Voice)
+            Member Paling Aktif (Chat vs Voice)
           </h4>
           <div className="stream-list">
             {analytics.topContributors.slice(0, 5).map((m, i) => {

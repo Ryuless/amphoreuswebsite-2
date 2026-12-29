@@ -223,6 +223,223 @@ export async function flushBotDbMetrics() {
   }
 }
 
+const MAX_BOT_ERROR_LOGS = 60;
+const BOT_PROCESS_TOKEN = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+const pendingBotErrors = [];
+const pendingBotResolutions = [];
+let knownBotErrors = [];
+let botErrFlushTimer = null;
+let botErrFlushInFlight = false;
+
+function sanitizeBotErrorText(raw, maxLen = 600) {
+  const cleaned = String(raw || '')
+    .replace(/mongodb(\+srv)?:\/\/[^\s"'`]+@/gi, 'mongodb$1://***@')
+    .replace(/\b(Bearer|Bot)\s+[A-Za-z0-9\-_.]{8,}/gi, '$1 ***')
+    .trim();
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}…` : cleaned;
+}
+
+function normalizeBotErrorEntry(entry = {}) {
+  const nowIso = new Date().toISOString();
+  const severity = entry.severity === 'warn' ? 'warn' : 'error';
+  const mod = sanitizeBotErrorText(entry.module || 'Bot', 60) || 'Bot';
+  const code = sanitizeBotErrorText(entry.code || '', 60);
+  const message = sanitizeBotErrorText(entry.message || 'Unknown bot error', 400) || 'Unknown bot error';
+  const detail = sanitizeBotErrorText(entry.detail || '', 900);
+  const route = sanitizeBotErrorText(entry.route || '', 120);
+  const actor = sanitizeBotErrorText(entry.actor || '', 80);
+  const fingerprint = `bot|${mod}|${code}|${message.slice(0, 140)}|${route}`;
+
+  return {
+    id: `err-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    fingerprint,
+    source: 'bot',
+    severity,
+    module: mod,
+    code,
+    message,
+    detail,
+    route,
+    actor,
+    processToken: BOT_PROCESS_TOKEN,
+    count: Math.max(1, Number(entry.count) || 1),
+    firstSeenAt: entry.firstSeenAt || nowIso,
+    lastSeenAt: entry.lastSeenAt || nowIso,
+  };
+}
+
+function matchesBotErrorCriteria(entry, matcher) {
+  if (!entry || !matcher || typeof matcher !== 'object') return false;
+  if (matcher.fingerprint && entry.fingerprint !== matcher.fingerprint) return false;
+  if (matcher.source && entry.source !== matcher.source) return false;
+  if (matcher.module && entry.module !== matcher.module) return false;
+  if (Array.isArray(matcher.modules) && matcher.modules.length > 0 && !matcher.modules.includes(entry.module)) {
+    return false;
+  }
+  if (matcher.code && entry.code !== matcher.code) return false;
+  if (Array.isArray(matcher.codes) && matcher.codes.length > 0 && !matcher.codes.includes(entry.code)) return false;
+  if (matcher.route && entry.route !== matcher.route) return false;
+  if (matcher.excludeCurrentProcess && entry.processToken && entry.processToken === BOT_PROCESS_TOKEN) {
+    return false;
+  }
+  return Boolean(
+    matcher.fingerprint ||
+      matcher.module ||
+      (Array.isArray(matcher.modules) && matcher.modules.length > 0) ||
+      matcher.code ||
+      (Array.isArray(matcher.codes) && matcher.codes.length > 0) ||
+      matcher.route
+  );
+}
+
+function mergeBotErrorEntries(existingEntries = [], incomingEntries = []) {
+  const byFingerprint = new Map();
+  for (const item of existingEntries) {
+    if (item && item.fingerprint) {
+      byFingerprint.set(item.fingerprint, { ...item });
+    }
+  }
+  for (const inc of incomingEntries) {
+    if (!inc || !inc.fingerprint) continue;
+    const prev = byFingerprint.get(inc.fingerprint);
+    if (prev) {
+      byFingerprint.set(inc.fingerprint, {
+        ...prev,
+        severity: inc.severity === 'error' ? 'error' : prev.severity,
+        detail: inc.detail || prev.detail,
+        actor: inc.actor || prev.actor,
+        processToken: inc.processToken || prev.processToken,
+        count: (Number(prev.count) || 1) + (Number(inc.count) || 1),
+        lastSeenAt: inc.lastSeenAt || new Date().toISOString(),
+      });
+    } else {
+      byFingerprint.set(inc.fingerprint, { ...inc });
+    }
+  }
+  return Array.from(byFingerprint.values())
+    .sort((a, b) => String(b.lastSeenAt || '').localeCompare(String(a.lastSeenAt || '')))
+    .slice(0, MAX_BOT_ERROR_LOGS);
+}
+
+export async function syncBotActiveErrorCache() {
+  try {
+    const database = await connectMongoDb();
+    const existing = await database.collection('system').findOne({ _id: 'errorLogs' });
+    const entries = Array.isArray(existing?.entries) ? existing.entries : [];
+    knownBotErrors = entries.filter((e) => e && e.source === 'bot');
+  } catch {
+    // Non-blocking startup cache preload
+  }
+}
+
+export async function flushBotErrorLogs() {
+  if (botErrFlushInFlight || (pendingBotErrors.length === 0 && pendingBotResolutions.length === 0)) return;
+  if (botErrFlushTimer) {
+    clearTimeout(botErrFlushTimer);
+    botErrFlushTimer = null;
+  }
+  botErrFlushInFlight = true;
+  const batchErrors = pendingBotErrors.splice(0, pendingBotErrors.length);
+  const batchResolutions = pendingBotResolutions.splice(0, pendingBotResolutions.length);
+  try {
+    const database = await connectMongoDb();
+    const col = database.collection('system');
+    const existing = await col.findOne({ _id: 'errorLogs' });
+    const existingEntries = Array.isArray(existing?.entries) ? existing.entries : [];
+    const merged = mergeBotErrorEntries(existingEntries, batchErrors);
+    const filtered =
+      batchResolutions.length > 0
+        ? merged.filter((entry) => !batchResolutions.some((m) => matchesBotErrorCriteria(entry, m)))
+        : merged;
+
+    knownBotErrors = filtered.filter((e) => e && e.source === 'bot');
+
+    const prevSig = JSON.stringify(existingEntries.map((e) => `${e.fingerprint}:${e.count}:${e.lastSeenAt}`));
+    const nextSig = JSON.stringify(filtered.map((e) => `${e.fingerprint}:${e.count}:${e.lastSeenAt}`));
+    if (prevSig === nextSig) return;
+
+    const nowIso = new Date().toISOString();
+    await col.replaceOne(
+      { _id: 'errorLogs' },
+      {
+        _id: 'errorLogs',
+        id: 'errorLogs',
+        entries: filtered,
+        updatedAt: nowIso,
+        _syncedMs: Date.now(),
+      },
+      { upsert: true }
+    );
+  } catch {
+    if (batchErrors.length > 0) {
+      const restored = mergeBotErrorEntries(pendingBotErrors, batchErrors).slice(0, 25);
+      pendingBotErrors.splice(0, pendingBotErrors.length, ...restored);
+    }
+    if (batchResolutions.length > 0) {
+      pendingBotResolutions.push(...batchResolutions);
+    }
+  } finally {
+    botErrFlushInFlight = false;
+  }
+}
+
+export function reportBotError(entry = {}) {
+  try {
+    const normalized = normalizeBotErrorEntry(entry);
+    const merged = mergeBotErrorEntries(pendingBotErrors, [normalized]);
+    pendingBotErrors.splice(0, pendingBotErrors.length, ...merged.slice(0, 25));
+    knownBotErrors = mergeBotErrorEntries(knownBotErrors, [normalized]);
+    if (pendingBotErrors.length >= 5) {
+      flushBotErrorLogs().catch(() => {});
+    } else if (!botErrFlushTimer) {
+      botErrFlushTimer = setTimeout(() => {
+        botErrFlushTimer = null;
+        flushBotErrorLogs().catch(() => {});
+      }, 1500);
+      if (typeof botErrFlushTimer.unref === 'function') botErrFlushTimer.unref();
+    }
+  } catch {
+    // Non-blocking error capture
+  }
+}
+
+export function resolveBotError(matcherOrList) {
+  try {
+    const matchers = (Array.isArray(matcherOrList) ? matcherOrList : [matcherOrList])
+      .filter((m) => m && typeof m === 'object')
+      .map((m) => ({ source: 'bot', ...m }));
+    if (matchers.length === 0) return;
+
+    if (pendingBotErrors.length > 0) {
+      const remaining = pendingBotErrors.filter((entry) => !matchers.some((m) => matchesBotErrorCriteria(entry, m)));
+      pendingBotErrors.splice(0, pendingBotErrors.length, ...remaining);
+    }
+
+    const hasKnown = knownBotErrors.some((entry) => matchers.some((m) => matchesBotErrorCriteria(entry, m)));
+    if (!hasKnown) return;
+
+    knownBotErrors = knownBotErrors.filter((entry) => !matchers.some((m) => matchesBotErrorCriteria(entry, m)));
+    for (const m of matchers) {
+      const sig = JSON.stringify(m);
+      if (!pendingBotResolutions.some((p) => JSON.stringify(p) === sig)) {
+        pendingBotResolutions.push(m);
+      }
+    }
+
+    if (pendingBotResolutions.length >= 5) {
+      flushBotErrorLogs().catch(() => {});
+    } else if (!botErrFlushTimer) {
+      botErrFlushTimer = setTimeout(() => {
+        botErrFlushTimer = null;
+        flushBotErrorLogs().catch(() => {});
+      }, 800);
+      if (typeof botErrFlushTimer.unref === 'function') botErrFlushTimer.unref();
+    }
+  } catch {
+    // Non-blocking resolution check
+  }
+}
+
 function recordBotDbOp({ kind = 'read', collectionName = '', opName = 'read', count = 1, latencyMs = 0, isError = false }) {
   if (!collectionName) return;
   const qty = Math.max(1, Number(count) || 1);
@@ -661,6 +878,9 @@ function createQueryWrapper(collectionName, state = { filters: [], sorts: [], li
         }
       }
       recordBotDbOp({ kind: 'read', collectionName, opName: 'find', count: 1, latencyMs: Date.now() - t0 });
+      if (collectionName !== 'system') {
+        resolveBotError({ module: 'BotMongoQuery', route: `${collectionName}:find` });
+      }
       const docs = rawDocs.map((raw) => makeDocSnapshot(collectionName, String(raw._id), raw));
       return {
         docs,
@@ -671,6 +891,15 @@ function createQueryWrapper(collectionName, state = { filters: [], sorts: [], li
       };
     } catch (err) {
       recordBotDbOp({ kind: 'read', collectionName, opName: 'find', latencyMs: Date.now() - t0, isError: true });
+      if (collectionName !== 'system') {
+        reportBotError({
+          module: 'BotMongoQuery',
+          code: err?.code,
+          message: err?.message || 'Mongo query failed',
+          detail: err?.stack || '',
+          route: `${collectionName}:find`,
+        });
+      }
       throw err;
     }
   };
@@ -787,7 +1016,8 @@ function createQueryWrapper(collectionName, state = { filters: [], sorts: [], li
 
 function createDocRef(collectionName, docId) {
   const cleanId = String(docId);
-  const skipMetrics = collectionName === 'system' && cleanId === 'dbMetrics';
+  const skipMetrics = collectionName === 'system' && (cleanId === 'dbMetrics' || cleanId === 'errorLogs');
+  const skipErrLog = collectionName === 'system' && (cleanId === 'errorLogs' || cleanId === 'dbMetrics');
   return {
     id: cleanId,
     collectionName,
@@ -799,10 +1029,22 @@ function createDocRef(collectionName, docId) {
         if (!skipMetrics) {
           recordBotDbOp({ kind: 'read', collectionName, opName: 'get', count: 1, latencyMs: Date.now() - t0 });
         }
+        if (!skipErrLog) {
+          resolveBotError({ module: 'BotMongoDoc', route: `${collectionName}:${cleanId}:get` });
+        }
         return makeDocSnapshot(collectionName, cleanId, raw);
       } catch (err) {
         if (!skipMetrics) {
           recordBotDbOp({ kind: 'read', collectionName, opName: 'get', latencyMs: Date.now() - t0, isError: true });
+        }
+        if (!skipErrLog) {
+          reportBotError({
+            module: 'BotMongoDoc',
+            code: err?.code,
+            message: err?.message || 'Mongo doc get failed',
+            detail: err?.stack || '',
+            route: `${collectionName}:${cleanId}:get`,
+          });
         }
         throw err;
       }
@@ -852,9 +1094,21 @@ function createDocRef(collectionName, docId) {
         if (!skipMetrics) {
           recordBotDbOp({ kind: 'write', collectionName, opName: 'set', count: 1, latencyMs: Date.now() - t0 });
         }
+        if (!skipErrLog) {
+          resolveBotError({ module: 'BotMongoDoc', route: `${collectionName}:${cleanId}:set` });
+        }
       } catch (err) {
         if (!skipMetrics) {
           recordBotDbOp({ kind: 'write', collectionName, opName: 'set', latencyMs: Date.now() - t0, isError: true });
+        }
+        if (!skipErrLog) {
+          reportBotError({
+            module: 'BotMongoDoc',
+            code: err?.code,
+            message: err?.message || 'Mongo doc set failed',
+            detail: err?.stack || '',
+            route: `${collectionName}:${cleanId}:set`,
+          });
         }
         throw err;
       }
@@ -871,9 +1125,21 @@ function createDocRef(collectionName, docId) {
         if (!skipMetrics) {
           recordBotDbOp({ kind: 'write', collectionName, opName: 'update', count: 1, latencyMs: Date.now() - t0 });
         }
+        if (!skipErrLog) {
+          resolveBotError({ module: 'BotMongoDoc', route: `${collectionName}:${cleanId}:update` });
+        }
       } catch (err) {
         if (!skipMetrics) {
           recordBotDbOp({ kind: 'write', collectionName, opName: 'update', latencyMs: Date.now() - t0, isError: true });
+        }
+        if (!skipErrLog) {
+          reportBotError({
+            module: 'BotMongoDoc',
+            code: err?.code,
+            message: err?.message || 'Mongo doc update failed',
+            detail: err?.stack || '',
+            route: `${collectionName}:${cleanId}:update`,
+          });
         }
         throw err;
       }
@@ -886,9 +1152,21 @@ function createDocRef(collectionName, docId) {
         if (!skipMetrics) {
           recordBotDbOp({ kind: 'write', collectionName, opName: 'delete', count: 1, latencyMs: Date.now() - t0 });
         }
+        if (!skipErrLog) {
+          resolveBotError({ module: 'BotMongoDoc', route: `${collectionName}:${cleanId}:delete` });
+        }
       } catch (err) {
         if (!skipMetrics) {
           recordBotDbOp({ kind: 'write', collectionName, opName: 'delete', latencyMs: Date.now() - t0, isError: true });
+        }
+        if (!skipErrLog) {
+          reportBotError({
+            module: 'BotMongoDoc',
+            code: err?.code,
+            message: err?.message || 'Mongo doc delete failed',
+            detail: err?.stack || '',
+            route: `${collectionName}:${cleanId}:delete`,
+          });
         }
         throw err;
       }
@@ -908,6 +1186,9 @@ function createDocRef(collectionName, docId) {
           if (!skipMetrics) {
             recordBotDbOp({ kind: 'read', collectionName, opName: 'watch', count: 1, latencyMs: Date.now() - t0 });
           }
+          if (!skipErrLog) {
+            resolveBotError({ module: 'BotMongoWatch', route: `${collectionName}:${cleanId}:watch` });
+          }
           const snap = makeDocSnapshot(collectionName, cleanId, raw);
           const nextSig = snap.exists ? stableComparableString(snap.data()) : '__MISSING__';
           if (nextSig !== lastSig) {
@@ -917,6 +1198,15 @@ function createDocRef(collectionName, docId) {
         } catch (err) {
           if (!skipMetrics) {
             recordBotDbOp({ kind: 'read', collectionName, opName: 'watch', latencyMs: Date.now() - t0, isError: true });
+          }
+          if (!skipErrLog) {
+            reportBotError({
+              module: 'BotMongoWatch',
+              severity: 'warn',
+              code: err?.code,
+              message: err?.message || 'Mongo watch poll failed',
+              route: `${collectionName}:${cleanId}:watch`,
+            });
           }
           if (onError) onError(err);
         }

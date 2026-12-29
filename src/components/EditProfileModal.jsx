@@ -168,7 +168,7 @@ export default function EditProfileModal({
         className="scrim-center"
         role="dialog"
         aria-modal="true"
-        aria-label="Edit Citizen Profile"
+        aria-label="Edit Profil Member"
         onClick={() => {
           if (!saving) onClose();
         }}
@@ -222,7 +222,7 @@ export default function EditProfileModal({
                     color: 'var(--ink-muted)',
                   }}
                 >
-                  Pratinjau Live (Citizen Drawer Aktif di Samping)
+                  Pratinjau Live (Drawer Profil Aktif di Samping)
                 </span>
                 <button
                   type="button"
@@ -231,7 +231,7 @@ export default function EditProfileModal({
                   onClick={() => setMobileDrawerOpen(true)}
                 >
                   <Eye size={13} />
-                  <span>Pratinjau Citizen Drawer Penuh</span>
+                  <span>Pratinjau Drawer Penuh</span>
                 </button>
               </div>
 
@@ -739,7 +739,7 @@ export default function EditProfileModal({
             className="scrim-backdrop is-preview-drawer"
             role="dialog"
             aria-modal="true"
-            aria-label="Pratinjau Penuh Citizen Drawer"
+            aria-label="Pratinjau Penuh Drawer Profil"
             onClick={() => setMobileDrawerOpen(false)}
           >
             <CitizenDrawerContent

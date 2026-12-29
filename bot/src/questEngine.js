@@ -697,7 +697,7 @@ export async function processAdventurerQuestCompletion(
       : `Quest ${cycleHeading} Selesai · Siap Diklaim`,
     description: isAuto
       ? `Selamat <@${uid}>! Quest berikut telah **otomatis terclaim** dan jumlah **Quests Selesai** langsung diperbarui.`
-      : `Selamat <@${uid}>! Target quest berikut telah terpenuhi.\nQuest **tidak otomatis terclaim** karena mode **Manual Claim** sedang aktif — silakan klaim hadiahnya sekarang.`,
+      : `Selamat <@${uid}>! Target quest berikut telah terpenuhi.\nQuest **tidak otomatis terclaim** karena mode **Manual Claim** sedang aktif. Silakan klaim hadiahnya sekarang.`,
     fields: [
       {
         name: `▸ Daftar Quest Selesai (${txResult.items.length})`,
@@ -712,7 +712,7 @@ export async function processAdventurerQuestCompletion(
           }
         : {
             name: '▸ Pengaturan Auto-Claim Anda',
-            value: '`OFF (Manual)` — Aktifkan di **Website Settings** atau `/quest auto-claim` bila ingin klaim otomatis.',
+            value: '`OFF (Manual)`. Aktifkan di **Website Settings** atau `/quest auto-claim` bila ingin klaim otomatis.',
             inline: false,
           },
       {

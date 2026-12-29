@@ -61,7 +61,7 @@ export default function CitizenDrawerContent({
   const voiceMins = (member.voiceMinutes || 0) % 60;
   const guildLabel = adventurer
     ? `${adventurer.guildRace || 'Human'} · ${adventurer.guildClass}`
-    : 'Not Registered';
+    : 'Belum Terdaftar';
 
   const asideClass = [
     'side-drawer',
@@ -92,14 +92,12 @@ export default function CitizenDrawerContent({
             <span
               className="mono"
               style={{
-                fontSize: '0.68rem',
-                fontWeight: 700,
-                letterSpacing: '0.07em',
-                textTransform: 'uppercase',
+                fontSize: '0.72rem',
+                fontWeight: 600,
                 color: 'var(--ink-muted)',
               }}
             >
-              PRATINJAU CITIZEN DRAWER
+              Pratinjau Kartu Member
             </span>
             <span
               className="mono"
@@ -132,13 +130,13 @@ export default function CitizenDrawerContent({
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0, flex: 1 }}>
             <CosmeticAvatar
               member={member}
-              alt={member.displayName || 'Citizen'}
+              alt={member.displayName || 'Member'}
               size={54}
               statusDot={<UserStatusDot status={resolvedStatus.status} size="md" />}
             />
             <div style={{ minWidth: 0 }}>
               <h2 className={getNameEffectClass(member)} style={{ fontSize: '2.05rem', lineHeight: 1 }}>
-                {member.displayName || 'Amphoreus Citizen'}
+                {member.displayName || 'Member Amphoreus'}
               </h2>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
                 <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
@@ -155,7 +153,7 @@ export default function CitizenDrawerContent({
             </div>
           </div>
           {onClose && (
-            <button type="button" onClick={onClose} aria-label="Tutup Citizen Drawer">
+            <button type="button" onClick={onClose} aria-label="Tutup Drawer Profil">
               <X size={20} color="var(--ink-secondary)" />
             </button>
           )}
@@ -175,7 +173,7 @@ export default function CitizenDrawerContent({
               <strong style={{ fontSize: '0.9rem' }}>Private Profile</strong>
             </div>
             <p style={{ color: 'var(--ink-secondary)', marginTop: '8px', fontSize: '0.88rem', lineHeight: 1.6 }}>
-              Warga ini mengaktifkan mode Private Profile. Statistik rinci dan riwayat aktivitas disembunyikan.
+              Member ini mengaktifkan mode Private Profile. Statistik rinci dan riwayat aktivitas disembunyikan.
             </p>
           </div>
         ) : (
@@ -203,7 +201,7 @@ export default function CitizenDrawerContent({
                   {(member.xp || 0).toLocaleString()} XP
                 </div>
                 <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                  Combined #{standing?.combinedRank || '—'} | Level #{standing?.levelRank || '—'} | Chat #{standing?.chatRank || '—'} | Voice #{standing?.voiceRank || '—'}
+                  Combined #{standing?.combinedRank || '--'} | Level #{standing?.levelRank || '--'} | Chat #{standing?.chatRank || '--'} | Voice #{standing?.voiceRank || '--'}
                 </span>
               </div>
               <RadialProgress progress={levelProg.ratio} label={`LV ${member.level || 1}`} />

@@ -50,14 +50,13 @@ export default function StaffPage() {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
               <AmphoreusLogo size={40} showText={false} />
-              <h1 className="page-title">The Orders of GOD</h1>
+              <h1 className="page-title">Dewan GOD</h1>
             </div>
           </div>
           <div>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-              In Amphoreus Universe, staff stewards hold the title of <strong>GOD</strong> across four
-              hierarchical orders from apex to frontline: Primodial, Titan, Olimpus, and Demigod. Roster data
-              streams live from Discord server roles via the Amphoreus Bot.
+              Di Amphoreus Universe, jajaran pengurus server memegang peran <strong>GOD</strong> dalam empat tingkatan:
+              Primodial, Titan, Olimpus, dan Demigod. Data roster tersinkron langsung dari role Discord server.
             </p>
             <div className="tab-row" style={{ marginTop: '18px' }}>
               <button
@@ -65,7 +64,7 @@ export default function StaffPage() {
                 className={`tab-btn ${activeTierFilter === 'All' ? 'active' : ''}`}
                 onClick={() => setActiveTierFilter('All')}
               >
-                All Orders ({staff.length})
+                Semua Tingkatan ({staff.length})
               </button>
               {GOD_HIERARCHY.map((tier) => {
                 const count = staff.filter((s) => s.tier === tier.name).length;
@@ -95,17 +94,17 @@ export default function StaffPage() {
             <div className="wrap sticky-split">
               <div className="sticky-col">
                 <Reveal>
-                  <span className="mono" style={{ fontSize: '0.76rem', fontWeight: 600, letterSpacing: '0.14em', color: tierInk }}>
-                    ORDER {tier.numeral} ({tier.designation.toUpperCase()})
+                  <span className="mono" style={{ fontSize: '0.76rem', fontWeight: 600, color: tierInk }}>
+                    Tingkatan {tier.numeral} · {tier.designation}
                   </span>
-                  <h2 style={{ fontSize: '3.2rem', lineHeight: 0.95, marginTop: '8px', color: tierInk }}>
+                  <h2 style={{ fontSize: '3.2rem', lineHeight: 0.98, marginTop: '8px', color: tierInk }}>
                     {tier.name}
                   </h2>
                   <p style={{ color: 'var(--ink-secondary)', marginTop: '14px', maxWidth: '38ch', lineHeight: 1.65 }}>
                     {tier.summary}
                   </p>
                   <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '16px' }}>
-                    {members.length} Active Discord {members.length === 1 ? 'GOD' : 'GODs'}
+                    {members.length} Pengurus Aktif Discord
                   </div>
                 </Reveal>
               </div>
@@ -183,7 +182,7 @@ export default function StaffPage() {
                                     <div style={{ fontSize: '0.92rem', fontWeight: 500 }}>{member.domain || 'Amphoreus Universe'}</div>
                                   </div>
                                   <div>
-                                    <span className="field-label">Joined Discord Server</span>
+                                    <span className="field-label">Bergabung di Discord</span>
                                     <div className="mono" style={{ fontSize: '0.84rem' }}>{formatDiscordJoinDate(member.joinedAt)}</div>
                                   </div>
                                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
@@ -199,7 +198,7 @@ export default function StaffPage() {
                                     </button>
                                   </div>
                                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
-                                    <span className="field-label">Profile</span>
+                                    <span className="field-label">Profil</span>
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -215,7 +214,7 @@ export default function StaffPage() {
                                       style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', color: 'var(--accent-terracotta)', fontWeight: 600 }}
                                     >
                                       <User size={13} />
-                                      <span>Open Profile</span>
+                                      <span>Lihat Profil</span>
                                     </button>
                                   </div>
                                 </div>
