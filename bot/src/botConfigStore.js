@@ -25,6 +25,12 @@ const DEFAULT_CONFIG = {
   welcomeMessageTemplate:
     'Welcome {user} to {server}! You are Citizen #{memberCount}. Account detected: {accountType}.',
 
+  greetingMessageEnabled: true,
+  greetingBotMode: 'ignore_bots',
+  greetingAsEmbed: false,
+  greetingMessageTemplate:
+    'Halo {user}, selamat datang di {server}! Kamu adalah member ke-{humanCount}, yuk kenalan dan ngobrol bareng member lain di {channel}!',
+
   goodbyeMessageEnabled: true,
   goodbyeBotMode: 'ignore_bots',
   goodbyeMessageTemplate:
@@ -106,6 +112,7 @@ const DEFAULT_CONFIG = {
     agenda: process.env.CHANNEL_AGENDA || '',
     gallery: process.env.CHANNEL_GALLERY || '',
     welcome: process.env.CHANNEL_WELCOME || '',
+    greeting: process.env.CHANNEL_GREETING || '',
     goodbye: process.env.CHANNEL_GOODBYE || '',
     boostHighlight: process.env.CHANNEL_BOOST_HIGHLIGHT || '',
     levelUp: process.env.CHANNEL_LEVEL_UP || '',
@@ -241,6 +248,7 @@ export function getChannelId(kind) {
     agenda: process.env.CHANNEL_AGENDA,
     gallery: process.env.CHANNEL_GALLERY,
     welcome: process.env.CHANNEL_WELCOME,
+    greeting: process.env.CHANNEL_GREETING,
     goodbye: process.env.CHANNEL_GOODBYE,
     boostHighlight: process.env.CHANNEL_BOOST_HIGHLIGHT,
     levelUp: process.env.CHANNEL_LEVEL_UP,

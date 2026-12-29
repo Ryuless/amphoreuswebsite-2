@@ -357,6 +357,7 @@ export function buildDiscordTemplateVars({
 
     // Configured Bot Channel Shortcuts
     welcomeChannel: formatChannelShortcut(getChannelId('welcome')),
+    greetingChannel: formatChannelShortcut(getChannelId('greeting')),
     goodbyeChannel: formatChannelShortcut(getChannelId('goodbye')),
     boostChannel: formatChannelShortcut(getChannelId('boostHighlight')),
     levelChannel: formatChannelShortcut(getChannelId('levelUp')),

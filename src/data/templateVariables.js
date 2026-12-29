@@ -11,6 +11,17 @@ const CONTEXT_SPECIFIC_GROUPS = {
       { token: '{createdAt}', desc: 'Tanggal pembuatan akun Discord' },
     ],
   },
+  greeting: {
+    id: 'greeting-special',
+    label: 'Khusus Bot Sapaan',
+    items: [
+      { token: '{citizenNumber}', desc: 'Nomor urut member (#128)' },
+      { token: '{accountType}', desc: 'Deteksi akun: MEMBER MANUSIA / AKUN BOT' },
+      { token: '{accountAge}', desc: 'Umur akun Discord member' },
+      { token: '{createdAt}', desc: 'Tanggal pembuatan akun Discord' },
+      { token: '{welcomeChannel}', desc: 'Mention channel Welcome formal' },
+    ],
+  },
   goodbye: {
     id: 'goodbye-special',
     label: 'Khusus Goodbye',
@@ -89,6 +100,7 @@ const SHARED_VARIABLE_GROUPS = [
     label: 'Pintasan Channel Bot',
     items: [
       { token: '{welcomeChannel}', desc: 'Mention channel Welcome' },
+      { token: '{greetingChannel}', desc: 'Mention channel Bot Sapaan' },
       { token: '{goodbyeChannel}', desc: 'Mention channel Goodbye' },
       { token: '{boostChannel}', desc: 'Mention channel Boost Highlight' },
       { token: '{levelChannel}', desc: 'Mention channel Naik Level' },
@@ -156,6 +168,7 @@ const SHARED_VARIABLE_GROUPS = [
 
 export const QUICK_VARIABLES_BY_CONTEXT = {
   welcome: ['{user}', '{channel}', '{category}', '{announcementsChannel}', '{server}', '{humanCount}', '{accountAge}', '{date}'],
+  greeting: ['{user}', '{channel}', '{category}', '{welcomeChannel}', '{server}', '{humanCount}', '{accountAge}', '{date}'],
   goodbye: ['{username}', '{channel}', '{category}', '{stayDuration}', '{server}', '{humanCount}', '{accountType}', '{date}'],
   boost: ['{user}', '{channel}', '{category}', '{roleOrder}', '{boostCount}', '{boostTier}', '{bonusXp}', '{server}'],
   levelUp: ['{user}', '{channel}', '{category}', '{oldLevel}', '{newLevel}', '{totalXp}', '{source}', '{date}'],
@@ -250,6 +263,7 @@ export function formatTemplatePreviewClient(
     targetChannel: `#${cleanChanName}`,
     targetCategory: cleanCatName,
     welcomeChannel: resolveShortcut(chMap.welcome, 'welcome'),
+    greetingChannel: resolveShortcut(chMap.greeting, 'sapaan'),
     goodbyeChannel: resolveShortcut(chMap.goodbye, 'goodbye'),
     boostChannel: resolveShortcut(chMap.boostHighlight, 'boost'),
     levelChannel: resolveShortcut(chMap.levelUp, 'level-up'),

@@ -302,13 +302,13 @@ export const WIKI_BOT_SYSTEMS = [
     title: 'Otomatisasi Welcome, Goodbye, Boost & Level/Tier',
     badge: 'websiteBridge.js & progressionNotifier.js',
     points: [
-      'Welcome Chat & Goodbye Chat mendukung 3 mode deteksi bot: Deteksi & Tandai (Akun Bot vs Member Manusia), Abaikan Bot, atau Kirim Semua.',
+      'Welcome Chat, Bot Sapaan (member baru di channel obrolan terpisah), dan Goodbye Chat mendukung pemilihan deteksi bot: Deteksi & Tandai (Akun Bot vs Member Manusia), Abaikan Bot, atau Kirim Semua.',
       'Auto-Role member baru secara otomatis melewati akun bot agar bot baru tidak mendapat role member manusia.',
       'Auto-Role Adventurer Rank (F - SSS): mapping Role Discord untuk masing-masing Rank F hingga SSS dapat diatur di Setting Bot; bot otomatis memberikan role baru dan melepas role rank lama setiap user mendaftar atau naik rank.',
       'Daftar Guild via Reaction Chat: admin dapat memilih channel pendaftaran dan mengirim pesan reaction dari Setting Bot; member tinggal menekan reaction untuk membuka pemilihan Ras & Class (atau daftar instan) lalu otomatis mendapat Rank F dan role Discord-nya.',
       'Server Boost Highlight otomatis mendeteksi booster baru, membedakan highlight khusus jika Staff GOD yang melakukan boost, serta memberikan Bonus XP otomatis.',
       'Notifikasi Naik Level & Naik Tier otomatis mengirim embed ke dua channel terpisah yang diatur di Setting Bot setiap kali member naik Level EXP, Guild Rank (F - SSS), GOD Hierarchy Tier, atau Reputation Tier.',
-      'Semua template pesan (Welcome, Goodbye, Boost, Level Up, Tier Up, dan Live Chat DM) mendukung 40+ variabel dinamis termasuk {channel}, {category}, pintasan channel ({welcomeChannel}, {announcementsChannel}), tag langsung {#nama-channel} / {cat:Nama} / {@role}, statistik server, hingga {date} & {time}.',
+      'Semua template pesan (Welcome, Bot Sapaan, Goodbye, Boost, Level Up, Tier Up, dan Live Chat DM) mendukung 45+ variabel dinamis termasuk {channel}, {category}, pintasan channel ({welcomeChannel}, {greetingChannel}, {announcementsChannel}), tag langsung {#nama-channel} / {cat:Nama} / {@role}, statistik server, hingga {date} & {time}.',
     ],
   },
   {
@@ -317,7 +317,7 @@ export const WIKI_BOT_SYSTEMS = [
     badge: 'activityTracker.js',
     points: [
       'Mencatat log aktivitas terbaru (8 entri teratas), grafik chat & voice per jam (24H) dan mingguan (7D), serta jumlah room voice aktif.',
-      'Mendengarkan antrean sistem secara langsung untuk menjalankan SYNC_GUILD, CONNECT/DISCONNECT_GUILD, TEST_WELCOME/GOODBYE/BOOST, CHAT_MESSAGE_NOTIFY (DM alert Live Chat), serta auto-post Event/Agenda/Annocement/Galery ke Discord.',
+      'Mendengarkan antrean sistem secara langsung untuk menjalankan SYNC_GUILD, CONNECT/DISCONNECT_GUILD, TEST_WELCOME/GREETING/GOODBYE/BOOST, CHAT_MESSAGE_NOTIFY (DM alert Live Chat), serta auto-post Event/Agenda/Annocement/Galery ke Discord.',
     ],
   },
 ];

@@ -132,6 +132,13 @@ export const INITIAL_BOT_CONFIG = {
   welcomeMessageTemplate:
     'Selamat datang {user} di {server}! Kamu adalah Member ke-{memberCount}. Tipe akun: {accountType}.',
 
+  // Bot Sapaan Member Baru (Terpisah dari Welcome Chat)
+  greetingMessageEnabled: true,
+  greetingBotMode: 'ignore_bots',
+  greetingAsEmbed: false,
+  greetingMessageTemplate:
+    'Halo {user}, selamat datang di {server}! Kamu adalah member ke-{humanCount}, yuk kenalan dan ngobrol bareng member lain di {channel}!',
+
   // Goodbye Chat (Member Leave)
   goodbyeMessageEnabled: true,
   goodbyeBotMode: 'ignore_bots',
@@ -216,6 +223,7 @@ export const INITIAL_BOT_CONFIG = {
     agenda: '',
     gallery: '',
     welcome: '',
+    greeting: '',
     goodbye: '',
     boostHighlight: '',
     levelUp: '',

@@ -1088,6 +1088,10 @@ function BotSettingsPanel({
         welcomeMessageEnabled: cfg.welcomeMessageEnabled,
         welcomeBotMode: cfg.welcomeBotMode,
         welcomeMessageTemplate: cfg.welcomeMessageTemplate,
+        greetingMessageEnabled: cfg.greetingMessageEnabled !== false,
+        greetingBotMode: cfg.greetingBotMode || 'ignore_bots',
+        greetingAsEmbed: Boolean(cfg.greetingAsEmbed),
+        greetingMessageTemplate: cfg.greetingMessageTemplate,
         goodbyeMessageEnabled: cfg.goodbyeMessageEnabled,
         goodbyeBotMode: cfg.goodbyeBotMode,
         goodbyeMessageTemplate: cfg.goodbyeMessageTemplate,
@@ -1290,6 +1294,106 @@ function BotSettingsPanel({
           onChange={(val) => setCfg({ ...cfg, welcomeMessageTemplate: val })}
           contextKey="welcome"
           channelId={cfg.channels?.welcome || ''}
+          botConfig={cfg}
+          botStatus={botStatus}
+          availableChannels={availableChannels}
+          availableCategories={availableCategories}
+          availableRoles={availableRoles}
+        />
+      </div>
+
+      {/* 4B. Bot Sapaan Member Baru (Terpisah dari Welcome Chat) */}
+      <div className="adm-section-card">
+        <div className="adm-section-head">
+          <div>
+            <h3>Bot Sapaan (Member Baru Join)</h3>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+            <ToggleSwitch
+              checked={cfg.greetingMessageEnabled !== false}
+              onChange={(val) => setCfg({ ...cfg, greetingMessageEnabled: val })}
+              label="Aktifkan Bot Sapaan"
+            />
+            <button
+              type="button"
+              className="action-outline"
+              style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+              onClick={() =>
+                triggerBotAction('TEST_GREETING', {
+                  channelId: cfg.channels?.greeting,
+                  template: cfg.greetingMessageTemplate,
+                  botMode: cfg.greetingBotMode || 'ignore_bots',
+                  asEmbed: Boolean(cfg.greetingAsEmbed),
+                })
+              }
+            >
+              <Send size={13} />
+              <span>Test Bot Sapaan</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="inline-form-grid">
+          {availableChannels.length > 0 ? (
+            <div className="field-stack">
+              <label className="field-label" htmlFor="bs-ch-greeting-pick">Channel Sapaan Member</label>
+              <CustomSelect
+                id="bs-ch-greeting-pick"
+                value={cfg.channels?.greeting || ''}
+                placeholder="Pilih channel untuk sapaan member baru..."
+                onChange={(val) => handleChannelChange('greeting', val)}
+                options={textChannelSelectOptions}
+              />
+            </div>
+          ) : (
+            <div className="field-stack">
+              <label className="field-label" htmlFor="bs-ch-greeting">Channel Sapaan ID</label>
+              <input
+                id="bs-ch-greeting"
+                className="field-line mono"
+                value={cfg.channels?.greeting || ''}
+                onChange={(e) => handleChannelChange('greeting', e.target.value)}
+                placeholder="Channel ID untuk sapaan (mis. #general)"
+              />
+            </div>
+          )}
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-greet-botmode">Deteksi Bot / Manusia</label>
+            <CustomSelect
+              id="bs-greet-botmode"
+              value={cfg.greetingBotMode || 'ignore_bots'}
+              onChange={(val) => setCfg({ ...cfg, greetingBotMode: val })}
+              options={[
+                { value: 'ignore_bots', label: 'Abaikan Bot (Hanya Member Manusia)', hint: 'Skip akun bot saat sapaan' },
+                { value: 'detect_and_tag', label: 'Deteksi & Tandai (Bot vs Manusia)', hint: 'Tandai otomatis [AKUN BOT] vs [MEMBER MANUSIA]' },
+                { value: 'allow_all', label: 'Kirim Semua Tanpa Label Deteksi', hint: 'Sama untuk seluruh akun' },
+              ]}
+            />
+          </div>
+
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-greet-format">Format Tampilan Pesan</label>
+            <CustomSelect
+              id="bs-greet-format"
+              value={cfg.greetingAsEmbed ? 'embed' : 'chat'}
+              onChange={(val) => setCfg({ ...cfg, greetingAsEmbed: val === 'embed' })}
+              options={[
+                { value: 'chat', label: 'Pesan Chat Biasa (Teks Langsung)', hint: 'Sapaan santai menyatu di chat seperti member/bot ngobrol' },
+                { value: 'embed', label: 'Kartu Embed Rapi', hint: 'Tampilkan sapaan di dalam kartu embed bergaya Amphoreus' },
+              ]}
+            />
+          </div>
+        </div>
+
+        <TemplateEditorField
+          id="bs-greet-tpl"
+          label="Template Pesan Bot Sapaan"
+          rows={2}
+          value={cfg.greetingMessageTemplate || ''}
+          onChange={(val) => setCfg({ ...cfg, greetingMessageTemplate: val })}
+          contextKey="greeting"
+          channelId={cfg.channels?.greeting || ''}
           botConfig={cfg}
           botStatus={botStatus}
           availableChannels={availableChannels}

@@ -657,13 +657,16 @@ export const commandDefinitions = [
         .addChannelOption((o) => o.setName('agenda_channel').setDescription('Channel dispatch untuk agenda').setRequired(false))
         .addChannelOption((o) => o.setName('gallery_channel').setDescription('Channel dispatch untuk galery').setRequired(false))
         .addChannelOption((o) => o.setName('welcome_channel').setDescription('Channel pesan welcome member join').setRequired(false))
+        .addChannelOption((o) => o.setName('greeting_channel').setDescription('Channel pesan bot sapaan member join').setRequired(false))
         .addChannelOption((o) => o.setName('goodbye_channel').setDescription('Channel pesan goodbye member leave').setRequired(false))
         .addChannelOption((o) => o.setName('boost_channel').setDescription('Channel highlight server booster').setRequired(false))
         .addChannelOption((o) => o.setName('level_channel').setDescription('Channel khusus notifikasi naik level').setRequired(false))
         .addChannelOption((o) => o.setName('tier_channel').setDescription('Channel khusus notifikasi naik tier').setRequired(false))
+        .addStringOption((o) => o.setName('greeting_text').setDescription('Teks sapaan member baru ({user}, {channel}, {server}, {humanCount}, dll.)').setRequired(false))
         .addStringOption((o) => o.setName('level_text').setDescription('Teks naik level ({user}, {channel}, {category}, {newLevel}, {totalXp}, dll.)').setRequired(false))
         .addStringOption((o) => o.setName('tier_text').setDescription('Teks naik tier ({user}, {channel}, {category}, {tierKind}, {newTier}, dll.)').setRequired(false))
         .addBooleanOption((o) => o.setName('welcome_enabled').setDescription('Aktifkan welcome chat otomatis').setRequired(false))
+        .addBooleanOption((o) => o.setName('greeting_enabled').setDescription('Aktifkan bot sapaan member baru').setRequired(false))
         .addBooleanOption((o) => o.setName('goodbye_enabled').setDescription('Aktifkan goodbye chat otomatis').setRequired(false))
         .addBooleanOption((o) => o.setName('boost_enabled').setDescription('Aktifkan boost highlight otomatis').setRequired(false))
         .addBooleanOption((o) => o.setName('level_notify_enabled').setDescription('Aktifkan notifikasi naik level otomatis').setRequired(false))
@@ -1722,6 +1725,7 @@ export async function handleSlashCommand(interaction) {
               `▸ Agenda: ${getChannelId('agenda') ? `<#${getChannelId('agenda')}>` : '_Belum diatur_'}`,
               `▸ Galery: ${getChannelId('gallery') ? `<#${getChannelId('gallery')}>` : '_Belum diatur_'}`,
               `▸ Welcome: ${getChannelId('welcome') ? `<#${getChannelId('welcome')}>` : '_Belum diatur_'} (\`${cfg.welcomeBotMode || 'detect_and_tag'}\`)`,
+              `▸ Bot Sapaan: ${getChannelId('greeting') ? `<#${getChannelId('greeting')}>` : '_Belum diatur_'} (${cfg.greetingMessageEnabled !== false ? 'On' : 'Off'})`,
               `▸ Goodbye: ${getChannelId('goodbye') ? `<#${getChannelId('goodbye')}>` : '_Belum diatur_'} (\`${cfg.goodbyeBotMode || 'ignore_bots'}\`)`,
               `▸ Boost Highlight: ${getChannelId('boostHighlight') ? `<#${getChannelId('boostHighlight')}>` : '_Belum diatur_'}`,
               `▸ Notif Naik Level: ${getChannelId('levelUp') ? `<#${getChannelId('levelUp')}>` : '_Belum diatur_'} (${cfg.levelUpNotifyEnabled !== false ? 'On' : 'Off'})`,
@@ -1748,6 +1752,7 @@ export async function handleSlashCommand(interaction) {
       const presence = interaction.options.getString('presence');
       const webUrl = interaction.options.getString('website_url');
       const welcomeEnabled = interaction.options.getBoolean('welcome_enabled');
+      const greetingEnabled = interaction.options.getBoolean('greeting_enabled');
       const goodbyeEnabled = interaction.options.getBoolean('goodbye_enabled');
       const boostEnabled = interaction.options.getBoolean('boost_enabled');
       const levelNotifyEnabled = interaction.options.getBoolean('level_notify_enabled');
@@ -1758,10 +1763,12 @@ export async function handleSlashCommand(interaction) {
       const chAgd = interaction.options.getChannel('agenda_channel');
       const chGal = interaction.options.getChannel('gallery_channel');
       const chWel = interaction.options.getChannel('welcome_channel');
+      const chGreet = interaction.options.getChannel('greeting_channel');
       const chBye = interaction.options.getChannel('goodbye_channel');
       const chBoost = interaction.options.getChannel('boost_channel');
       const chLevel = interaction.options.getChannel('level_channel');
       const chTier = interaction.options.getChannel('tier_channel');
+      const greetingText = interaction.options.getString('greeting_text');
       const levelText = interaction.options.getString('level_text');
       const tierText = interaction.options.getString('tier_text');
 
@@ -1770,10 +1777,12 @@ export async function handleSlashCommand(interaction) {
       if (presence !== null) patch.botPresenceText = presence;
       if (webUrl !== null) patch.websiteUrl = webUrl;
       if (welcomeEnabled !== null) patch.welcomeMessageEnabled = welcomeEnabled;
+      if (greetingEnabled !== null) patch.greetingMessageEnabled = greetingEnabled;
       if (goodbyeEnabled !== null) patch.goodbyeMessageEnabled = goodbyeEnabled;
       if (boostEnabled !== null) patch.boostHighlightEnabled = boostEnabled;
       if (levelNotifyEnabled !== null) patch.levelUpNotifyEnabled = levelNotifyEnabled;
       if (tierNotifyEnabled !== null) patch.tierUpNotifyEnabled = tierNotifyEnabled;
+      if (greetingText !== null) patch.greetingMessageTemplate = greetingText;
       if (levelText !== null) patch.levelUpMessageTemplate = levelText;
       if (tierText !== null) patch.tierUpMessageTemplate = tierText;
 
@@ -1782,6 +1791,7 @@ export async function handleSlashCommand(interaction) {
       if (chAgd) channelPatch.agenda = chAgd.id;
       if (chGal) channelPatch.gallery = chGal.id;
       if (chWel) channelPatch.welcome = chWel.id;
+      if (chGreet) channelPatch.greeting = chGreet.id;
       if (chBye) channelPatch.goodbye = chBye.id;
       if (chBoost) channelPatch.boostHighlight = chBoost.id;
       if (chLevel) channelPatch.levelUp = chLevel.id;
@@ -1800,7 +1810,7 @@ export async function handleSlashCommand(interaction) {
             fields: [
               { name: '▸ XP Multiplier', value: `\`${updated.xpMultiplier}x\``, inline: true },
               { name: '▸ XP Engine', value: updated.xpEnabled ? '**Active**' : '**Paused**', inline: true },
-              { name: '▸ Welcome / Goodbye', value: `${updated.welcomeMessageEnabled ? 'On' : 'Off'} / ${updated.goodbyeMessageEnabled ? 'On' : 'Off'}`, inline: true },
+              { name: '▸ Welcome / Sapaan / Goodbye', value: `${updated.welcomeMessageEnabled ? 'On' : 'Off'} / ${updated.greetingMessageEnabled !== false ? 'On' : 'Off'} / ${updated.goodbyeMessageEnabled ? 'On' : 'Off'}`, inline: true },
             ],
             pagePath: 'admin',
           }),

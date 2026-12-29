@@ -320,6 +320,72 @@ function buildWelcomeEmbed({
   });
 }
 
+function buildGreetingMessagePayload({
+  mention,
+  discordId = '',
+  member = null,
+  guild = null,
+  channel = null,
+  botConfig = null,
+  username,
+  avatar,
+  serverName,
+  memberCount,
+  isBot,
+  botMode,
+  asEmbed = false,
+  template,
+}) {
+  const accountType = isBot ? 'BOT ACCOUNT' : 'HUMAN CITIZEN';
+  const safeTemplate =
+    template ||
+    'Halo {user}, selamat datang di {server}! Kamu adalah member ke-{humanCount}, yuk kenalan dan ngobrol bareng member lain di {channel}!';
+
+  const rendered = renderDiscordTemplate(safeTemplate, {
+    guild,
+    member,
+    user: member?.user || null,
+    channel,
+    targetChannel: channel,
+    botConfig,
+    discordId,
+    username: member?.user?.username || username,
+    displayName: username,
+    extraVars: {
+      user: mention,
+      username,
+      server: serverName,
+      memberCount,
+      accountType,
+    },
+  });
+
+  if (asEmbed) {
+    const fields =
+      botMode === 'detect_and_tag'
+        ? [{ name: '▸ Status Akun', value: `\`${accountType}\``, inline: true }]
+        : [];
+    const embed = createAmphoreusEmbed({
+      section: 'Bot Sapaan',
+      color: isBot ? SAPPHIRE : LAUREL,
+      title: `Sapaan Member Baru · ${username}`,
+      description: rendered || `Halo ${mention}, selamat bergabung di **${serverName}**!`,
+      fields,
+      thumbnailUrl: avatar,
+      footerText: 'Amphoreus Community Greeting',
+      pagePath: '',
+    });
+    return {
+      ...(discordId && /^\d{17,22}$/.test(String(discordId)) ? { content: `<@${discordId}>` } : {}),
+      embeds: [embed],
+    };
+  }
+
+  return {
+    content: (rendered || `Halo ${mention}, selamat datang di **${serverName}**!`).slice(0, 2000),
+  };
+}
+
 function buildGoodbyeEmbed({
   discordId = '',
   member = null,
@@ -782,34 +848,72 @@ export function startWebsiteBridge(client) {
         }
       }
 
-      if (!cfg.welcomeMessageEnabled) return;
-      const botMode = cfg.welcomeBotMode || 'detect_and_tag';
-      if (botMode === 'ignore_bots' && isBot) return;
+      // 1A) Formal Welcome Chat
+      if (cfg.welcomeMessageEnabled) {
+        const botMode = cfg.welcomeBotMode || 'detect_and_tag';
+        if (botMode !== 'ignore_bots' || !isBot) {
+          const welcomeChannelId = getChannelId('welcome');
+          if (welcomeChannelId) {
+            const ch = await client.channels.fetch(welcomeChannelId).catch(() => null);
+            if (ch && ch.isTextBased()) {
+              const embed = buildWelcomeEmbed({
+                mention: `<@${member.id}>`,
+                discordId: member.id,
+                member,
+                guild: member.guild,
+                channel: ch,
+                botConfig: cfg,
+                username: member.displayName || member.user.username,
+                avatar: member.displayAvatarURL({ size: 256, extension: 'png' }),
+                serverName: member.guild.name,
+                memberCount: member.guild.memberCount,
+                isBot,
+                botMode,
+                template:
+                  cfg.welcomeMessageTemplate ||
+                  'Selamat datang {user} di {server}! Kamu adalah Member ke-{memberCount}. Tipe akun: {accountType}.',
+              });
 
-      const welcomeChannelId = getChannelId('welcome');
-      if (!welcomeChannelId) return;
-      const ch = await client.channels.fetch(welcomeChannelId).catch(() => null);
-      if (!ch || !ch.isTextBased()) return;
+              await ch.send({ embeds: [embed] });
+            }
+          }
+        }
+      }
 
-      const embed = buildWelcomeEmbed({
-        mention: `<@${member.id}>`,
-        discordId: member.id,
-        member,
-        guild: member.guild,
-        channel: ch,
-        botConfig: cfg,
-        username: member.displayName || member.user.username,
-        avatar: member.displayAvatarURL({ size: 256, extension: 'png' }),
-        serverName: member.guild.name,
-        memberCount: member.guild.memberCount,
-        isBot,
-        botMode,
-        template:
-          cfg.welcomeMessageTemplate ||
-          'Welcome {user} to {server}! You are Citizen #{memberCount}. Account detected: {accountType}.',
-      });
+      // 1B) Bot Sapaan Member Baru (terpisah dari Welcome Chat, channel & teks dapat diatur sendiri)
+      if (cfg.greetingMessageEnabled !== false) {
+        try {
+          const greetBotMode = cfg.greetingBotMode || 'ignore_bots';
+          if (greetBotMode !== 'ignore_bots' || !isBot) {
+            const greetingChannelId = getChannelId('greeting');
+            if (greetingChannelId) {
+              const greetCh = await client.channels.fetch(greetingChannelId).catch(() => null);
+              if (greetCh && greetCh.isTextBased()) {
+                const msgPayload = buildGreetingMessagePayload({
+                  mention: `<@${member.id}>`,
+                  discordId: member.id,
+                  member,
+                  guild: member.guild,
+                  channel: greetCh,
+                  botConfig: cfg,
+                  username: member.displayName || member.user.username,
+                  avatar: member.displayAvatarURL({ size: 256, extension: 'png' }),
+                  serverName: member.guild.name,
+                  memberCount: member.guild.memberCount,
+                  isBot,
+                  botMode: greetBotMode,
+                  asEmbed: Boolean(cfg.greetingAsEmbed),
+                  template: cfg.greetingMessageTemplate,
+                });
 
-      await ch.send({ embeds: [embed] });
+                await greetCh.send(msgPayload);
+              }
+            }
+          }
+        } catch (greetErr) {
+          console.error('[WebsiteBridge] greeting error:', greetErr.message);
+        }
+      }
     } catch (err) {
       console.error('[WebsiteBridge] welcome error:', err.message);
     }
@@ -1228,7 +1332,7 @@ export function startWebsiteBridge(client) {
               continue;
             }
 
-            if (type === 'TEST_WELCOME' || type === 'TEST_GOODBYE' || type === 'TEST_BOOST') {
+            if (type === 'TEST_WELCOME' || type === 'TEST_GOODBYE' || type === 'TEST_BOOST' || type === 'TEST_GREETING') {
               const guild = getActiveGuild(client);
               const simId = String(payload?.requestedByDiscordId || '').trim();
               const simMember =
@@ -1237,9 +1341,11 @@ export function startWebsiteBridge(client) {
                 payload?.channelId ||
                 (type === 'TEST_WELCOME'
                   ? getChannelId('welcome')
-                  : type === 'TEST_GOODBYE'
-                    ? getChannelId('goodbye')
-                    : getChannelId('boostHighlight'));
+                  : type === 'TEST_GREETING'
+                    ? getChannelId('greeting')
+                    : type === 'TEST_GOODBYE'
+                      ? getChannelId('goodbye')
+                      : getChannelId('boostHighlight'));
 
               if (targetId) {
                 const ch = await client.channels.fetch(targetId).catch(() => null);
@@ -1247,26 +1353,33 @@ export function startWebsiteBridge(client) {
                   const avatar =
                     simMember?.displayAvatarURL({ size: 256, extension: 'png' }) ||
                     client.user?.displayAvatarURL({ size: 256, extension: 'png' });
-                  const simName = simMember?.displayName || payload?.requestedBy || 'Citizen';
-                  const embed =
-                    type === 'TEST_WELCOME'
-                      ? buildWelcomeEmbed({
-                          mention: simId ? `<@${simId}>` : `**${simName}**`,
-                          discordId: simId,
-                          member: simMember,
-                          guild,
-                          channel: ch,
-                          botConfig: cfg,
-                          username: simName,
-                          avatar,
-                          serverName: guild?.name || cfg.activeGuildName,
-                          memberCount: guild?.memberCount || 1,
-                          isBot: false,
-                          botMode: payload?.botMode || cfg.welcomeBotMode || 'detect_and_tag',
-                          template: payload?.template || cfg.welcomeMessageTemplate,
-                        })
-                      : type === 'TEST_GOODBYE'
-                        ? buildGoodbyeEmbed({
+                  const simName = simMember?.displayName || payload?.requestedBy || 'Member';
+                  if (type === 'TEST_GREETING') {
+                    const greetPayload = buildGreetingMessagePayload({
+                      mention: simId ? `<@${simId}>` : `**${simName}**`,
+                      discordId: simId,
+                      member: simMember,
+                      guild,
+                      channel: ch,
+                      botConfig: cfg,
+                      username: simName,
+                      avatar,
+                      serverName: guild?.name || cfg.activeGuildName,
+                      memberCount: guild?.memberCount || 1,
+                      isBot: false,
+                      botMode: payload?.botMode || cfg.greetingBotMode || 'ignore_bots',
+                      asEmbed:
+                        payload?.asEmbed !== undefined
+                          ? Boolean(payload.asEmbed)
+                          : Boolean(cfg.greetingAsEmbed),
+                      template: payload?.template || cfg.greetingMessageTemplate,
+                    });
+                    await ch.send(greetPayload);
+                  } else {
+                    const embed =
+                      type === 'TEST_WELCOME'
+                        ? buildWelcomeEmbed({
+                            mention: simId ? `<@${simId}>` : `**${simName}**`,
                             discordId: simId,
                             member: simMember,
                             guild,
@@ -1275,30 +1388,46 @@ export function startWebsiteBridge(client) {
                             username: simName,
                             avatar,
                             serverName: guild?.name || cfg.activeGuildName,
-                            memberCount: Math.max(0, (guild?.memberCount || 1) - 1),
+                            memberCount: guild?.memberCount || 1,
                             isBot: false,
-                            botMode: payload?.botMode || cfg.goodbyeBotMode || 'ignore_bots',
-                            template: payload?.template || cfg.goodbyeMessageTemplate,
+                            botMode: payload?.botMode || cfg.welcomeBotMode || 'detect_and_tag',
+                            template: payload?.template || cfg.welcomeMessageTemplate,
                           })
-                        : buildBoostEmbed({
-                            mention: simId ? `<@${simId}>` : `**${simName}**`,
-                            discordId: simId,
-                            member: simMember,
-                            guild,
-                            channel: ch,
-                            botConfig: cfg,
-                            username: simName || 'GOD Booster',
-                            avatar,
-                            serverName: guild?.name || cfg.activeGuildName,
-                            boostCount: guild?.premiumSubscriptionCount || 14,
-                            boostTier: guild?.premiumTier || 3,
-                            roleOrder: 'Primodial',
-                            bonusXp: Number(payload?.bonusXp ?? cfg.boostBonusXp) || 500,
-                            tagGodStaff:
-                              payload?.tagGodStaff !== undefined ? Boolean(payload.tagGodStaff) : Boolean(cfg.boostTagGodStaff),
-                            template: payload?.template || cfg.boostMessageTemplate,
-                          });
-                  await ch.send({ embeds: [embed] });
+                        : type === 'TEST_GOODBYE'
+                          ? buildGoodbyeEmbed({
+                              discordId: simId,
+                              member: simMember,
+                              guild,
+                              channel: ch,
+                              botConfig: cfg,
+                              username: simName,
+                              avatar,
+                              serverName: guild?.name || cfg.activeGuildName,
+                              memberCount: Math.max(0, (guild?.memberCount || 1) - 1),
+                              isBot: false,
+                              botMode: payload?.botMode || cfg.goodbyeBotMode || 'ignore_bots',
+                              template: payload?.template || cfg.goodbyeMessageTemplate,
+                            })
+                          : buildBoostEmbed({
+                              mention: simId ? `<@${simId}>` : `**${simName}**`,
+                              discordId: simId,
+                              member: simMember,
+                              guild,
+                              channel: ch,
+                              botConfig: cfg,
+                              username: simName || 'GOD Booster',
+                              avatar,
+                              serverName: guild?.name || cfg.activeGuildName,
+                              boostCount: guild?.premiumSubscriptionCount || 14,
+                              boostTier: guild?.premiumTier || 3,
+                              roleOrder: 'Primodial',
+                              bonusXp: Number(payload?.bonusXp ?? cfg.boostBonusXp) || 500,
+                              tagGodStaff:
+                                payload?.tagGodStaff !== undefined ? Boolean(payload.tagGodStaff) : Boolean(cfg.boostTagGodStaff),
+                              template: payload?.template || cfg.boostMessageTemplate,
+                            });
+                    await ch.send({ embeds: [embed] });
+                  }
                 }
               }
               await change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() });
