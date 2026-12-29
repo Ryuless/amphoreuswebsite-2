@@ -13,8 +13,7 @@ export default function FooterShell() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <AmphoreusLogo size={42} showText onDark />
             <p style={{ color: 'rgba(244,239,230,0.72)', fontSize: '0.92rem', maxWidth: '38ch', lineHeight: 1.65 }}>
-              Sanctuary for lorekeepers, co-op squads, and visual creators across the Amphoreus Universe.
-              Synchronized directly with our Discord Oracle bot via MongoDB.
+              Portal resmi komunitas Discord Amphoreus Universe untuk tempat mabar, ikut event, pantau peringkat, dan berbagi karya bareng member lain.
             </p>
             <div style={{ display: 'flex', gap: '18px', alignItems: 'center', flexWrap: 'wrap' }}>
               <a
@@ -31,7 +30,7 @@ export default function FooterShell() {
                   fontWeight: 600,
                 }}
               >
-                <span>Enter Discord Realm</span>
+                <span>Gabung Server Discord</span>
                 <ArrowUpRight size={15} />
               </a>
               <button
@@ -43,13 +42,13 @@ export default function FooterShell() {
                   fontWeight: 600,
                 }}
               >
-                Bot Telemetry
+                Status Bot &amp; Server
               </button>
             </div>
           </div>
 
           <div>
-            <p style={{ color: '#deb162', fontWeight: 600, fontSize: '0.88rem', marginBottom: '14px' }}>Explore</p>
+            <p style={{ color: '#deb162', fontWeight: 600, fontSize: '0.88rem', marginBottom: '14px' }}>Jelajahi</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '9px', alignItems: 'flex-start' }}>
               {[
                 ['home', 'Home'],
@@ -83,10 +82,10 @@ export default function FooterShell() {
           </div>
 
           <div>
-            <p style={{ color: '#deb162', fontWeight: 600, fontSize: '0.88rem', marginBottom: '14px' }}>Chronicles</p>
+            <p style={{ color: '#deb162', fontWeight: 600, fontSize: '0.88rem', marginBottom: '14px' }}>Komunitas</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '9px', alignItems: 'flex-start' }}>
               {[
-                ['staff', 'Staff (GOD Pantheon)'],
+                ['staff', 'Dewan GOD'],
                 ['event', 'Event'],
                 ['agenda', 'Agenda'],
                 ['annocement', 'Annocement'],
@@ -115,12 +114,12 @@ export default function FooterShell() {
           </div>
 
           <div>
-            <p style={{ color: '#deb162', fontWeight: 600, fontSize: '0.88rem', marginBottom: '14px' }}>GOD Hierarchy</p>
+            <p style={{ color: '#deb162', fontWeight: 600, fontSize: '0.88rem', marginBottom: '14px' }}>Jajaran Dewan GOD</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.88rem', color: 'rgba(244,239,230,0.74)' }}>
-              <span>I. Primodial (Apex Sovereign)</span>
-              <span>II. Titan (Pillar Wardens)</span>
-              <span>III. Olimpus (Sanctum Curators)</span>
-              <span>IV. Demigod (Heralds & Marshals)</span>
+              <span>I. Primodial · Pendiri &amp; Penjaga Utama</span>
+              <span>II. Titan · Penggerak Ide &amp; Aktivitas</span>
+              <span>III. Olimpus · Penjaga &amp; Hakim Peraturan</span>
+              <span>IV. Demigod · Pusat Informasi &amp; Media</span>
             </div>
           </div>
         </div>
@@ -138,9 +137,9 @@ export default function FooterShell() {
             color: 'rgba(244,239,230,0.52)',
           }}
         >
-          <span>AMPHOREUS UNIVERSE DISCORD COMMUNITY</span>
+          <span>KOMUNITAS DISCORD AMPHOREUS UNIVERSE</span>
           <span>
-            ORACLE BOT {botStatus.version} | {liveSyncSource === 'mongodb' ? 'MONGODB LIVE' : 'LOCAL REALTIME PREVIEW'}
+            Bot Oracle {botStatus.version} · {liveSyncSource === 'mongodb' ? 'Terhubung ke Discord · Live' : 'Mode Lokal'}
           </span>
         </div>
       </div>

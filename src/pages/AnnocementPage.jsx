@@ -9,7 +9,7 @@ const CATEGORIES = ['All', 'Decree', 'Community', 'Event', 'System'];
 
 function formatDate(iso) {
   try {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat('id-ID', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
@@ -58,8 +58,7 @@ export default function AnnocementPage() {
             </div>
           </div>
           <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-            Council decrees and community dispatches published by GOD stewards via{' '}
-            <code>/announce create</code> or the Admin Dashboard. Select any headline on the left to read in full.
+            Pengumuman dan info resmi dari Dewan GOD melalui <code>/announce create</code> di Discord atau Admin Dashboard. Pilih salah satu judul di sebelah kiri untuk membaca isi lengkapnya.
           </p>
         </div>
       </section>
@@ -75,12 +74,12 @@ export default function AnnocementPage() {
                   className={`tab-btn ${category === cat ? 'active' : ''}`}
                   onClick={() => setCategory(cat)}
                 >
-                  {cat}
+                  {cat === 'All' ? 'Semua' : cat}
                 </button>
               ))}
             </div>
             <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-              {filtered.length} DISPATCHES
+              {filtered.length} Pengumuman
             </span>
           </div>
 
@@ -166,7 +165,7 @@ export default function AnnocementPage() {
                   </div>
                   <button type="button" className="action-outline" onClick={copyDispatch}>
                     {copied ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{copied ? 'Copied' : 'Copy Text'}</span>
+                    <span>{copied ? 'Tersalin' : 'Salin Teks'}</span>
                   </button>
                 </div>
 

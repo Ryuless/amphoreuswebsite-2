@@ -115,7 +115,7 @@ export default function ProfilePage() {
         unlockedTitles: [],
         equippedTitleId: '',
         favoriteGame: source?.favoriteGame || source?.linkedGames?.[0]?.game || 'Amphoreus',
-        bio: source?.bio || 'Citizen of the Amphoreus Universe Discord realm.',
+        bio: source?.bio || 'Member aktif di komunitas Discord Amphoreus Universe.',
         updatedAt: source?.updatedAt || new Date().toISOString(),
       };
     }
@@ -135,7 +135,7 @@ export default function ProfilePage() {
         voiceMinutes: 0,
         streakDays: 1,
         favoriteGame: 'Honkai: Star Rail',
-        bio: 'Citizen of the Amphoreus Universe Discord realm.',
+        bio: 'Member aktif di komunitas Discord Amphoreus Universe.',
         updatedAt: new Date().toISOString(),
       };
     }
@@ -355,9 +355,9 @@ export default function ProfilePage() {
 
   const milestones = [
     {
-      label: 'GOD Council Order',
+      label: 'Struktur Dewan GOD',
       earned: isGodTier(member.tier),
-      detail: isGodTier(member.tier) ? `Holding ${member.tier} stewardship` : 'Citizen standing',
+      detail: isGodTier(member.tier) ? `Menjabat sebagai ${member.tier}` : 'Member komunitas',
       icon: Shield,
     },
     {
@@ -909,7 +909,7 @@ export default function ProfilePage() {
                           ? 'Sanctum Privileges & Celestial Quests Aktif'
                           : repAccess.canAccessDailyStipend
                             ? 'Trusted Daily Stipend Aktif'
-                            : 'Citizen Standar'}
+                            : 'Member Standar'}
                   </span>
                 </div>
               </div>
@@ -1046,7 +1046,7 @@ export default function ProfilePage() {
           <div className="section-bar" style={{ marginBottom: '22px' }}>
             <div>
               <h2 className="section-title">
-                {isOwnProfile ? 'Friendlist & Pencarian Warga' : `Jaringan Teman · ${member.displayName}`}
+                {isOwnProfile ? 'Daftar Teman & Cari Member' : `Daftar Teman · ${member.displayName}`}
               </h2>
             </div>
 
@@ -1139,7 +1139,7 @@ export default function ProfilePage() {
                   setProfileSectionTab('friends');
                 }}
               >
-                Cari &amp; Rekomendasi Warga ({citizenDirectory.length})
+                Cari &amp; Rekomendasi Member ({citizenDirectory.length})
               </button>
 
               {isOwnProfile && blockedRelations.length > 0 && (
@@ -1183,7 +1183,7 @@ export default function ProfilePage() {
                         : effectiveSocialTab === 'blocked'
                           ? 'Daftar blokir bersih.'
                           : isOwnProfile
-                            ? 'Friendlist Anda masih kosong. Cari warga Amphoreus atau tambahkan dari saran di sebelah.'
+                            ? 'Daftar teman Anda masih kosong. Cari member Amphoreus atau tambahkan dari rekomendasi.'
                             : `${member.displayName} belum memiliki teman terdaftar.`}
                 </p>
                 {effectiveSocialTab !== 'discover' && (
@@ -1431,7 +1431,7 @@ export default function ProfilePage() {
             onPageChange={setSocialPage}
             totalItems={activeSocialList.length}
             pageSize={SOCIAL_PAGE_SIZE}
-            itemLabel={effectiveSocialTab === 'discover' ? 'warga' : 'entri'}
+            itemLabel={effectiveSocialTab === 'discover' ? 'member' : 'entri'}
           />
         </div>
       </section>

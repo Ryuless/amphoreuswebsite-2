@@ -5,7 +5,7 @@ export const WIKI_CHAPTERS = [
     title: 'Server Discord Amphoreus',
     kicker: 'Arsitektur Realm & Hirarki',
     summary:
-      'Ekosistem komunitas Amphoreus Universe yang menyatukan aktivitas Discord secara realtime dengan MongoDB Atlas dan portal website.',
+      'Ekosistem komunitas Amphoreus Universe yang menyatukan aktivitas Discord secara langsung dengan portal website.',
     iconKey: 'Crown',
     accent: 'var(--accent-bronze)',
   },
@@ -65,9 +65,9 @@ export const WIKI_SERVER_PILLARS = [
   {
     id: 'realtime-bridge',
     title: 'Sinkronisasi Dua Arah Discord <-> Website',
-    tag: 'MongoDB Atlas',
+    tag: 'Sinkronisasi Live',
     description:
-      'Seluruh data Leaderboard (Chat XP, Voice XP, Level), Roster Dewan GOD, Foto Profil Discord, Event, Agenda, Annocement, Galery, Quest, dan Pengaturan Bot tersimpan terpusat di MongoDB Atlas sehingga perubahan di Discord atau Admin Dashboard langsung tercermin secara realtime.',
+      'Seluruh data Leaderboard (Chat XP, Voice XP, Level), Roster Dewan GOD, Foto Profil Discord, Event, Agenda, Annocement, Galery, Quest, dan Pengaturan Bot tersimpan terpusat di server komunitas sehingga perubahan di Discord atau Admin Dashboard langsung tercermin secara realtime.',
   },
   {
     id: 'human-bot-split',
@@ -96,13 +96,13 @@ export const WIKI_WEBSITE_MODULES = [
   {
     id: 'home',
     pageId: 'home',
-    name: 'Home (Sanctuary Portal)',
+    name: 'Home (Portal Utama)',
     access: 'Terbuka untuk Semua Pengunjung',
     iconKey: 'Home',
     summary:
-      'Halaman utama portal Amphoreus Universe yang menampilkan hero Chalice interaktif, ticker statistik realtime bot, countdown Event terdekat, dan gerbang login Discord serta pendaftaran Adventurer Guild.',
+      'Halaman utama portal Amphoreus Universe yang menampilkan countdown Event terdekat, pengumuman terbaru, papan peringkat ringkas, serta gerbang login Discord & pendaftaran Adventurer Guild.',
     highlights: [
-      'Menampilkan jumlah User Online Now, Total Humans, Total Bots, serta Voice aktif tanpa bot.',
+      'Menampilkan jumlah Member Sedang Online, Total Member, Bot Aktif, serta peserta Voice tanpa menghitung akun bot.',
       'Jika akun belum terdaftar di Adventurer Guild, halaman lain terkunci dan hanya Home yang bisa diakses sampai pemilihan Ras & Class selesai.',
     ],
   },
@@ -113,10 +113,10 @@ export const WIKI_WEBSITE_MODULES = [
     access: 'Akses lewat Profile Dropdown (Wajib Terdaftar)',
     iconKey: 'Compass',
     summary:
-      'Pusat progres petualangan warga Amphoreus untuk melihat kartu identitas Ras & Class, tangga syarat promosi Rank F - SSS, papan Daily/Weekly/Sanctum/Dark Quest, serta klaim Coins & Reputasi.',
+      'Pusat progres petualangan member Amphoreus untuk melihat kartu identitas Ras & Class, tangga syarat promosi Rank F - SSS, papan Daily/Weekly/Sanctum/Dark Quest, serta klaim Coins & Reputasi.',
     highlights: [
-      'Tampilan fitur otomatis mengikuti jalur reputasi user: user reputasi positif melihat Sanctum Stipend (cooldown 24 jam) & Sanctum Quests, sedangkan user bereputasi negatif melihat Black Market, Dark Contracts & ritual Atonement.',
-      'Fitur belanja Coins dan pengiriman Coins antar warga kini memiliki halaman khusus masing-masing di Treasury Shop dan Transfer Coins.',
+      'Tampilan fitur otomatis mengikuti jalur reputasi member: reputasi positif melihat Sanctum Stipend (cooldown 24 jam) & Sanctum Quests, sedangkan reputasi negatif melihat Black Market, Dark Contracts & ritual Atonement.',
+      'Fitur belanja Coins dan pengiriman Coins antar member kini memiliki halaman khusus masing-masing di Treasury Shop dan Transfer Coins.',
       'Bot Discord otomatis memberi tahu user saat Daily/Weekly Quest selesai tanpa auto-claim (default Manual); user bisa menyalakan Auto-Claim di Website Settings, Quest Board, atau /quest auto-claim agar hadiah & hitungan Quests Selesai langsung masuk ke syarat naik Rank.',
       'Pengajuan verifikasi promosi Rank ke Dewan GOD bisa dilakukan langsung begitu target Chat, Voice, Quest, dan EXP terpenuhi.',
     ],
@@ -141,10 +141,10 @@ export const WIKI_WEBSITE_MODULES = [
     access: 'Terdaftar Guild',
     iconKey: 'Send',
     summary:
-      'Halaman khusus pengiriman Coins antar warga Amphoreus lengkap dengan preset nominal cepat, pratinjau saldo penerima, direktori pencarian warga, serta log riwayat transfer live.',
+      'Halaman khusus pengiriman Coins antar member Amphoreus lengkap dengan preset nominal cepat, pratinjau saldo penerima, direktori pencarian member, serta log riwayat transfer live.',
     highlights: [
       'Minimal pengiriman 10 Coins per transaksi dengan catatan pesan opsional.',
-      'Terhubung dua arah dengan slash command /transfer di Discord dan tersimpan langsung ke MongoDB.',
+      'Terhubung dua arah dengan slash command /transfer di Discord dan tersimpan langsung ke server.',
     ],
   },
   {
@@ -177,11 +177,11 @@ export const WIKI_WEBSITE_MODULES = [
   {
     id: 'staff',
     pageId: 'staff',
-    name: 'Staff (GOD Pantheon)',
+    name: 'Dewan GOD',
     access: 'Terdaftar Guild',
     iconKey: 'Crown',
     summary:
-      'Menampilkan jajaran Dewan GOD aktif yang diambil langsung dari role Discord Amphoreus Universe: Primodial, Titan, Olimpus, dan Demigod.',
+      'Menampilkan jajaran Dewan GOD aktif langsung dari role Discord Amphoreus Universe: Primodial, Titan, Olimpus, dan Demigod.',
     highlights: [
       'Tidak memakai data dummy: penambahan atau pencabutan role GOD di Discord otomatis memperbarui roster website.',
       'Menampilkan spesialisasi domain, gelar resmi, dan status aktivitas setiap pengurus.',
@@ -190,7 +190,7 @@ export const WIKI_WEBSITE_MODULES = [
   {
     id: 'galery',
     pageId: 'galery',
-    name: 'Galery (Painted Vault)',
+    name: 'Galery Komunitas',
     access: 'Terdaftar Guild',
     iconKey: 'Image',
     summary:
@@ -226,7 +226,7 @@ export const WIKI_WEBSITE_MODULES = [
   {
     id: 'annocement',
     pageId: 'annocement',
-    name: 'Annocement Broadsheet',
+    name: 'Annocement',
     access: 'Terdaftar Guild',
     iconKey: 'Megaphone',
     summary:
@@ -238,13 +238,13 @@ export const WIKI_WEBSITE_MODULES = [
   {
     id: 'social-chat',
     actionKey: 'chat',
-    name: 'Search Warga, Friendlist & Live Chat DM',
+    name: 'Pencarian Member, Pertemanan & Live Chat',
     access: 'Terdaftar Guild',
     iconKey: 'MessageCircle',
     summary:
-      'Sistem sosial lengkap langsung di portal: pencarian warga lintas direktori (Ctrl+K), pertemanan (kirim, terima, tolak, favorit, blokir), dan obrolan Live Chat DM realtime.',
+      'Sistem sosial langsung di portal: pencarian member (Ctrl+K), pertemanan (kirim, terima, tolak, favorit, blokir), dan obrolan Live Chat DM realtime.',
     highlights: [
-      'Urutan pesan Live Chat mengacu pada timestamp server MongoDB agar balasan selalu kronologis meskipun jam perangkat berbeda.',
+      'Urutan pesan Live Chat mengacu pada waktu server agar balasan selalu rapi meskipun jam perangkat berbeda.',
       'Notifikasi unread otomatis hilang begitu chat dibuka, disertai centang 1 (tidak terkirim), centang 2 abu-abu (terkirim), dan centang 2 biru (sudah dibaca).',
       'Bot Discord dapat mengirim notifikasi DM ke penerima ketika mendapat pesan baru di Live Chat website.',
     ],
@@ -269,10 +269,10 @@ export const WIKI_WEBSITE_MODULES = [
     access: 'Khusus Role GOD (Primodial, Titan, Olimpus, Demigod)',
     iconKey: 'Shield',
     summary:
-      'Konsol manajemen terpusat berisi 12 modul kendali untuk memantau bridge, statistik database MongoDB, mengelola konten komunitas, Title Atelier, Verifikasi Rank, Reputasi, serta seluruh konfigurasi bot Discord.',
+      'Konsol manajemen terpusat untuk memantau status koneksi bot, statistik komunitas & database server, mengelola konten, Title Atelier, Verifikasi Rank, Reputasi, serta seluruh konfigurasi bot Discord.',
     highlights: [
-      'Modul tersedia: Bridge & Telemetry, Statistik Realtime (grafik chat/voice 24H/7D), Monitor Database (statistik Read/Write Web & Bot, ukuran storage Atlas, jumlah dokumen koleksi, dan opcounters), Setting Bot (connect/disconnect, filter channel/category, welcome/goodbye/boost/DM), Title Atelier, Guild & Reputasi, Annocement, Event, Agenda, Galery, GOD Roster, dan Leaderboard XP.',
-      'Memiliki sakelar Discord Dispatch untuk memilih publikasi ke website saja atau otomatis diposting ke channel Discord via botOutbox.',
+      'Modul tersedia: Ringkasan & Telemetri, Statistik Realtime, Monitor Database, Error & Bug, Setting Bot, Title Atelier, Guild & Reputasi, Annocement, Event, Agenda, Galery, GOD Roster, dan Leaderboard XP.',
+      'Memiliki sakelar Auto-post Discord untuk memilih publikasi ke website saja atau otomatis diposting ke channel Discord.',
     ],
   },
 ];
@@ -302,12 +302,12 @@ export const WIKI_BOT_SYSTEMS = [
     title: 'Otomatisasi Welcome, Goodbye, Boost & Level/Tier',
     badge: 'websiteBridge.js & progressionNotifier.js',
     points: [
-      'Welcome Chat & Goodbye Chat mendukung 3 mode deteksi bot: Deteksi & Tandai (Bot Account vs Human Citizen), Abaikan Bot, atau Kirim Semua.',
+      'Welcome Chat & Goodbye Chat mendukung 3 mode deteksi bot: Deteksi & Tandai (Akun Bot vs Member Manusia), Abaikan Bot, atau Kirim Semua.',
       'Auto-Role member baru secara otomatis melewati akun bot agar bot baru tidak mendapat role member manusia.',
       'Auto-Role Adventurer Rank (F - SSS): mapping Role Discord untuk masing-masing Rank F hingga SSS dapat diatur di Setting Bot; bot otomatis memberikan role baru dan melepas role rank lama setiap user mendaftar atau naik rank.',
       'Daftar Guild via Reaction Chat: admin dapat memilih channel pendaftaran dan mengirim pesan reaction dari Setting Bot; member tinggal menekan reaction untuk membuka pemilihan Ras & Class (atau daftar instan) lalu otomatis mendapat Rank F dan role Discord-nya.',
       'Server Boost Highlight otomatis mendeteksi booster baru, membedakan highlight khusus jika Staff GOD yang melakukan boost, serta memberikan Bonus XP otomatis.',
-      'Notifikasi Naik Level & Naik Tier otomatis mengirim embed ke dua channel terpisah yang diatur di Setting Bot setiap kali citizen naik Level EXP, Guild Rank (F - SSS), GOD Hierarchy Tier, atau Reputation Tier.',
+      'Notifikasi Naik Level & Naik Tier otomatis mengirim embed ke dua channel terpisah yang diatur di Setting Bot setiap kali member naik Level EXP, Guild Rank (F - SSS), GOD Hierarchy Tier, atau Reputation Tier.',
       'Semua template pesan (Welcome, Goodbye, Boost, Level Up, Tier Up, dan Live Chat DM) mendukung 40+ variabel dinamis termasuk {channel}, {category}, pintasan channel ({welcomeChannel}, {announcementsChannel}), tag langsung {#nama-channel} / {cat:Nama} / {@role}, statistik server, hingga {date} & {time}.',
     ],
   },
@@ -317,7 +317,7 @@ export const WIKI_BOT_SYSTEMS = [
     badge: 'activityTracker.js',
     points: [
       'Mencatat log aktivitas terbaru (8 entri teratas), grafik chat & voice per jam (24H) dan mingguan (7D), serta jumlah room voice aktif.',
-      'Mendengarkan koleksi botOutbox secara realtime untuk menjalankan SYNC_GUILD, CONNECT/DISCONNECT_GUILD, TEST_WELCOME/GOODBYE/BOOST, CHAT_MESSAGE_NOTIFY (DM alert Live Chat), serta auto-post Event/Agenda/Annocement/Galery ke Discord.',
+      'Mendengarkan antrean sistem secara langsung untuk menjalankan SYNC_GUILD, CONNECT/DISCONNECT_GUILD, TEST_WELCOME/GOODBYE/BOOST, CHAT_MESSAGE_NOTIFY (DM alert Live Chat), serta auto-post Event/Agenda/Annocement/Galery ke Discord.',
     ],
   },
 ];
@@ -352,7 +352,7 @@ export const WIKI_BOT_COMMANDS = [
     role: 'citizen',
     category: 'Utilitas & Telemetri',
     syntax: '/server-info',
-    summary: 'Menampilkan statistik realtime server: total Humans, total Bots aktif, jumlah User Online Now, serta peserta Voice aktif.',
+    summary: 'Menampilkan statistik realtime server: total Member, total Bot aktif, jumlah Sedang Online, serta peserta Voice aktif.',
     subcommands: [],
   },
   {
@@ -376,7 +376,7 @@ export const WIKI_BOT_COMMANDS = [
     role: 'citizen',
     category: 'Profil & Sosial',
     syntax: '/profile [member]',
-    summary: 'Menampilkan kartu profil lengkap citizen: avatar server, hierarki GOD, Title aktif, skor Reputasi, Coins, Rank Guild, dan posisi 3 divisi Leaderboard.',
+    summary: 'Menampilkan kartu profil lengkap member: avatar server, hierarki GOD, Title aktif, skor Reputasi, Coins, Rank Guild, dan posisi Leaderboard.',
     subcommands: [],
   },
   {
@@ -384,7 +384,7 @@ export const WIKI_BOT_COMMANDS = [
     role: 'citizen',
     category: 'Profil & Sosial',
     syntax: '/stats [member]',
-    summary: 'Cek ringkasan cepat Level, Total XP, Chat XP, Voice XP, dan progress bar level milik citizen.',
+    summary: 'Cek ringkasan cepat Level, Total XP, Chat XP, Voice XP, dan progress bar level milik member.',
     subcommands: [],
   },
   {
@@ -458,8 +458,8 @@ export const WIKI_BOT_COMMANDS = [
     subcommands: [
       { cmd: '/title list', role: 'citizen', desc: 'Lihat katalog Title resmi server dan daftar Title yang telah Anda buka.' },
       { cmd: '/title equip <title_name>', role: 'citizen', desc: 'Pasang salah satu Title milik Anda agar tampil di Profile & Website.' },
-      { cmd: '/title create <name> <description> [rarity]', role: 'god', desc: 'Khusus GOD: Buat Title kustom baru ke katalog MongoDB.' },
-      { cmd: '/title grant <member> <title_name>', role: 'god', desc: 'Khusus GOD: Anugerahkan Title tertentu ke seorang citizen.' },
+      { cmd: '/title create <name> <description> [rarity]', role: 'god', desc: 'Khusus GOD: Buat Title kustom baru ke katalog server.' },
+      { cmd: '/title grant <member> <title_name>', role: 'god', desc: 'Khusus GOD: Anugerahkan Title tertentu ke seorang member.' },
     ],
   },
   {
@@ -527,7 +527,7 @@ export const WIKI_BOT_COMMANDS = [
     summary: 'Unggah fanart atau tangkapan layar in-game ke halaman Galery website maupun melihat 5 karya terbaru.',
     subcommands: [
       { cmd: '/gallery create <title> <category> [image | image_url] [caption]', role: 'citizen', desc: 'Publikasikan karya visual ke Galery dan channel galeri Discord.' },
-      { cmd: '/gallery latest', role: 'citizen', desc: 'Lihat 5 karya visual terbaru dari Painted Vault Amphoreus.' },
+      { cmd: '/gallery latest', role: 'citizen', desc: 'Lihat 5 karya visual terbaru dari Galeri Amphoreus.' },
     ],
   },
   {
@@ -547,7 +547,7 @@ export const WIKI_BOT_COMMANDS = [
     syntax: '/xp-manage grant <member> <amount> [division: both | chat | voice]',
     summary: 'Menambahkan atau mengurangi poin XP member pada divisi Chat, Voice, atau Keduanya untuk hadiah event maupun koreksi.',
     subcommands: [
-      { cmd: '/xp-manage grant', role: 'god', desc: 'Ubah saldo XP member secara langsung di koleksi leaderboard MongoDB.' },
+      { cmd: '/xp-manage grant', role: 'god', desc: 'Ubah saldo XP member secara langsung di papan peringkat server.' },
     ],
   },
   {

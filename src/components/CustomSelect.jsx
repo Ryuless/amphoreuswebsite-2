@@ -3,6 +3,7 @@ import { Check, ChevronDown } from 'lucide-react';
 
 export default function CustomSelect({
   id,
+  ariaLabel,
   value,
   onChange,
   options = [],
@@ -62,6 +63,7 @@ export default function CustomSelect({
         id={id}
         type="button"
         role="combobox"
+        aria-label={ariaLabel}
         aria-expanded={open}
         aria-haspopup="listbox"
         className={`custom-select-trigger ${open ? 'open' : ''}`}

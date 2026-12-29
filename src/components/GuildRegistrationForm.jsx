@@ -65,7 +65,7 @@ export default function GuildRegistrationForm({ onSuccess }) {
         {onboardingStep === 1 ? (
           <div key="step-race" className="page-transition">
             <div className="field-label" style={{ marginBottom: '12px' }}>
-              Langkah 1 dari 2 — Pilih Ras Asal Amphoreus
+              Langkah 1 dari 2: Pilih Ras Asal Amphoreus
             </div>
             <div className="guild-class-list">
               {GUILD_RACES.map((race) => {
@@ -96,7 +96,7 @@ export default function GuildRegistrationForm({ onSuccess }) {
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginTop: '20px' }}>
               <div className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)' }}>
-                Ras aktif: <strong>{selectedRace}</strong> — {getRaceMeta(selectedRace).trait}
+                Ras aktif: <strong>{selectedRace}</strong> · {getRaceMeta(selectedRace).trait}
               </div>
               <button type="button" className="action-primary" onClick={() => setOnboardingStep(2)}>
                 <span>Lanjut: Pilih Class ({selectedClass})</span>
@@ -106,7 +106,7 @@ export default function GuildRegistrationForm({ onSuccess }) {
         ) : (
           <div key="step-class" className="page-transition">
             <div className="field-label" style={{ marginBottom: '12px' }}>
-              Langkah 2 dari 2 — Pilih Specialization Class
+              Langkah 2 dari 2: Pilih Specialization Class
             </div>
             <div className="guild-class-list">
               {GUILD_CLASSES.map((cls) => {
@@ -121,7 +121,7 @@ export default function GuildRegistrationForm({ onSuccess }) {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
                       <strong style={{ fontSize: '1.05rem' }}>{cls.label}</strong>
                       <span className="mono" style={{ fontSize: '0.68rem', color: active ? 'var(--accent-terracotta)' : 'var(--ink-muted)' }}>
-                        {active ? 'TERPILIH' : 'SELECT'}
+                        {active ? 'Terpilih' : 'Pilih'}
                       </span>
                     </div>
                     <div style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '5px', lineHeight: 1.5 }}>
@@ -165,7 +165,7 @@ export default function GuildRegistrationForm({ onSuccess }) {
                 <Compass size={15} />
                 <span>
                   {submitting
-                    ? 'Menyimpan ke MongoDB...'
+                    ? 'Menyimpan pendaftaran...'
                     : `Selesaikan Pendaftaran (+${getStarterCoinsForRace(selectedRace)} Coins, +25 Rep)`}
                 </span>
               </button>

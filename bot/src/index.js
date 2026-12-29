@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { Client, GatewayIntentBits, Partials, Routes } from 'discord.js';
-import { closeMongoDb, connectMongoDb, db, FieldValue } from './db.js';
+import { closeMongoDb, connectMongoDb, db, FieldValue, flushBotErrorLogs, reportBotError, resolveBotError, syncBotActiveErrorCache } from './db.js';
 import { commandDefinitions, handleShopAutocomplete, handleSlashCommand } from './commands/index.js';
 import { preloadBotConfig, setOnBotConfigUpdate, startBotConfigListener } from './botConfigStore.js';
 import { reconcileActiveVoiceSessions, registerXpEngine } from './xpEngine.js';
@@ -69,9 +69,19 @@ async function syncCommandsForGuild(client, guild) {
   const payload = commandDefinitions.map((cmd) => cmd.toJSON());
   try {
     await client.rest.put(Routes.applicationGuildCommands(client.user.id, guild.id), { body: payload });
+    resolveBotError({ module: 'SlashSync', route: `guild:${guild.id}` });
     console.log(`[SlashSync] Registered ${payload.length} guild commands in "${guild.name}" (${guild.id}).`);
   } catch (err) {
     console.error(`[SlashSync] Failed registering commands in "${guild.name}" (${guild.id}):`, err.message);
+    reportBotError({
+      severity: 'warn',
+      module: 'SlashSync',
+      code: err?.code,
+      message: err?.message || 'Failed registering guild slash commands',
+      detail: err?.stack || '',
+      route: `guild:${guild.id}`,
+      actor: guild.name,
+    });
     if (err?.code === 50001 || String(err?.message || '').includes('Missing Access')) {
       console.error(
         `[SlashSync] Invite URL needs "applications.commands" scope: https://discord.com/oauth2/authorize?client_id=${client.user.id}&permissions=8&scope=bot%20applications.commands`
@@ -98,10 +108,30 @@ function createConfiguredClient(intents) {
 
   client.on('error', (err) => {
     console.error('[Amphoreus Oracle] Client error:', err.message);
+    reportBotError({
+      module: 'DiscordClient',
+      code: err?.code,
+      message: err?.message || 'Discord client error',
+      detail: err?.stack || '',
+      route: 'gateway:error',
+    });
+  });
+
+  client.on('shardReady', () => {
+    resolveBotError({ module: 'DiscordClient', route: 'gateway:error' });
+  });
+
+  client.on('shardResume', () => {
+    resolveBotError({ module: 'DiscordClient', route: 'gateway:error' });
   });
 
   client.once('clientReady', async () => {
     console.log(`[Amphoreus Oracle] Logged in as ${client.user.tag} (${client.guilds.cache.size} guilds)`);
+    resolveBotError([
+      { module: 'DiscordClient', route: 'gateway:error' },
+      { module: 'BotStartup', route: 'startBot' },
+      { module: 'NodeProcess', excludeCurrentProcess: true },
+    ]);
     await syncAllGuildSlashCommands(client);
 
     await preloadBotConfig();
@@ -118,14 +148,33 @@ function createConfiguredClient(intents) {
 
     try {
       const result = await syncGuildProfiles(client);
+      resolveBotError({ module: 'ProfileSync' });
       console.log(
         `[ProfileSync] Synced ${result.syncedMembers} server avatars/profiles (${result.syncedGods} GODs) from ${result.guildName}.`
       );
     } catch (err) {
       console.error('[ProfileSync] Initial guild sync skipped/partial:', err.message);
+      reportBotError({
+        severity: 'warn',
+        module: 'ProfileSync',
+        code: err?.code,
+        message: err?.message || 'Initial guild profile sync skipped',
+        detail: err?.stack || '',
+        route: 'clientReady:profileSync',
+      });
     }
 
-    await reconcileActiveVoiceSessions(client).catch(() => {});
+    await reconcileActiveVoiceSessions(client)
+      .then(() => resolveBotError({ module: 'VoiceReconcile' }))
+      .catch((err) => {
+        reportBotError({
+          severity: 'warn',
+          module: 'VoiceReconcile',
+          code: err?.code,
+          message: err?.message || 'Voice reconcile warning',
+          route: 'clientReady:voiceReconcile',
+        });
+      });
   });
 
   client.on('guildCreate', async (guild) => {
@@ -169,6 +218,10 @@ function createConfiguredClient(intents) {
   });
 
   client.on('interactionCreate', async (interaction) => {
+    const interactionRoute = interaction.isChatInputCommand?.()
+      ? `/${interaction.commandName}`
+      : interaction.customId || `interaction:${interaction.type}`;
+    let interactionSucceeded = true;
     try {
       if (interaction.isAutocomplete()) {
         await handleShopAutocomplete(interaction);
@@ -392,7 +445,16 @@ function createConfiguredClient(intents) {
         });
       }
     } catch (err) {
+      interactionSucceeded = false;
       console.error('[Interaction Error]', err);
+      reportBotError({
+        module: 'Interaction',
+        code: err?.code,
+        message: err?.message || 'Discord interaction failed',
+        detail: err?.stack || '',
+        route: interactionRoute,
+        actor: interaction.user?.username || interaction.user?.id || '',
+      });
       const errEmbed = buildDeniedEmbed({
         section: 'System Fault',
         title: 'Terjadi Kesalahan Sinkronisasi',
@@ -403,6 +465,10 @@ function createConfiguredClient(intents) {
       } else {
         await interaction.reply({ embeds: [errEmbed], ephemeral: true }).catch(() => {});
       }
+    } finally {
+      if (interactionSucceeded) {
+        resolveBotError({ module: 'Interaction', route: interactionRoute });
+      }
     }
   });
 
@@ -411,6 +477,7 @@ function createConfiguredClient(intents) {
 
 async function startBot() {
   await connectMongoDb();
+  await syncBotActiveErrorCache().catch(() => {});
   console.log('[Amphoreus Oracle] Connected to MongoDB.');
   const fullClient = createConfiguredClient(FULL_INTENTS);
   activeClient = fullClient;
@@ -446,6 +513,7 @@ async function shutdownBot() {
   if (stopGuildRegistry) stopGuildRegistry();
   if (stopQuestEngine) stopQuestEngine();
   await flushActivityStats().catch(() => {});
+  await flushBotErrorLogs().catch(() => {});
   if (activeClient) activeClient.destroy();
   await closeMongoDb();
   process.exit(0);
@@ -453,8 +521,35 @@ async function shutdownBot() {
 
 process.on('SIGINT', shutdownBot);
 process.on('SIGTERM', shutdownBot);
+process.on('unhandledRejection', (reason) => {
+  console.error('[Amphoreus Oracle] Unhandled rejection:', reason);
+  reportBotError({
+    module: 'NodeProcess',
+    code: reason?.code || 'UNHANDLED_REJECTION',
+    message: reason?.message || String(reason || 'Unhandled promise rejection'),
+    detail: reason?.stack || '',
+    route: 'process:unhandledRejection',
+  });
+});
+process.on('uncaughtExceptionMonitor', (err) => {
+  reportBotError({
+    module: 'NodeProcess',
+    code: err?.code || 'UNCAUGHT_EXCEPTION',
+    message: err?.message || String(err || 'Uncaught exception'),
+    detail: err?.stack || '',
+    route: 'process:uncaughtException',
+  });
+});
 
-startBot().catch((err) => {
+startBot().catch(async (err) => {
   console.error('[Amphoreus Oracle] Fatal startup error:', err);
+  reportBotError({
+    module: 'BotStartup',
+    code: err?.code || 'STARTUP_FATAL',
+    message: err?.message || String(err || 'Fatal startup error'),
+    detail: err?.stack || '',
+    route: 'startBot',
+  });
+  await flushBotErrorLogs().catch(() => {});
   process.exit(1);
 });

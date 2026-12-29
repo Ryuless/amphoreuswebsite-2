@@ -205,7 +205,7 @@ export default function ImageUploadField({
               onPaste={handlePasteInZone}
               placeholder={
                 isDbText
-                  ? 'Sudah terisi file teks DB — tempel link URL baru untuk mengganti'
+                  ? 'Gambar sudah tersimpan. Tempel link URL baru jika ingin mengganti'
                   : 'Tempel link gambar (https://..., Imgur, Discord CDN, GDrive, Dropbox, Markdown, data:image/...)'
               }
             />
@@ -259,7 +259,7 @@ export default function ImageUploadField({
               onChange={() => {}}
               onInvalid={(e) => {
                 e.preventDefault();
-                setErrorMsg('Gambar wajib diisi — tempel link gambar atau upload / drag & drop file.');
+                setErrorMsg('Gambar wajib diisi. Tempel link gambar atau upload maupun drag & drop file.');
               }}
               aria-label={`${label} wajib diisi`}
               className="media-required-anchor"
@@ -275,7 +275,7 @@ export default function ImageUploadField({
                   : 'Klik untuk Upload, Drag & Drop file, atau Paste (Ctrl+V)'}
             </strong>
             <span className="mono">
-              PNG, JPG, WebP, GIF, SVG, AVIF · Otomatis di-convert jadi teks Data URL untuk MongoDB
+              PNG, JPG, WebP, GIF, SVG, AVIF · Disimpan otomatis ke server komunitas
             </span>
           </div>
         </div>

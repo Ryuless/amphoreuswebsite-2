@@ -94,12 +94,13 @@ export function formatShortDateLabel(dayKey) {
   };
 }
 
-export function formatVoiceDuration(totalMinutes) {
+export function formatVoiceDuration(totalMinutes, { compact = false } = {}) {
   const mins = Math.max(0, Math.round(Number(totalMinutes) || 0));
-  if (mins < 60) return `${mins} mnt`;
+  if (mins <= 60) return compact ? `${mins}m` : `${mins} mnt`;
   const hrs = Math.floor(mins / 60);
   const rem = mins % 60;
-  return rem > 0 ? `${hrs}j ${rem}m` : `${hrs} jam`;
+  if (rem > 0) return `${hrs}j ${rem}m`;
+  return compact ? `${hrs}j` : `${hrs} jam`;
 }
 
 export function computeDeltaPct(current, previous) {

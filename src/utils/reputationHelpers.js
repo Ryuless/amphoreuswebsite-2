@@ -22,7 +22,7 @@ export const REPUTATION_TIERS = [
     max: 499,
     accent: '#1d7652',
     accentDark: '#48c78e',
-    summary: 'Warga terhormat Amphoreus. Membuka Quest Sanctum Suci dan prioritas Event Dewan.',
+    summary: 'Member terhormat Amphoreus. Membuka Quest Sanctum Suci dan prioritas Event Dewan.',
   },
   {
     id: 'Trusted',
@@ -90,7 +90,7 @@ export const GUILD_RACES = [
     id: 'Human',
     label: 'Human',
     origin: 'Citadel Commons',
-    summary: 'Warga serba bisa yang cepat beradaptasi di kanal komunitas maupun kerja tim guild.',
+    summary: 'Member serba bisa yang cepat beradaptasi di kanal komunitas maupun kerja tim guild.',
     trait: '+15 Starter Coins & +6% Bonus EXP semua Quest',
     starterCoins: 265,
     bonuses: { expAll: 1.06 },

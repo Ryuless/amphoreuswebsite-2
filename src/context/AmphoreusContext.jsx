@@ -35,6 +35,7 @@ import {
   getStarterCoinsForRace,
 } from '../utils/reputationHelpers';
 import {
+  clearRemoteErrorLogs,
   dbDeleteDoc,
   dbGetDoc,
   dbCreateDoc,
@@ -52,6 +53,14 @@ import {
   subscribeDoc,
   triggerImmediateSync,
 } from '../services/mongoClient';
+import {
+  clearLocalErrors,
+  getLocalErrorsSnapshot,
+  markRouteHealthy,
+  mergeSystemErrorLists,
+  setKnownRemoteErrors,
+  subscribeLocalErrors,
+} from '../services/errorMonitor';
 import {
   buildDiscordOAuthUrl,
   fetchDiscordUserProfile,
@@ -206,6 +215,39 @@ function saveLocalStore(state) {
   }
 }
 
+const HYDRATION_GROUP_SPECS = [
+  {
+    key: 'system',
+    label: 'Mengambil konfigurasi bot & status server...',
+    streams: ['botConfig', 'botStatus', 'activityStats', 'dbMetrics'],
+  },
+  {
+    key: 'council',
+    label: 'Memuat data Dewan GOD & katalog Title...',
+    streams: ['staff', 'titles'],
+  },
+  {
+    key: 'members',
+    label: 'Memuat profil member, XP & Adventurer Guild...',
+    streams: ['leaderboard', 'adventurers'],
+  },
+  {
+    key: 'social',
+    label: 'Memuat daftar Quest, Reputasi & Koneksi Game...',
+    streams: ['quests', 'reputationLogs', 'gamesConnections', 'friendships'],
+  },
+  {
+    key: 'schedule',
+    label: 'Memuat Event, Agenda & Pengumuman terbaru...',
+    streams: ['events', 'agenda', 'announcements'],
+  },
+  {
+    key: 'gallery',
+    label: 'Memuat Galeri karya & aset visual komunitas...',
+    streams: ['gallery'],
+  },
+];
+
 export function AmphoreusProvider({ children }) {
   const databaseEnabled = isDatabaseConfigured();
 
@@ -249,6 +291,9 @@ export function AmphoreusProvider({ children }) {
     updatedAt: null,
   }));
   const [dbSnapshot, setDbSnapshot] = useState(null);
+  const [remoteErrorLogs, setRemoteErrorLogs] = useState([]);
+  const [errorLogsUpdatedAt, setErrorLogsUpdatedAt] = useState(null);
+  const [localErrorLogs, setLocalErrorLogs] = useState(() => getLocalErrorsSnapshot());
   const [titles, setTitles] = useState(() => (databaseEnabled ? [] : initialLocal?.titles || []));
   const [quests, setQuests] = useState(() => (databaseEnabled ? [] : initialLocal?.quests || []));
   const [adventurers, setAdventurers] = useState(() =>
@@ -274,13 +319,17 @@ export function AmphoreusProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(() => loadSavedSession());
   const [initialOAuth] = useState(() => parseDiscordHashToken());
   const [initialOAuthError] = useState(() => parseDiscordHashError());
+  const [oauthSettled, setOauthSettled] = useState(() => !initialOAuth);
   const [adventurersHydrated, setAdventurersHydrated] = useState(!databaseEnabled);
   const [hydrationState, setHydrationState] = useState(() => ({
-    hydratedCount: databaseEnabled ? 0 : 7,
+    hydratedCount: databaseEnabled ? 0 : 6,
+    dataGroupsCount: databaseEnabled ? 0 : 6,
+    dataTotalGroups: HYDRATION_GROUP_SPECS.length,
     totalStreams: 7,
     bridgeReady: !databaseEnabled,
+    nextPendingLabel: databaseEnabled ? HYDRATION_GROUP_SPECS[0].label : '',
   }));
-  const settledStreamsRef = useRef(new Set());
+  const settledStreamsRef = useRef({});
   const autoClaimInFlightRef = useRef(false);
   const [networkTelemetry, setNetworkTelemetry] = useState(() => buildNetworkTelemetry());
   const [networkSceneOpen, setNetworkSceneOpen] = useState(true);
@@ -478,27 +527,47 @@ export function AmphoreusProvider({ children }) {
     };
   }, [databaseEnabled]);
 
-  // MongoDB Real-time Subscriptions
+  // Server Real-time Subscriptions (6 concurrent hydration groups -> Step 7 checks web content & media)
   useEffect(() => {
     if (!databaseEnabled) return undefined;
 
-    settledStreamsRef.current = new Set();
-    const markStreamSettled = (key, healthy = true) => {
-      if (healthy) {
-        setDatabaseError(null);
+    const groupSets = {};
+    for (const spec of HYDRATION_GROUP_SPECS) {
+      groupSets[spec.key] = new Set();
+    }
+    settledStreamsRef.current = groupSets;
+
+    const markStreamSettled = (groupKey, streamKey, healthy = true) => {
+      if (!healthy) return;
+      setDatabaseError(null);
+      const set = settledStreamsRef.current[groupKey];
+      if (!set || set.has(streamKey)) return;
+      set.add(streamKey);
+
+      let completedGroups = 0;
+      let nextPendingLabel = '';
+      for (const spec of HYDRATION_GROUP_SPECS) {
+        const curSize = settledStreamsRef.current[spec.key]?.size || 0;
+        if (curSize >= spec.streams.length) {
+          completedGroups += 1;
+        } else if (!nextPendingLabel) {
+          nextPendingLabel = spec.label;
+        }
       }
-      if (settledStreamsRef.current.has(key)) return;
-      settledStreamsRef.current.add(key);
-      const count = settledStreamsRef.current.size;
-      setHydrationState({
-        hydratedCount: count,
+
+      setHydrationState((prev) => ({
+        ...prev,
+        hydratedCount: completedGroups,
+        dataGroupsCount: completedGroups,
+        dataTotalGroups: HYDRATION_GROUP_SPECS.length,
         totalStreams: 7,
-        bridgeReady: count >= 7,
-      });
+        bridgeReady: completedGroups >= HYDRATION_GROUP_SPECS.length,
+        nextPendingLabel,
+      }));
     };
 
     const handleErr = (err) => {
-      setDatabaseError(err?.message || 'MongoDB connection error');
+      setDatabaseError(err?.message || 'Koneksi server database bermasalah.');
     };
 
     const unsubs = [
@@ -512,11 +581,11 @@ export function AmphoreusProvider({ children }) {
           );
           setStaff(syncedDiscordGods);
           setLiveSyncSource('mongodb');
-          markStreamSettled('staff', true);
         },
-        (err) => {
-          markStreamSettled('staff', false);
-          handleErr(err);
+        handleErr,
+        {
+          bootstrapGroup: 'council',
+          onSettled: (ok) => markStreamSettled('council', 'staff', ok),
         }
       ),
       subscribeCollection(
@@ -528,11 +597,11 @@ export function AmphoreusProvider({ children }) {
             (m) => /^\d{17,22}$/.test(String(m.discordId || m.id || '')) && !m.isBot
           );
           setLeaderboard(syncedCitizens);
-          markStreamSettled('leaderboard', true);
         },
-        (err) => {
-          markStreamSettled('leaderboard', false);
-          handleErr(err);
+        handleErr,
+        {
+          bootstrapGroup: 'members',
+          onSettled: (ok) => markStreamSettled('members', 'leaderboard', ok),
         }
       ),
       subscribeCollection(
@@ -541,11 +610,11 @@ export function AmphoreusProvider({ children }) {
         'asc',
         (items) => {
           setEvents((items || []).filter((item) => !isUploadedItemExpired(item)));
-          markStreamSettled('events', true);
         },
-        (err) => {
-          markStreamSettled('events', false);
-          handleErr(err);
+        handleErr,
+        {
+          bootstrapGroup: 'schedule',
+          onSettled: (ok) => markStreamSettled('schedule', 'events', ok),
         }
       ),
       subscribeCollection(
@@ -554,11 +623,11 @@ export function AmphoreusProvider({ children }) {
         'asc',
         (items) => {
           setAgenda((items || []).filter((item) => !isUploadedItemExpired(item)));
-          markStreamSettled('agenda', true);
         },
-        (err) => {
-          markStreamSettled('agenda', false);
-          handleErr(err);
+        handleErr,
+        {
+          bootstrapGroup: 'schedule',
+          onSettled: (ok) => markStreamSettled('schedule', 'agenda', ok),
         }
       ),
       subscribeCollection(
@@ -567,11 +636,11 @@ export function AmphoreusProvider({ children }) {
         'desc',
         (items) => {
           setAnnouncements((items || []).filter((item) => !isUploadedItemExpired(item)));
-          markStreamSettled('announcements', true);
         },
-        (err) => {
-          markStreamSettled('announcements', false);
-          handleErr(err);
+        handleErr,
+        {
+          bootstrapGroup: 'schedule',
+          onSettled: (ok) => markStreamSettled('schedule', 'announcements', ok),
         }
       ),
       subscribeCollection(
@@ -580,11 +649,11 @@ export function AmphoreusProvider({ children }) {
         'desc',
         (items) => {
           setGallery((items || []).filter((item) => !isUploadedItemExpired(item)));
-          markStreamSettled('gallery', true);
         },
-        (err) => {
-          markStreamSettled('gallery', false);
-          handleErr(err);
+        handleErr,
+        {
+          bootstrapGroup: 'gallery',
+          onSettled: (ok) => markStreamSettled('gallery', 'gallery', ok),
         }
       ),
       subscribeCollection(
@@ -594,7 +663,11 @@ export function AmphoreusProvider({ children }) {
         (items) => {
           setGamesConnections(items || []);
         },
-        handleErr
+        handleErr,
+        {
+          bootstrapGroup: 'social',
+          onSettled: (ok) => markStreamSettled('social', 'gamesConnections', ok),
+        }
       ),
       subscribeDoc(
         'system',
@@ -605,7 +678,11 @@ export function AmphoreusProvider({ children }) {
             setPingHistory((prev) => [...prev.slice(-15), docData.pingMs]);
           }
         },
-        handleErr
+        handleErr,
+        {
+          bootstrapGroup: 'system',
+          onSettled: (ok) => markStreamSettled('system', 'botStatus', ok),
+        }
       ),
       subscribeDoc(
         'system',
@@ -620,7 +697,11 @@ export function AmphoreusProvider({ children }) {
             shopDiscounts: normalizeShopDiscounts(docData.shopDiscounts ?? prev.shopDiscounts),
           }));
         },
-        handleErr
+        handleErr,
+        {
+          bootstrapGroup: 'system',
+          onSettled: (ok) => markStreamSettled('system', 'botConfig', ok),
+        }
       ),
       subscribeDoc(
         'system',
@@ -640,7 +721,11 @@ export function AmphoreusProvider({ children }) {
             updatedAt: docData.updatedAt || null,
           });
         },
-        handleErr
+        handleErr,
+        {
+          bootstrapGroup: 'system',
+          onSettled: (ok) => markStreamSettled('system', 'activityStats', ok),
+        }
       ),
       subscribeDoc(
         'system',
@@ -653,7 +738,11 @@ export function AmphoreusProvider({ children }) {
             updatedAt: docData.updatedAt || null,
           });
         },
-        handleErr
+        handleErr,
+        {
+          bootstrapGroup: 'system',
+          onSettled: (ok) => markStreamSettled('system', 'dbMetrics', ok),
+        }
       ),
       subscribeCollection(
         'titles',
@@ -662,7 +751,11 @@ export function AmphoreusProvider({ children }) {
         (items) => {
           setTitles(items || []);
         },
-        handleErr
+        handleErr,
+        {
+          bootstrapGroup: 'council',
+          onSettled: (ok) => markStreamSettled('council', 'titles', ok),
+        }
       ),
       subscribeCollection(
         'quests',
@@ -671,7 +764,11 @@ export function AmphoreusProvider({ children }) {
         (items) => {
           setQuests(items || []);
         },
-        handleErr
+        handleErr,
+        {
+          bootstrapGroup: 'social',
+          onSettled: (ok) => markStreamSettled('social', 'quests', ok),
+        }
       ),
       subscribeCollection(
         'adventurers',
@@ -680,12 +777,16 @@ export function AmphoreusProvider({ children }) {
         (items) => {
           setAdventurers(items || []);
           setAdventurersHydrated(true);
-          markStreamSettled('adventurers');
         },
-        (err) => {
-          setAdventurersHydrated(true);
-          markStreamSettled('adventurers', false);
-          handleErr(err);
+        handleErr,
+        {
+          bootstrapGroup: 'members',
+          onSettled: (ok) => {
+            if (ok) {
+              setAdventurersHydrated(true);
+              markStreamSettled('members', 'adventurers', true);
+            }
+          },
         }
       ),
       subscribeCollection(
@@ -695,7 +796,11 @@ export function AmphoreusProvider({ children }) {
         (items) => {
           setReputationLogs(items || []);
         },
-        handleErr
+        handleErr,
+        {
+          bootstrapGroup: 'social',
+          onSettled: (ok) => markStreamSettled('social', 'reputationLogs', ok),
+        }
       ),
       subscribeCollection(
         'friendships',
@@ -704,7 +809,11 @@ export function AmphoreusProvider({ children }) {
         (items) => {
           setFriendships(items || []);
         },
-        handleErr
+        handleErr,
+        {
+          bootstrapGroup: 'social',
+          onSettled: (ok) => markStreamSettled('social', 'friendships', ok),
+        }
       ),
     ];
 
@@ -792,9 +901,12 @@ export function AmphoreusProvider({ children }) {
 
   const replayNetworkScene = useCallback(() => {
     setNetworkTelemetry(buildNetworkTelemetry());
+    if (databaseEnabled) {
+      triggerImmediateSync();
+    }
     setNetworkSceneCycle((c) => c + 1);
     setNetworkSceneOpen(true);
-  }, []);
+  }, [databaseEnabled]);
 
   const refreshNetworkTelemetry = useCallback(async () => {
     const next = await measureLiveNetworkSpeed();
@@ -875,6 +987,31 @@ export function AmphoreusProvider({ children }) {
 
   const canAccessAdmin = Boolean(isGuildRegistered && resolvedUser && isGodTier(resolvedUser.tier));
 
+  useEffect(() => subscribeLocalErrors((next) => setLocalErrorLogs(next)), []);
+
+  useEffect(() => {
+    if (!canAccessAdmin || !databaseEnabled) {
+      return undefined;
+    }
+    const unsub = subscribeDoc(
+      'system',
+      'errorLogs',
+      (docData) => {
+        const nextEntries = Array.isArray(docData?.entries) ? docData.entries : [];
+        setRemoteErrorLogs(nextEntries);
+        setKnownRemoteErrors(nextEntries);
+        setErrorLogsUpdatedAt(docData?.updatedAt || null);
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [canAccessAdmin, databaseEnabled]);
+
+  const systemErrors = useMemo(
+    () => mergeSystemErrorLists(remoteErrorLogs, localErrorLogs),
+    [remoteErrorLogs, localErrorLogs]
+  );
+
   const effectiveGuildModalOpen = Boolean(
     adventurersHydrated && resolvedUser && !resolvedUser.isBot && !isGuildRegistered
   );
@@ -886,6 +1023,18 @@ export function AmphoreusProvider({ children }) {
   }, []);
 
   const effectiveActivePage = !adventurersHydrated || isGuildRegistered ? activePage : 'home';
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const healthyPath = buildRoutePath(
+      effectiveActivePage,
+      effectiveActivePage === 'profile' ? profileTargetId : null
+    );
+    const timer = window.setTimeout(() => {
+      markRouteHealthy(healthyPath);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [effectiveActivePage, profileTargetId]);
 
   const promptGuildGate = useCallback(
     (customMessage) => {
@@ -997,6 +1146,9 @@ export function AmphoreusProvider({ children }) {
       })
       .catch(() => {
         notify('Discord OAuth verification failed. Please retry.', 'error');
+      })
+      .finally(() => {
+        setOauthSettled(true);
       });
   }, [initialOAuth, initialOAuthError, adventurers, databaseEnabled, staff, botConfig.roles, notify]);
 
@@ -1499,7 +1651,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setItems(items);
-          const msg = err?.message || `Gagal memperbarui ${label} di MongoDB.`;
+          const msg = err?.message || `Gagal memperbarui ${label} di server.`;
           setDatabaseError(msg);
           notify(`Gagal edit ${label}: ${msg}`, 'error');
           return false;
@@ -1564,7 +1716,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setEvents(prev);
-          const msg = err?.message || 'Gagal menyimpan Event ke MongoDB.';
+          const msg = err?.message || 'Gagal menyimpan Event ke server.';
           setDatabaseError(msg);
           notify(`Gagal menyimpan Event: ${msg}`, 'error');
           return false;
@@ -1636,7 +1788,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setEvents(prev);
-          const msg = err?.message || 'Gagal menghapus Event di MongoDB.';
+          const msg = err?.message || 'Gagal menghapus Event di server.';
           setDatabaseError(msg);
           notify(`Gagal menghapus Event: ${msg}`, 'error');
           return false;
@@ -1679,7 +1831,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setAgenda(prev);
-          const msg = err?.message || 'Gagal menyimpan Agenda ke MongoDB.';
+          const msg = err?.message || 'Gagal menyimpan Agenda ke server.';
           setDatabaseError(msg);
           notify(`Gagal menyimpan Agenda: ${msg}`, 'error');
           return false;
@@ -1743,7 +1895,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setAgenda(prev);
-          const msg = err?.message || 'Gagal menghapus Agenda di MongoDB.';
+          const msg = err?.message || 'Gagal menghapus Agenda di server.';
           setDatabaseError(msg);
           notify(`Gagal menghapus Agenda: ${msg}`, 'error');
           return false;
@@ -1795,7 +1947,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setAnnouncements(prev);
-          const msg = err?.message || 'Gagal menyimpan Annocement ke MongoDB.';
+          const msg = err?.message || 'Gagal menyimpan Annocement ke server.';
           setDatabaseError(msg);
           notify(`Gagal menyimpan Annocement: ${msg}`, 'error');
           return false;
@@ -1864,7 +2016,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setAnnouncements(prev);
-          const msg = err?.message || 'Gagal memperbarui Annocement di MongoDB.';
+          const msg = err?.message || 'Gagal memperbarui Annocement di server.';
           setDatabaseError(msg);
           notify(`Gagal edit Annocement: ${msg}`, 'error');
           return false;
@@ -1906,7 +2058,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setAnnouncements(prev);
-          const msg = err?.message || 'Gagal memperbarui status Pin di MongoDB.';
+          const msg = err?.message || 'Gagal memperbarui status Pin di server.';
           setDatabaseError(msg);
           notify(`Gagal update Pin: ${msg}`, 'error');
           return;
@@ -1942,7 +2094,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setAnnouncements(prev);
-          const msg = err?.message || 'Gagal menghapus Annocement di MongoDB.';
+          const msg = err?.message || 'Gagal menghapus Annocement di server.';
           setDatabaseError(msg);
           notify(`Gagal menghapus Annocement: ${msg}`, 'error');
           return false;
@@ -1987,7 +2139,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setGallery(prev);
-          const msg = err?.message || 'Gagal menyimpan item Galery ke MongoDB.';
+          const msg = err?.message || 'Gagal menyimpan item Galery ke server.';
           setDatabaseError(msg);
           notify(`Gagal menyimpan Galery: ${msg}`, 'error');
           return false;
@@ -2051,7 +2203,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setGallery(prev);
-          const msg = err?.message || 'Gagal menghapus item Galery di MongoDB.';
+          const msg = err?.message || 'Gagal menghapus item Galery di server.';
           setDatabaseError(msg);
           notify(`Gagal menghapus Galery: ${msg}`, 'error');
           return false;
@@ -2084,7 +2236,7 @@ export function AmphoreusProvider({ children }) {
           : '';
 
       if (!resolvedDiscordId) {
-        notify('Pilih Citizen / masukkan Discord User ID valid (17-22 digit) agar tersimpan realtime.', 'error');
+        notify('Pilih Member atau masukkan Discord User ID valid (17-22 digit) agar tersimpan otomatis.', 'error');
         return false;
       }
 
@@ -2168,7 +2320,7 @@ export function AmphoreusProvider({ children }) {
           }
         } catch (err) {
           setStaff(prevStaffList);
-          const msg = err?.message || 'Gagal menyimpan data GOD ke MongoDB.';
+          const msg = err?.message || 'Gagal menyimpan data GOD ke server.';
           setDatabaseError(msg);
           notify(`Gagal menyimpan GOD Roster: ${msg}`, 'error');
           return false;
@@ -2192,7 +2344,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setStaff(prev);
-          const msg = err?.message || 'Gagal menghapus GOD di MongoDB.';
+          const msg = err?.message || 'Gagal menghapus GOD di server.';
           setDatabaseError(msg);
           notify(`Gagal menghapus GOD: ${msg}`, 'error');
           return false;
@@ -2258,7 +2410,7 @@ export function AmphoreusProvider({ children }) {
           }
         } catch (err) {
           setLeaderboard(prevList);
-          const msg = err?.message || 'Gagal memperbarui XP di MongoDB.';
+          const msg = err?.message || 'Gagal memperbarui XP di server.';
           setDatabaseError(msg);
           notify(`Gagal update XP: ${msg}`, 'error');
           return false;
@@ -2277,7 +2429,7 @@ export function AmphoreusProvider({ children }) {
         id: discordId,
         discordId,
         username: fallbackUser?.username || resolvedUser?.username || `citizen_${discordId.slice(-4)}`,
-        displayName: fallbackUser?.displayName || resolvedUser?.displayName || 'Citizen',
+        displayName: fallbackUser?.displayName || resolvedUser?.displayName || 'Member',
         avatar:
           fallbackUser?.avatar ||
           resolvedUser?.avatar ||
@@ -2295,7 +2447,7 @@ export function AmphoreusProvider({ children }) {
         unlockedTitles: [],
         equippedTitleId: '',
         favoriteGame: 'Amphoreus',
-        bio: 'Citizen of the Amphoreus Universe Discord realm.',
+        bio: 'Member aktif di komunitas Discord Amphoreus Universe.',
       };
 
       const patch = mutatorFn(base) || {};
@@ -2376,9 +2528,9 @@ export function AmphoreusProvider({ children }) {
           }
         } catch (err) {
           setLeaderboard(prevList);
-          const msg = err?.message || 'Gagal menyimpan data member ke MongoDB.';
+          const msg = err?.message || 'Gagal menyimpan data member ke server.';
           setDatabaseError(msg);
-          notify(`Gagal menyimpan ke MongoDB: ${msg}`, 'error');
+          notify(`Gagal menyimpan ke server: ${msg}`, 'error');
           throw err;
         }
       }
@@ -2396,23 +2548,32 @@ export function AmphoreusProvider({ children }) {
   );
 
   // ---------------- Title System Actions (GOD & Member) ----------------
+  const buildNormalizedTitle = useCallback(
+    (input, titleId, existing = null) => {
+      const cleanName = String(input?.name ?? existing?.name ?? '').trim();
+      const rawDesc = input?.description ?? existing?.description ?? '';
+      return {
+        id: titleId,
+        name: cleanName,
+        description: String(rawDesc).trim() || 'Dianugerahkan oleh Dewan GOD Amphoreus.',
+        rarity: input?.rarity || existing?.rarity || 'Oathbound',
+        category: input?.category || existing?.category || 'GOD Decree',
+        iconKey: input?.iconKey || existing?.iconKey || 'Award',
+        minReputation: Number(input?.minReputation ?? existing?.minReputation) || 0,
+        coinPrice: Math.max(0, Math.round(Number(input?.coinPrice ?? existing?.coinPrice) || 0)),
+        createdBy: existing?.createdBy || resolvedUser?.displayName || 'GOD Council',
+        createdAt: existing?.createdAt || new Date().toISOString(),
+      };
+    },
+    [resolvedUser?.displayName]
+  );
+
   const createTitle = useCallback(
     async (input) => {
       const cleanName = String(input.name || '').trim();
       if (!cleanName) return null;
       const id = `ttl-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36).slice(-4)}`;
-      const item = {
-        id,
-        name: cleanName,
-        description: String(input.description || '').trim() || 'Dianugerahkan oleh Dewan GOD Amphoreus.',
-        rarity: input.rarity || 'Oathbound',
-        category: input.category || 'GOD Decree',
-        iconKey: input.iconKey || 'Award',
-        minReputation: Number(input.minReputation) || 0,
-        coinPrice: Math.max(0, Math.round(Number(input.coinPrice) || 0)),
-        createdBy: resolvedUser?.displayName || 'GOD Council',
-        createdAt: new Date().toISOString(),
-      };
+      const item = buildNormalizedTitle(input, id);
       const next = [item, ...titles];
       setTitles(next);
       persistAndBroadcast({ titles: next });
@@ -2422,7 +2583,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setTitles(titles);
-          const msg = err?.message || 'Gagal menyimpan Title ke MongoDB.';
+          const msg = err?.message || 'Gagal menyimpan Title ke server.';
           setDatabaseError(msg);
           notify(`Gagal membuat Title: ${msg}`, 'error');
           return null;
@@ -2431,7 +2592,46 @@ export function AmphoreusProvider({ children }) {
       notify(`Title "${item.name}" berhasil dibuat oleh ${item.createdBy}.`, 'success');
       return item;
     },
-    [databaseEnabled, notify, persistAndBroadcast, resolvedUser, titles]
+    [buildNormalizedTitle, databaseEnabled, notify, persistAndBroadcast, titles]
+  );
+
+  const updateTitle = useCallback(
+    async (titleId, input) => {
+      const target = titles.find((t) => t.id === titleId);
+      if (!target) {
+        notify('Title tidak ditemukan untuk diedit.', 'error');
+        return false;
+      }
+      const cleanName = String(input?.name || '').trim();
+      if (!cleanName) {
+        notify('Nama Title tidak boleh kosong.', 'error');
+        return false;
+      }
+      const nextItem = {
+        ...buildNormalizedTitle(input, titleId, target),
+        updatedAt: new Date().toISOString(),
+        editedBy: resolvedUser?.displayName || 'GOD Council',
+      };
+      const prev = titles;
+      const next = titles.map((t) => (t.id === titleId ? nextItem : t));
+      setTitles(next);
+      persistAndBroadcast({ titles: next });
+      if (databaseEnabled) {
+        try {
+          await dbUpdateDoc('titles', titleId, nextItem);
+          setDatabaseError(null);
+        } catch (err) {
+          setTitles(prev);
+          const msg = err?.message || 'Gagal memperbarui Title di server.';
+          setDatabaseError(msg);
+          notify(`Gagal edit Title: ${msg}`, 'error');
+          return false;
+        }
+      }
+      notify(`Title "${nextItem.name}" berhasil diperbarui.`, 'success');
+      return true;
+    },
+    [buildNormalizedTitle, databaseEnabled, notify, persistAndBroadcast, resolvedUser?.displayName, titles]
   );
 
   const deleteTitle = useCallback(
@@ -2446,7 +2646,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setTitles(prev);
-          const msg = err?.message || 'Gagal menghapus Title di MongoDB.';
+          const msg = err?.message || 'Gagal menghapus Title di server.';
           setDatabaseError(msg);
           notify(`Gagal menghapus Title: ${msg}`, 'error');
           return false;
@@ -2528,7 +2728,7 @@ export function AmphoreusProvider({ children }) {
       const logItem = {
         id: `replog-${Date.now()}`,
         targetId: discordId,
-        targetName: updated.displayName || 'Citizen',
+        targetName: updated.displayName || 'Member',
         targetUsername: updated.username || '',
         delta,
         mode,
@@ -2548,7 +2748,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setReputationLogs(prevLogs);
-          const msg = err?.message || 'Gagal menyimpan log reputasi ke MongoDB.';
+          const msg = err?.message || 'Gagal menyimpan log reputasi ke server.';
           setDatabaseError(msg);
           notify(`Gagal mencatat riwayat reputasi: ${msg}`, 'error');
           throw err;
@@ -2775,7 +2975,7 @@ export function AmphoreusProvider({ children }) {
             setDatabaseError(null);
           } catch (err) {
             setAdventurers(prevAdvList);
-            const msg = err?.message || 'Gagal memperbarui status Rank di MongoDB.';
+            const msg = err?.message || 'Gagal memperbarui status Rank di server.';
             setDatabaseError(msg);
             notify(`Gagal menolak pengajuan Rank: ${msg}`, 'error');
             return false;
@@ -2816,7 +3016,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setAdventurers(prevAdvList);
-          const msg = err?.message || 'Gagal menyimpan promosi Rank ke MongoDB.';
+          const msg = err?.message || 'Gagal menyimpan promosi Rank ke server.';
           setDatabaseError(msg);
           notify(`Gagal verifikasi Rank: ${msg}`, 'error');
           return false;
@@ -2940,7 +3140,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setQuests(prev);
-          const msg = err?.message || 'Gagal menyimpan Quest ke MongoDB.';
+          const msg = err?.message || 'Gagal menyimpan Quest ke server.';
           setDatabaseError(msg);
           notify(`Gagal menyimpan Quest: ${msg}`, 'error');
           return false;
@@ -2980,7 +3180,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setQuests(prev);
-          const msg = err?.message || 'Gagal memperbarui Quest di MongoDB.';
+          const msg = err?.message || 'Gagal memperbarui Quest di server.';
           setDatabaseError(msg);
           notify(`Gagal edit Quest: ${msg}`, 'error');
           return false;
@@ -3004,7 +3204,7 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
         } catch (err) {
           setQuests(prev);
-          const msg = err?.message || 'Gagal menghapus Quest di MongoDB.';
+          const msg = err?.message || 'Gagal menghapus Quest di server.';
           setDatabaseError(msg);
           notify(`Gagal menghapus Quest: ${msg}`, 'error');
           return false;
@@ -3739,7 +3939,7 @@ export function AmphoreusProvider({ children }) {
       const tid = String(targetDiscordId || '').trim();
       const amount = Math.round(Number(rawAmount) || 0);
       if (!tid || tid === resolvedUser.discordId) {
-        notify('Pilih warga penerima lain yang valid.', 'error');
+        notify('Pilih member penerima lain yang valid.', 'error');
         return false;
       }
       if (amount < MIN_COIN_TRANSFER) {
@@ -3760,7 +3960,7 @@ export function AmphoreusProvider({ children }) {
         ? {
             discordId: tid,
             username: targetRec.username || String(targetRec.handle || '').replace(/^@/, '') || `citizen_${tid.slice(-4)}`,
-            displayName: targetRec.displayName || targetRec.name || 'Citizen',
+            displayName: targetRec.displayName || targetRec.name || 'Member',
             avatar: targetRec.avatar || '',
             tier: targetRec.tier || 'Mortal',
           }
@@ -3820,7 +4020,7 @@ export function AmphoreusProvider({ children }) {
       return {
         discordId: String(source.discordId || ''),
         username: String(source.username || ''),
-        displayName: String(source.displayName || source.username || 'Citizen'),
+        displayName: String(source.displayName || source.username || 'Member'),
         avatar: String(source.avatar || ''),
         tier: String(source.tier || 'Mortal'),
       };
@@ -3836,7 +4036,7 @@ export function AmphoreusProvider({ children }) {
       return {
         discordId: otherId,
         username: dirMatch?.username || stored.username || 'citizen',
-        displayName: dirMatch?.displayName || stored.displayName || stored.username || 'Citizen',
+        displayName: dirMatch?.displayName || stored.displayName || stored.username || 'Member',
         avatar: dirMatch?.avatar || stored.avatar || '',
         tier: dirMatch?.tier || stored.tier || 'Mortal',
         hasGodRole: Boolean(dirMatch?.hasGodRole),
@@ -3989,7 +4189,7 @@ export function AmphoreusProvider({ children }) {
         updatedAt: nowIso,
       };
       await upsertFriendshipState(nextDoc);
-      notify(`Permintaan pertemanan dikirim ke ${targetSnap?.displayName || 'Citizen'}.`, 'success');
+      notify(`Permintaan pertemanan dikirim ke ${targetSnap?.displayName || 'Member'}.`, 'success');
     },
     [
       buildProfileSnapshot,
@@ -4376,7 +4576,7 @@ export function AmphoreusProvider({ children }) {
         const counterpart = {
           discordId: otherId,
           username: dirMatch?.username || snap.username || 'citizen',
-          displayName: dirMatch?.displayName || snap.displayName || snap.username || 'Citizen',
+          displayName: dirMatch?.displayName || snap.displayName || snap.username || 'Member',
           avatar: dirMatch?.avatar || snap.avatar || '',
           tier: dirMatch?.tier || snap.tier || 'Mortal',
           hasGodRole: Boolean(dirMatch?.hasGodRole),
@@ -4786,14 +4986,14 @@ export function AmphoreusProvider({ children }) {
             senderAvatar: resolvedUser.avatar,
             senderTier: resolvedUser.tier,
             receiverId: targetId,
-            receiverName: targetUser.displayName || targetUser.username || 'Citizen',
+            receiverName: targetUser.displayName || targetUser.username || 'Member',
             previewText: cleanText.slice(0, 180),
             createdAt: nowIso,
           }).catch(() => {});
         }
         return { ok: true };
       } catch (err) {
-        const errMsg = err?.message || 'Pesan gagal terkirim ke MongoDB.';
+        const errMsg = err?.message || 'Pesan gagal terkirim ke server.';
         setChatMessages((prev) =>
           prev.map((m) =>
             m.id === localId ? { ...m, deliveryStatus: 'failed', errorReason: errMsg } : m
@@ -4947,7 +5147,7 @@ export function AmphoreusProvider({ children }) {
         } catch (err) {
           botConfigRef.current = latest;
           setBotConfig(latest);
-          const msg = err?.message || 'Gagal menyimpan Setting Bot ke MongoDB.';
+          const msg = err?.message || 'Gagal menyimpan Setting Bot ke server.';
           setDatabaseError(msg);
           notify(`Gagal menyimpan Setting Bot: ${msg}`, 'error');
           return false;
@@ -4992,7 +5192,7 @@ export function AmphoreusProvider({ children }) {
         notify(`Dispatched ${actionType} to Discord Bot.`, 'success');
         return true;
       } catch (err) {
-        const msg = err?.message || `Gagal mengirim perintah ${actionType} ke MongoDB.`;
+        const msg = err?.message || `Gagal mengirim perintah ${actionType} ke server.`;
         setDatabaseError(msg);
         notify(`Gagal mengirim ke bot: ${msg}`, 'error');
         return false;
@@ -5018,14 +5218,14 @@ export function AmphoreusProvider({ children }) {
       }
       return snap;
     } catch (err) {
-      notify(`Gagal mengambil snapshot MongoDB: ${err.message}`, 'error');
+      notify(`Gagal mengambil ringkasan data server: ${err.message}`, 'error');
       return null;
     }
   }, [databaseEnabled, notify]);
 
   const resetDbTelemetry = useCallback(async () => {
     if (!databaseEnabled) {
-      notify('Mode preview aktif — tidak ada metrik database MongoDB.', 'info');
+      notify('Mode lokal aktif, metrik database server belum tersedia.', 'info');
       return false;
     }
     try {
@@ -5037,30 +5237,68 @@ export function AmphoreusProvider({ children }) {
         updatedAt: new Date().toISOString(),
       });
       await refreshDbSnapshot();
-      notify('Statistik read & write MongoDB berhasil direset.', 'success');
+      notify('Statistik baca dan tulis database berhasil direset.', 'success');
       return true;
     } catch (err) {
-      notify(`Gagal mereset metrik MongoDB: ${err.message}`, 'error');
+      notify(`Gagal mereset statistik database: ${err.message}`, 'error');
       return false;
     }
   }, [databaseEnabled, notify, refreshDbSnapshot]);
 
+  const refreshSystemErrors = useCallback(async () => {
+    if (!databaseEnabled) {
+      setLocalErrorLogs(getLocalErrorsSnapshot());
+      return true;
+    }
+    try {
+      const doc = await dbGetDoc('system', 'errorLogs');
+      const nextEntries = Array.isArray(doc?.entries) ? doc.entries : [];
+      setRemoteErrorLogs(nextEntries);
+      setKnownRemoteErrors(nextEntries);
+      setErrorLogsUpdatedAt(doc?.updatedAt || new Date().toISOString());
+      return true;
+    } catch (err) {
+      notify(`Gagal menyegarkan log error: ${err.message}`, 'error');
+      return false;
+    }
+  }, [databaseEnabled, notify]);
+
+  const clearSystemErrors = useCallback(async () => {
+    clearLocalErrors();
+    setLocalErrorLogs([]);
+    setRemoteErrorLogs([]);
+    setKnownRemoteErrors([]);
+    if (!databaseEnabled) {
+      notify('Log error lokal berhasil dibersihkan.', 'info');
+      return true;
+    }
+    try {
+      await clearRemoteErrorLogs();
+      setErrorLogsUpdatedAt(new Date().toISOString());
+      notify('Seluruh log error sistem berhasil dibersihkan.', 'success');
+      return true;
+    } catch (err) {
+      notify(`Log lokal dibersihkan, namun gagal menghapus di server: ${err.message}`, 'error');
+      return false;
+    }
+  }, [databaseEnabled, notify]);
+
   const seedMongoFromPreview = useCallback(async () => {
     if (!databaseEnabled) {
-      notify('Set MONGODB_URI in Vercel Environment Variables or .env first.', 'info');
+      notify('Aktifkan koneksi server di environment (.env / Vercel) terlebih dahulu.', 'info');
       return;
     }
     try {
       await dbSetDoc('system', 'botConfig', INITIAL_BOT_CONFIG);
-      notify('Synchronized clean botConfig defaults to MongoDB without dummy items.', 'success');
+      notify('Pengaturan default bot berhasil disinkronkan ke server.', 'success');
     } catch (err) {
-      notify(`Failed to sync MongoDB config: ${err.message}`, 'error');
+      notify(`Gagal menyinkronkan pengaturan ke server: ${err.message}`, 'error');
     }
   }, [databaseEnabled, notify]);
 
   const resetPreviewData = useCallback(() => {
     if (databaseEnabled) {
-      notify('Live MongoDB mode aktif — semua data dibaca langsung dari MongoDB.', 'info');
+      notify('Mode Server Live aktif, semua data dibaca langsung dari server.', 'info');
       return;
     }
     setStaff([]);
@@ -5099,8 +5337,16 @@ export function AmphoreusProvider({ children }) {
       chatThreads: [],
       chatMessages: [],
     });
-    notify('Local cache dibersihkan — tidak ada data dummy.', 'info');
+    notify('Cache lokal dibersihkan tanpa menyisakan data contoh.', 'info');
   }, [databaseEnabled, notify]);
+
+  const exposedHydrationState = useMemo(
+    () => ({
+      ...hydrationState,
+      oauthReady: oauthSettled,
+    }),
+    [hydrationState, oauthSettled]
+  );
 
   const value = {
     // State
@@ -5159,11 +5405,15 @@ export function AmphoreusProvider({ children }) {
     clearDatabaseError: () => setDatabaseError(null),
     dbMetrics,
     dbSnapshot,
+    systemErrors,
+    errorLogsUpdatedAt,
+    refreshSystemErrors,
+    clearSystemErrors,
     clientDbStats: getClientDbStats(),
     refreshDbSnapshot,
     resetDbTelemetry,
     networkTelemetry,
-    hydrationState,
+    hydrationState: exposedHydrationState,
     networkSceneOpen,
     networkSceneCycle,
     dismissNetworkScene,
@@ -5256,6 +5506,7 @@ export function AmphoreusProvider({ children }) {
     deleteStaffMember,
     grantLeaderboardXp,
     createTitle,
+    updateTitle,
     deleteTitle,
     grantTitleToMember,
     revokeTitleFromMember,

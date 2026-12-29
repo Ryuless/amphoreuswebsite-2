@@ -342,9 +342,7 @@ export default function GamesConnectionPage() {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'flex-start' }}>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-              Klik baris citizen untuk melihat seluruh profil game mereka, atau daftarkan UID / Riot ID / Server IP
-              Anda dengan opsi server &amp; rank konkret in-game, LFP (Looking For Party), LFG (Looking For Guild),
-              Solo Play, dan mode Competitive/Fun via pop-up atau <code>/games link</code> di Discord.
+              Klik baris member untuk melihat profil game mereka, atau tautkan UID / Riot ID / Server IP kamu lengkap dengan server, rank, status LFP/LFG/Solo, dan mode Competitive/Fun lewat tombol di bawah atau <code>/games link</code> di Discord.
             </p>
             <button
               type="button"
@@ -358,7 +356,7 @@ export default function GamesConnectionPage() {
               }}
             >
               <Plus size={16} />
-              <span>Link Your Game UID</span>
+              <span>Tautkan Akun Game</span>
             </button>
           </div>
         </div>
@@ -443,12 +441,12 @@ export default function GamesConnectionPage() {
             <table className="ledger-table">
               <thead>
                 <tr>
-                  <th>Citizen</th>
+                  <th>Member</th>
                   <th>Game &amp; Region</th>
                   <th>ID / UID / Handle</th>
-                  <th>Char, Rank &amp; Notes</th>
+                  <th>Char, Rank &amp; Catatan</th>
                   <th>Status</th>
-                  <th>Action</th>
+                  <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -456,7 +454,7 @@ export default function GamesConnectionPage() {
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--ink-muted)' }}>
                       {gamesConnections.length === 0
-                        ? 'Belum ada data Game Connection realtime. Klik Link Your Game UID atau jalankan /games link di Discord.'
+                        ? 'Belum ada data Game Connection tersinkron. Klik Tautkan Akun Game atau jalankan /games link di Discord.'
                         : 'Tidak ada Game Connection yang cocok dengan filter pencarian.'}
                     </td>
                   </tr>

@@ -8,18 +8,18 @@ import TierBadge from './TierBadge';
 import { UserStatusDot } from './UserStatusDot';
 
 const STATIC_PAGES = [
-  { id: 'home', title: 'Home', subtitle: 'Orbital sanctuary and live realm chronicle' },
-  { id: 'galery', title: 'Galery', subtitle: 'Exhibition plates and community artworks' },
-  { id: 'games-connection', title: 'Games Connection', subtitle: 'Member UID directory and squad LFG' },
-  { id: 'leaderboard', title: 'Leaderboard', subtitle: 'Realtime XP and voice standings from Discord bot' },
-  { id: 'guild', title: 'Adventurer Guild', subtitle: 'Human registry, quests, rank F-SSS & reputation gates' },
-  { id: 'shop', title: 'Treasury Shop', subtitle: 'Tukar Coins untuk Scroll EXP, Wisdom Blessing, Frame & Title' },
-  { id: 'transfer', title: 'Transfer Coins', subtitle: 'Kirim Coins antar warga Discord & cek riwayat transfer' },
-  { id: 'staff', title: 'Staff (GOD Pantheon)', subtitle: 'Primodial, Titan, Olimpus, Demigod' },
-  { id: 'event', title: 'Event', subtitle: 'Tournaments, symposiums, and live countdown' },
-  { id: 'agenda', title: 'Agenda', subtitle: 'Weekly community schedule and voice channels' },
-  { id: 'annocement', title: 'Annocement', subtitle: 'Official GOD decrees and dispatches' },
-  { id: 'wiki', title: 'Wiki & Panduan', subtitle: 'Panduan lengkap server Discord, fitur website, bot & slash commands' },
+  { id: 'home', title: 'Home', subtitle: 'Halaman utama, pengumuman, & status server live' },
+  { id: 'galery', title: 'Galery', subtitle: 'Kumpulan karya visual & gambar dari member' },
+  { id: 'games-connection', title: 'Games Connection', subtitle: 'Daftar UID game member & cari teman mabar' },
+  { id: 'leaderboard', title: 'Leaderboard', subtitle: 'Papan peringkat XP chat, voice, dan level dari Discord' },
+  { id: 'guild', title: 'Adventurer Guild', subtitle: 'Pendaftaran member, quest harian, rank F-SSS & reputasi' },
+  { id: 'shop', title: 'Treasury Shop', subtitle: 'Tukar Coins untuk Scroll EXP, Buff XP, Kosmetik & Title' },
+  { id: 'transfer', title: 'Transfer Coins', subtitle: 'Kirim Coins antar member Discord & cek riwayat transfer' },
+  { id: 'staff', title: 'Dewan GOD', subtitle: 'Primodial, Titan, Olimpus, Demigod' },
+  { id: 'event', title: 'Event', subtitle: 'Turnamen, acara komunitas, dan jadwal mabar' },
+  { id: 'agenda', title: 'Agenda', subtitle: 'Jadwal kegiatan mingguan dan obrolan voice' },
+  { id: 'annocement', title: 'Annocement', subtitle: 'Pengumuman dan info resmi dari Dewan GOD' },
+  { id: 'wiki', title: 'Wiki & Panduan', subtitle: 'Panduan lengkap server Discord, fitur website, bot & commands' },
 ];
 
 export default function CommandPalette() {
@@ -61,10 +61,10 @@ export default function CommandPalette() {
     const q = query.trim().toLowerCase();
     const pages = [...STATIC_PAGES];
     if (currentUser) {
-      pages.push({ id: 'profile', title: 'Profile & Friendlist', subtitle: 'Profil Anda, friendlist, dan pencarian warga' });
+      pages.push({ id: 'profile', title: 'Profile & Friendlist', subtitle: 'Profil Anda, daftar teman, dan cari member lain' });
     }
     if (canAccessAdmin) {
-      pages.push({ id: 'admin', title: 'Admin Dashboard', subtitle: 'GOD Council Control Console' });
+      pages.push({ id: 'admin', title: 'Admin Dashboard', subtitle: 'Konsol Pengaturan Dewan GOD' });
     }
 
     const filtered = pages
@@ -176,8 +176,8 @@ export default function CommandPalette() {
         <div className="palette-filter-row">
           {[
             { id: 'all', label: 'Semua' },
-            { id: 'users', label: `Warga Amphoreus (${citizenDirectory.length})` },
-            { id: 'pages', label: 'Pages' },
+            { id: 'users', label: `Member Amphoreus (${citizenDirectory.length})` },
+            { id: 'pages', label: 'Halaman' },
             { id: 'archive', label: 'Event & Arsip' },
           ].map((tabItem) => (
             <button
@@ -197,9 +197,9 @@ export default function CommandPalette() {
               <div className="palette-group-head">
                 <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--accent-terracotta)' }}>
                   <Users size={12} aria-hidden="true" />
-                  <span>Warga Amphoreus ({citizenHits.length})</span>
+                  <span>Member Amphoreus ({citizenHits.length})</span>
                 </span>
-                <span className="mono palette-group-note">Profil warga &amp; tambah teman</span>
+                <span className="mono palette-group-note">Profil member &amp; tambah teman</span>
               </div>
 
               {citizenHits.map((citizen) => {
@@ -408,7 +408,7 @@ export default function CommandPalette() {
 
           {!showCitizens && !showPages && !showArchive && (
             <p style={{ padding: '24px 0', color: 'var(--ink-muted)', fontSize: '0.9rem', textAlign: 'center' }}>
-              Tidak ditemukan warga, halaman, atau arsip yang sesuai dengan pencarian tersebut.
+              Tidak ditemukan member, halaman, atau arsip yang sesuai dengan pencarian tersebut.
             </p>
           )}
         </div>

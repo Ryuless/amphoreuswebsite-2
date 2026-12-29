@@ -6,9 +6,9 @@ export const GOD_HIERARCHY = [
     name: 'Primodial',
     rank: 1,
     numeral: 'I',
-    designation: 'Apex Sovereign',
+    designation: 'Pendiri & Penjaga Utama',
     summary:
-      'Founders of the Amphoreus firmament. Guardians of realm doctrine, core infrastructure, and final council arbitration.',
+      'Pencipta dan penjaga utama Amphoreus Universe dan yang mengatur sistematis inti server.',
     accent: '#a46e26',
     accentDark: '#e2ac57',
     permissions: ['all', 'manage_gods', 'manage_system', 'publish_decree', 'moderate'],
@@ -18,9 +18,9 @@ export const GOD_HIERARCHY = [
     name: 'Titan',
     rank: 2,
     numeral: 'II',
-    designation: 'Pillar Wardens',
+    designation: 'Penggerak Ide & Aktivitas',
     summary:
-      'Architects of major campaigns, cross-game alliances, MongoDB telemetry, and realm-wide tournaments.',
+      'Pembuat ide dan aktivitas server Amphoreus Universe dan terhubung langsung dengan Primodial.',
     accent: '#b84b39',
     accentDark: '#e66e5e',
     permissions: ['manage_events', 'manage_agenda', 'publish_decree', 'manage_gallery', 'moderate'],
@@ -30,9 +30,9 @@ export const GOD_HIERARCHY = [
     name: 'Olimpus',
     rank: 3,
     numeral: 'III',
-    designation: 'Sanctum Curators',
+    designation: 'Penjaga & Hakim Peraturan',
     summary:
-      'Stewards of daily community rhythm, voice halls, lore archives, creative exhibitions, and member onboarding.',
+      'Penjaga, hakim, sekaligus penghukum seluruh pelanggaran peraturan Amphoreus Universe.',
     accent: '#1d7652',
     accentDark: '#48c78e',
     permissions: ['manage_events', 'manage_agenda', 'manage_gallery', 'moderate'],
@@ -42,9 +42,9 @@ export const GOD_HIERARCHY = [
     name: 'Demigod',
     rank: 4,
     numeral: 'IV',
-    designation: 'Heralds & Marshals',
+    designation: 'Pusat Informasi & Media',
     summary:
-      'Frontline moderators, co-op squad leads, and welcome heralds keeping voice channels lively and fair.',
+      'Pemegang seluruh informasi, media, dan terkoneksi langsung dengan para human.',
     accent: '#1e4e79',
     accentDark: '#6aa6e8',
     permissions: ['manage_gallery', 'manage_agenda'],
@@ -66,8 +66,8 @@ export function getTierMeta(tierName) {
       name: 'Mortal',
       rank: 5,
       numeral: 'V',
-      designation: 'Citizen of Amphoreus',
-      summary: 'Active community wanderer.',
+      designation: 'Member Amphoreus',
+      summary: 'Member aktif komunitas Amphoreus Universe.',
       accent: '#6E655B',
       accentDark: '#9C9385',
       permissions: [],
@@ -130,13 +130,13 @@ export const INITIAL_BOT_CONFIG = {
   welcomeMessageEnabled: true,
   welcomeBotMode: 'detect_and_tag',
   welcomeMessageTemplate:
-    'Welcome {user} to {server}! You are Citizen #{memberCount}. Account detected: {accountType}.',
+    'Selamat datang {user} di {server}! Kamu adalah Member ke-{memberCount}. Tipe akun: {accountType}.',
 
   // Goodbye Chat (Member Leave)
   goodbyeMessageEnabled: true,
   goodbyeBotMode: 'ignore_bots',
   goodbyeMessageTemplate:
-    '{username} ({accountType}) has departed from {server}. Remaining citizens: {memberCount}.',
+    '{username} ({accountType}) telah meninggalkan {server}. Tersisa {memberCount} member.',
 
   // Server Boost Highlight Chat
   boostHighlightEnabled: true,

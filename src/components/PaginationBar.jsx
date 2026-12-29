@@ -37,7 +37,7 @@ export default function PaginationBar({
   return (
     <div className="ledger-pagination">
       <span className="mono ledger-pagination-meta">
-        Menampilkan {startNum}–{endNum} dari {totalItems} {itemLabel} (Halaman {safePage} / {totalPages})
+        Menampilkan {startNum} s.d. {endNum} dari {totalItems} {itemLabel} (Halaman {safePage} / {totalPages})
       </span>
 
       {totalPages > 1 && (

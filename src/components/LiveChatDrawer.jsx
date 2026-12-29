@@ -130,7 +130,7 @@ export default function LiveChatDrawer() {
     return {
       discordId: activeChatTargetId,
       username: `citizen_${activeChatTargetId.slice(-4)}`,
-      displayName: `Citizen ${activeChatTargetId.slice(-4)}`,
+      displayName: `Member ${activeChatTargetId.slice(-4)}`,
       avatar: '',
       tier: 'Mortal',
     };
@@ -307,7 +307,7 @@ export default function LiveChatDrawer() {
             <Lock size={22} color="var(--accent-bronze)" style={{ margin: '0 auto 10px' }} />
             <h3 style={{ fontSize: '1.45rem' }}>Login Discord Diperlukan</h3>
             <p style={{ color: 'var(--ink-secondary)', marginTop: '8px', fontSize: '0.88rem' }}>
-              Masuk dengan akun Discord Anda untuk memulai Live Chat realtime dengan warga Amphoreus.
+              Masuk dengan akun Discord Anda untuk memulai Live Chat langsung dengan member Amphoreus.
             </p>
             <button
               type="button"
@@ -330,8 +330,8 @@ export default function LiveChatDrawer() {
                 <input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari percakapan atau warga..."
-                  aria-label="Cari percakapan atau nama warga"
+                  placeholder="Cari percakapan atau member..."
+                  aria-label="Cari percakapan atau nama member"
                 />
                 {searchQuery && (
                   <button
@@ -519,7 +519,7 @@ export default function LiveChatDrawer() {
 
                 {filteredThreads.length === 0 && directorySuggestions.length === 0 && (
                   <p style={{ fontSize: '0.82rem', color: 'var(--ink-muted)', padding: '20px 6px' }}>
-                    Tidak ada percakapan atau warga yang cocok dengan filter ini.
+                    Tidak ada percakapan atau member yang cocok dengan filter ini.
                   </p>
                 )}
               </div>
@@ -530,9 +530,9 @@ export default function LiveChatDrawer() {
               {!activeTarget ? (
                 <div className="live-chat-empty">
                   <MessageCircle size={28} color="var(--ink-muted)" />
-                  <h3 style={{ fontSize: '1.35rem', marginTop: '12px' }}>Pilih Warga untuk Chat</h3>
+                  <h3 style={{ fontSize: '1.35rem', marginTop: '12px' }}>Pilih Member untuk Chat</h3>
                   <p style={{ color: 'var(--ink-muted)', fontSize: '0.84rem', maxWidth: '34ch', marginTop: '6px', lineHeight: 1.6 }}>
-                    Pilih percakapan di daftar kiri atau cari nama warga Amphoreus untuk memulai obrolan realtime.
+                    Pilih percakapan di daftar kiri atau cari nama member Amphoreus untuk memulai obrolan langsung.
                   </p>
                 </div>
               ) : (

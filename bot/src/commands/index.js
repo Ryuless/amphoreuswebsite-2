@@ -187,7 +187,7 @@ export const commandDefinitions = [
         .setName('claim')
         .setDescription('Klaim seluruh hadiah Daily & Weekly Quest yang sudah selesai.')
         .addStringOption((opt) =>
-          opt.setName('quest_id').setDescription('ID quest spesifik (opsional — kosongkan untuk klaim semua yang siap)').setRequired(false)
+          opt.setName('quest_id').setDescription('ID quest spesifik (opsional, kosongkan untuk klaim semua yang siap)').setRequired(false)
         )
     )
     .addSubcommand((sub) =>
@@ -1272,7 +1272,7 @@ export async function handleSlashCommand(interaction) {
             const priceTxt = p.hasDiscount
               ? `~~${p.baseCost.toLocaleString()}~~ **${p.finalCost.toLocaleString()} Coins** (-${p.discountPct}%)`
               : `\`${p.finalCost.toLocaleString()} Coins\``;
-            return `◆ **${i.name}** · ${priceTxt} — ${i.summary}`;
+            return `◆ **${i.name}** · ${priceTxt} (${i.summary})`;
           })
           .join('\n');
 
@@ -1601,56 +1601,56 @@ export async function handleSlashCommand(interaction) {
       section: 'Command Codex',
       color: EMBED_COLORS.GOLD,
       title: 'Direktori Perintah Amphoreus Oracle',
-      description: 'Daftar seluruh slash command resmi Discord Bot yang terintegrasi secara langsung dengan MongoDB & Website.',
+      description: 'Daftar seluruh slash command resmi Discord Bot yang terintegrasi secara langsung dengan Server & Website.',
       fields: [
         {
           name: '◆ Utilitas & Informasi Server',
           value: [
-            '▸ `/ping` — Cek latency bot & status bridge',
-            '▸ `/help` — Tampilkan direktori command bot',
-            '▸ `/bot-info` — Versi bot, uptime, intents & statistik core',
-            '▸ `/server-info` — Statistik human, bot aktif, online & voice',
-            '▸ `/website [page]` — Tautan cepat ke halaman website',
-            '▸ `/avatar [member] [type]` — Unduh foto profil Discord HD',
+            '▸ `/ping`: Cek latency bot & status koneksi',
+            '▸ `/help`: Tampilkan direktori command bot',
+            '▸ `/bot-info`: Versi bot, uptime, intents & statistik core',
+            '▸ `/server-info`: Statistik human, bot aktif, online & voice',
+            '▸ `/website [page]`: Tautan cepat ke halaman website',
+            '▸ `/avatar [member] [type]`: Unduh foto profil Discord HD',
           ].join('\n'),
         },
         {
-          name: '◆ Aktivitas Citizen, Guild & Komunitas',
+          name: '◆ Aktivitas Member, Guild & Komunitas',
           value: [
-            '▸ `/daily` — Klaim bonus harian Coins & Reputasi Guild',
-            '▸ `/shop catalog|buy|buy-title` — Belanjakan Coins (XP, Boost, Frame, Title)',
-            '▸ `/transfer <member> <amount>` — Kirim Coins antar warga',
-            '▸ `/quest status|claim|auto-claim` — Progres, klaim & mode Auto-Claim Quest',
-            '▸ `/leaderboard [division]` — Klasemen Level, Chat, Voice & Total',
-            '▸ `/profile [member]` — Dossier lengkap, Title & ranking',
-            '▸ `/stats [member]` — Ringkasan cepat Level & perolehan XP',
-            '▸ `/guild register|status|info|request-rank` — Adventurer Guild',
-            '▸ `/title equip|list` — Pasang & lihat katalog Title profil',
-            '▸ `/reputation view [member]` — Cek skor Reputasi & akses',
-            '▸ `/games link|list` — Tautkan UID game (LFP/LFG/Solo/Style)',
-            '▸ `/god-council roster|tiers` — Daftar Dewan GOD & hirarki',
-            '▸ `/event list|rsvp` — Lihat event aktif & ikut RSVP',
-            '▸ `/agenda list` — Lihat jadwal kegiatan mingguan',
-            '▸ `/gallery create|latest` — Unggah & lihat karya Galery',
+            '▸ `/daily`: Klaim bonus harian Coins & Reputasi Guild',
+            '▸ `/shop catalog|buy|buy-title`: Belanjakan Coins (XP, Boost, Frame, Title)',
+            '▸ `/transfer <member> <amount>`: Kirim Coins antar member',
+            '▸ `/quest status|claim|auto-claim`: Progres, klaim & mode Auto-Claim Quest',
+            '▸ `/leaderboard [division]`: Klasemen Level, Chat, Voice & Total',
+            '▸ `/profile [member]`: Dossier lengkap, Title & ranking',
+            '▸ `/stats [member]`: Ringkasan cepat Level & perolehan XP',
+            '▸ `/guild register|status|info|request-rank`: Adventurer Guild',
+            '▸ `/title equip|list`: Pasang & lihat katalog Title profil',
+            '▸ `/reputation view [member]`: Cek skor Reputasi & akses',
+            '▸ `/games link|list`: Tautkan UID game (LFP/LFG/Solo/Style)',
+            '▸ `/god-council roster|tiers`: Daftar Dewan GOD & hirarki',
+            '▸ `/event list|rsvp`: Lihat event aktif & ikut RSVP',
+            '▸ `/agenda list`: Lihat jadwal kegiatan mingguan',
+            '▸ `/gallery create|latest`: Unggah & lihat karya Galery',
           ].join('\n'),
         },
         {
           name: '◆ Stewardship (GOD Roles Only)',
           value: [
-            '▸ `/announce create` — Publikasikan pengumuman (+Pin/Mention)',
-            '▸ `/event create` & `/agenda create` — Buat event & jadwal',
-            '▸ `/xp-manage grant` — Tambah/kurangi XP Chat/Voice/Total',
-            '▸ `/title create|grant` — Buat Title kustom & berikan ke citizen',
-            '▸ `/reputation commend|judge` — Beri penghargaan atau Judgement',
-            '▸ `/guild promote` — Verifikasi promosi Rank Human (F-SSS)',
+            '▸ `/announce create`: Publikasikan pengumuman (+Pin/Mention)',
+            '▸ `/event create` & `/agenda create`: Buat event & jadwal',
+            '▸ `/xp-manage grant`: Tambah/kurangi XP Chat/Voice/Total',
+            '▸ `/title create|grant`: Buat Title kustom & berikan ke member',
+            '▸ `/reputation commend|judge`: Beri penghargaan atau Judgement',
+            '▸ `/guild promote`: Verifikasi promosi Rank Human (F-SSS)',
           ].join('\n'),
         },
         {
           name: '◆ Infrastruktur & Pengaturan (Primodial & Titan)',
           value: [
-            '▸ `/server-connect` & `/server-disconnect` — Kontrol bridge',
-            '▸ `/server-sync` — Refresh paksa avatar, GOD & channel',
-            '▸ `/bot-settings view|set` — Lihat/ubah pengaturan bot live',
+            '▸ `/server-connect` & `/server-disconnect`: Kontrol koneksi',
+            '▸ `/server-sync`: Refresh paksa avatar, GOD & channel',
+            '▸ `/bot-settings view|set`: Lihat/ubah pengaturan bot live',
           ].join('\n'),
         },
       ],
@@ -1960,7 +1960,7 @@ export async function handleSlashCommand(interaction) {
         },
         {
           name: '▸ Posisi Peringkat',
-          value: `Total **${combinedIdx >= 0 ? `#${combinedIdx + 1}` : '—'}** ┃ Level **${levelIdx >= 0 ? `#${levelIdx + 1}` : '—'}** ┃ Chat **${chatIdx >= 0 ? `#${chatIdx + 1}` : '—'}** ┃ Voice **${voiceIdx >= 0 ? `#${voiceIdx + 1}` : '—'}**`,
+          value: `Total **${combinedIdx >= 0 ? `#${combinedIdx + 1}` : '--'}** ┃ Level **${levelIdx >= 0 ? `#${levelIdx + 1}` : '--'}** ┃ Chat **${chatIdx >= 0 ? `#${chatIdx + 1}` : '--'}** ┃ Voice **${voiceIdx >= 0 ? `#${voiceIdx + 1}` : '--'}**`,
           inline: false,
         },
         {
@@ -2695,7 +2695,7 @@ export async function handleSlashCommand(interaction) {
           ]
             .filter(Boolean)
             .join(' · ');
-          return `◆ **@${r.username}** — **${r.game}**\n• ID/UID: \`${r.uid}\` (${r.serverRegion || r.minecraftEdition || 'Global'})${extra ? ` ┃ ${extra}` : ''} ┃ \`${flags || 'Player'}\``;
+          return `◆ **@${r.username}** · **${r.game}**\n• ID/UID: \`${r.uid}\` (${r.serverRegion || r.minecraftEdition || 'Global'})${extra ? ` ┃ ${extra}` : ''} ┃ \`${flags || 'Player'}\``;
         })
         .join('\n\n');
 
@@ -2763,7 +2763,7 @@ export async function handleSlashCommand(interaction) {
     const tierFields = GOD_TIERS.map((tier) => {
       const list = allGods.filter((g) => g.tier === tier);
       const bodyLines = list.map(
-        (g) => `• **${g.name}** (\`${g.handle}\`) — ${g.hasGodRole ? 'GOD Role · ' : ''}${g.title || tier}`
+        (g) => `• **${g.name}** (\`${g.handle}\`) · ${g.hasGodRole ? 'GOD Role · ' : ''}${g.title || tier}`
       );
       let body = bodyLines.length ? bodyLines.join('\n') : '_Belum ada anggota terdaftar_';
       if (body.length > 980) {
@@ -3540,7 +3540,7 @@ export async function handleSlashCommand(interaction) {
         description: adv?.specialtyNote ? `> *${adv.specialtyNote}*` : undefined,
         fields: [
           { name: '▸ Ras & Class', value: adv ? `**${adv.guildRace || 'Human'}** · **${adv.guildClass}**` : 'Belum Terdaftar (`/guild register`)', inline: true },
-          { name: '▸ Verified Rank', value: adv ? `\`Rank ${adv.guildRank || 'F'}\`` : '—', inline: true },
+          { name: '▸ Verified Rank', value: adv ? `\`Rank ${adv.guildRank || 'F'}\`` : '--', inline: true },
           { name: '▸ Coins & Quests', value: `**${(lb.coins ?? 250).toLocaleString()}** Coins · **${adv?.questsCompleted || 0}** Quest`, inline: true },
           { name: '▸ Spektrum Reputasi', value: `${buildReputationSpectrum(rep)} **${getBotReputationLabel(rep)}**`, inline: false },
           { name: '▸ Akses Jalur', value: accessLine, inline: false },

@@ -21,7 +21,7 @@ export default function TitleChip({ title, compact = false }) {
     <span
       className={`title-chip mono ${compact ? 'is-compact' : ''}`}
       style={{ '--title-color': rarity.color, '--title-color-dark': rarity.colorDark }}
-      title={`${title.name} (${title.rarity}) — ${title.description}`}
+      title={`${title.name} (${title.rarity}): ${title.description}`}
     >
       <Icon size={compact ? 10 : 12} />
       <span>{title.name}</span>

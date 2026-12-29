@@ -22,7 +22,7 @@ export default function TelemetryDrawer() {
       className="scrim-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Live Discord and MongoDB Telemetry"
+      aria-label="Status Koneksi Bot Discord & Server"
       onClick={() => setTelemetryOpen(false)}
     >
       <aside className="side-drawer" onClick={(e) => e.stopPropagation()}>
@@ -30,10 +30,10 @@ export default function TelemetryDrawer() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <AmphoreusLogo size={34} showText={false} />
             <div>
-              <h2 style={{ fontSize: '1.9rem', lineHeight: 1 }}>Live Telemetry</h2>
+              <h2 style={{ fontSize: '1.8rem', lineHeight: 1.05 }}>Status Koneksi</h2>
             </div>
           </div>
-          <button type="button" onClick={() => setTelemetryOpen(false)} aria-label="Close drawer">
+          <button type="button" onClick={() => setTelemetryOpen(false)} aria-label="Tutup panel">
             <X size={20} color="var(--ink-secondary)" />
           </button>
         </div>
@@ -41,42 +41,42 @@ export default function TelemetryDrawer() {
         <div style={{ marginTop: '24px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--accent-laurel)' }}>
           <Radio size={16} />
           <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
-            {liveSyncSource === 'mongodb' ? 'MONGODB REALTIME STREAM ACTIVE' : 'LOCAL REALTIME PREVIEW ACTIVE'}
+            {liveSyncSource === 'mongodb' ? 'Terhubung ke Server · Live' : 'Mode Pratinjau Lokal'}
           </span>
         </div>
 
         <div className="stream-list" style={{ marginTop: '20px' }}>
           {[
-            ['Discord Bot', `${botStatus.botTag}`],
-            ['Bridge Status', botStatus.online ? 'ONLINE' : 'DISCONNECTED'],
-            ['WebSocket Latency', `${botStatus.pingMs} ms`],
-            ['Online Now', `${botStatus.onlineCount} Users${botStatus.presenceIntentActive === false ? ' (Est.)' : ''}`],
-            ['GOD Council Total', `${staff.length}`],
-            ['Total Humans (Discord)', `${botStatus.humanCount}`],
+            ['Bot Discord', `${botStatus.botTag}`],
+            ['Status Bot', botStatus.online ? 'Online' : 'Offline'],
+            ['Latensi Server', `${botStatus.pingMs} ms`],
+            ['Sedang Online', `${botStatus.onlineCount} Member${botStatus.presenceIntentActive === false ? ' (Perkiraan)' : ''}`],
+            ['Total Dewan GOD', `${staff.length}`],
+            ['Total Member (Discord)', `${botStatus.humanCount}`],
             [
-              'Discord Bots',
+              'Bot Discord',
               typeof botStatus.activeBotCount === 'number'
-                ? `${botStatus.activeBotCount} Active / ${botStatus.botCount} Total`
+                ? `${botStatus.activeBotCount} Aktif / ${botStatus.botCount} Total`
                 : `${botStatus.botCount} Total`,
             ],
             [
-              'Presence Tracking',
+              'Pelacakan Kehadiran',
               botStatus.presenceIntentActive
-                ? 'EXACT GATEWAY REALTIME'
-                : 'REST APPROX (Enable Presence Intent)',
+                ? 'Sinkron Langsung'
+                : 'Mode Perkiraan',
             ],
-            ['Total Discord Accounts', `${botStatus.memberCount}`],
-            ['Active in Voice', `${botStatus.voiceActiveCount}`],
-            ['Tracked Citizens', `${leaderboard.length}`],
-            ['Active Events', `${events.length}`],
-            ['Linked Game UIDs', `${gamesConnections.length}`],
+            ['Total Akun Discord', `${botStatus.memberCount}`],
+            ['Aktif di Voice', `${botStatus.voiceActiveCount}`],
+            ['Member Terdata', `${leaderboard.length}`],
+            ['Event Aktif', `${events.length}`],
+            ['Akun Game Terhubung', `${gamesConnections.length}`],
             [
-              'Client Network',
+              'Jaringan Pengguna',
               networkTelemetry
                 ? `${networkTelemetry.effectiveLabel} · ${networkTelemetry.downlinkLabel} · ${networkTelemetry.rttMs} ms`
-                : 'Calibrating...',
+                : 'Mengukur...',
             ],
-            ['Last Heartbeat', botStatus.lastHeartbeat ? new Date(botStatus.lastHeartbeat).toLocaleTimeString() : 'Menunggu...'],
+            ['Update Terakhir', botStatus.lastHeartbeat ? new Date(botStatus.lastHeartbeat).toLocaleTimeString() : 'Menunggu...'],
           ].map(([label, val]) => (
             <div
               key={label}
@@ -90,7 +90,7 @@ export default function TelemetryDrawer() {
         </div>
 
         <div style={{ marginTop: '26px' }}>
-          <span className="section-sublabel">Synced MongoDB Collections</span>
+          <span className="section-sublabel">Bagian Data Tersinkron</span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', marginTop: '12px' }} className="mono">
             {(botStatus.syncedCollections || []).map((col) => (
               <span key={col} style={{ fontSize: '0.76rem', borderBottom: '1px solid var(--rule-strong)', paddingBottom: '2px' }}>

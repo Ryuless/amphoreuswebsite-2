@@ -92,8 +92,7 @@ export default function GaleryPage() {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'flex-start' }}>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-              Borderless visual works synced from Discord <code>/gallery create</code>. Switch between masonry or
-              horizontal filmstrip, or click any artwork to inspect in keyboard-navigable lightbox mode.
+              Kumpulan karya member dari Discord lewat <code>/gallery create</code>. Pilih tampilan grid atau strip horizontal, lalu klik karya untuk memperbesar.
             </p>
             <button
               type="button"
@@ -107,7 +106,7 @@ export default function GaleryPage() {
               }}
             >
               <Plus size={16} />
-              <span>Submit Artwork</span>
+              <span>Unggah Karya</span>
             </button>
           </div>
         </div>
@@ -229,7 +228,7 @@ export default function GaleryPage() {
                         onKeyDown={(e) => e.key === 'Enter' && setSelectedId(plate.id)}
                         style={{ cursor: 'zoom-in' }}
                       >
-                        <img src={plate.imageUrl} alt={plate.title} loading="lazy" referrerPolicy="no-referrer" />
+                        <img src={plate.imageUrl} alt={plate.title} loading="eager" referrerPolicy="no-referrer" />
                       </div>
                       <div style={{ paddingTop: '14px', borderBottom: '1px solid var(--rule-hairline)', paddingBottom: '16px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px' }}>
@@ -361,13 +360,13 @@ export default function GaleryPage() {
             >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px' }}>
               <div>
-                <h2 style={{ fontSize: '2.1rem', lineHeight: 1.05 }}>Publish New Galery Plate</h2>
+                <h2 style={{ fontSize: '2.1rem', lineHeight: 1.05 }}>Unggah Karya Baru</h2>
               </div>
               <button
                 type="button"
                 className="icon-action"
                 onClick={() => setShowSubmit(false)}
-                aria-label="Close Publish New Galery Plate popup"
+                aria-label="Tutup popup unggah karya"
               >
                 <X size={18} />
               </button>
@@ -376,18 +375,18 @@ export default function GaleryPage() {
             <form onSubmit={handleSubmit} style={{ marginTop: '22px' }}>
               <div className="inline-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
                 <div className="field-stack">
-                  <label className="field-label" htmlFor="gal-title">Title</label>
+                  <label className="field-label" htmlFor="gal-title">Judul Karya</label>
                   <input
                     id="gal-title"
                     required
                     className="field-line"
                     value={form.title}
                     onChange={(e) => setForm({ ...form, title: e.target.value })}
-                    placeholder="Artwork title"
+                    placeholder="Judul karya"
                   />
                 </div>
                 <div className="field-stack">
-                  <label className="field-label" htmlFor="gal-cat">Category</label>
+                  <label className="field-label" htmlFor="gal-cat">Kategori</label>
                   <CustomSelect
                     id="gal-cat"
                     value={form.category}
@@ -396,13 +395,13 @@ export default function GaleryPage() {
                   />
                 </div>
                 <div className="field-stack" style={{ gridColumn: '1 / -1' }}>
-                  <label className="field-label" htmlFor="gal-cap">Caption</label>
+                  <label className="field-label" htmlFor="gal-cap">Keterangan</label>
                   <input
                     id="gal-cap"
                     className="field-line"
                     value={form.caption}
                     onChange={(e) => setForm({ ...form, caption: e.target.value })}
-                    placeholder="Short lore note"
+                    placeholder="Catatan singkat tentang karya ini"
                   />
                 </div>
               </div>
@@ -421,10 +420,10 @@ export default function GaleryPage() {
                 </span>
                 <div style={{ display: 'flex', gap: '12px' }}>
                   <button type="button" className="action-subtle" onClick={() => setShowSubmit(false)}>
-                    Cancel
+                    Batal
                   </button>
                   <button type="submit" className="action-primary">
-                    Publish Plate
+                    Terbitkan Karya
                   </button>
                 </div>
               </div>

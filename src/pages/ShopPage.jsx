@@ -251,7 +251,7 @@ export default function ShopPage() {
       title: first?.sectionTitle || 'Item Utilitas & Progresi',
       description:
         first?.sectionDesc ||
-        'Berbagai Scroll EXP, Blessing Discord XP, serta persembahan Reputasi — 5 item per halaman.',
+        'Berbagai Scroll EXP, Blessing Discord XP, serta persembahan Reputasi dengan tampilan 5 item per halaman.',
     };
   }, [itemPaging.slice]);
 
@@ -260,7 +260,7 @@ export default function ShopPage() {
       const themeInfo = COSMETIC_THEME_META[cosmeticThemeFilter];
       return {
         kicker: `Filter Tema · ${themeInfo?.label || cosmeticThemeFilter}`,
-        title: `Kosmetik Satuan — ${themeInfo?.label || 'Pilihan'}`,
+        title: `Kosmetik Satuan: ${themeInfo?.label || 'Pilihan'}`,
         description:
           cosmeticThemeFilter === 'non_animasi'
             ? 'Koleksi Non-Animasi berdiri terpisah (tidak masuk package) dengan harga jauh lebih terjangkau.'
@@ -284,8 +284,8 @@ export default function ShopPage() {
   const previewMember = useMemo(() => {
     const base = myLeaderboard ||
       currentUser || {
-        displayName: 'Amphoreus Citizen',
-        username: 'citizen',
+        displayName: 'Member Amphoreus',
+        username: 'member',
         tier: 'Mortal',
         xp: 2400,
         level: 3,
@@ -382,8 +382,8 @@ export default function ShopPage() {
     ? {
         ...(myLeaderboard ||
           currentUser || {
-            displayName: 'Amphoreus Citizen',
-            username: 'citizen',
+            displayName: 'Member Amphoreus',
+            username: 'member',
             tier: 'Mortal',
             xp: 2400,
             level: 3,
@@ -420,7 +420,7 @@ export default function ShopPage() {
           <div>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
               Tukarkan <strong>Amphoreus Coins</strong> dalam daftar terpisah antara <strong>Item Utilitas</strong>,{' '}
-              <strong>Kosmetik Package</strong> bertema (<em>Api, Galaksi, Soul</em> — lebih hemat dari beli satuan),
+              <strong>Kosmetik Package</strong> bertema <em>Api, Galaksi,</em> dan <em>Soul</em> yang lebih hemat daripada beli satuan,
               dan <strong>Kosmetik Satuan</strong> (<em>Beranimasi, Interaktif, hingga Non-Animasi terpisah</em>).
             </p>
             {promoBannerText && (
@@ -478,7 +478,7 @@ export default function ShopPage() {
                 <AnimatedNumber value={myCoins} />
               </div>
               <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '6px' }}>
-                Coins siap dibelanjakan · Sinkron MongoDB
+                Coins siap dibelanjakan · Tersinkron otomatis
               </div>
             </div>
 
@@ -976,7 +976,7 @@ export default function ShopPage() {
                   className={`cosmetic-stage-card cosmetic-drawer-preview cosmetic-drawer-clickable ${getDrawerThemeClass(previewMember)}`}
                   role="button"
                   tabIndex={0}
-                  aria-label="Klik untuk membuka pratinjau Citizen Drawer lebih detail"
+                  aria-label="Klik untuk membuka pratinjau Drawer Profil lebih detail"
                   onMouseMove={handleInteractiveBannerPointerMove}
                   onClick={() =>
                     openDetailedDrawerPreview(
@@ -998,7 +998,7 @@ export default function ShopPage() {
                   <BannerEffectLayer member={previewMember} surface="drawer" compact />
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px', flexWrap: 'wrap' }}>
                     <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
-                      PRATINJAU CITIZEN DRAWER
+                      PRATINJAU DRAWER PROFIL
                     </span>
                     <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-bronze)', fontWeight: 700 }}>
                       {previewOverride.drawer_theme ? 'MODE PRATINJAU · ' : ''}Klik Detail &rarr;
@@ -1560,7 +1560,7 @@ export default function ShopPage() {
                   className={`cosmetic-stage-card cosmetic-drawer-preview cosmetic-drawer-clickable ${getDrawerThemeClass(inspectedPkgPreviewMember)}`}
                   role="button"
                   tabIndex={0}
-                  aria-label="Klik untuk membuka pratinjau Citizen Drawer package secara penuh"
+                  aria-label="Klik untuk membuka pratinjau Drawer Profil package secara penuh"
                   onMouseMove={handleInteractiveBannerPointerMove}
                   onClick={() =>
                     openDetailedDrawerPreview(inspectedPkgPreviewMember, inspectedPackage.name)
@@ -1576,7 +1576,7 @@ export default function ShopPage() {
                   <BannerEffectLayer member={inspectedPkgPreviewMember} surface="drawer" compact />
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
                     <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--ink-muted)' }}>
-                      PRATINJAU CITIZEN DRAWER
+                      PRATINJAU DRAWER PROFIL
                     </span>
                     <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-bronze)', fontWeight: 700 }}>
                       Klik Detail &rarr;
@@ -1593,7 +1593,7 @@ export default function ShopPage() {
                         {inspectedPkgPreviewMember.displayName}
                       </strong>
                       <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
-                        Panel Detail Warga · {(inspectedPkgPreviewMember.xp || 2400).toLocaleString()} XP
+                        Panel Detail Member · {(inspectedPkgPreviewMember.xp || 2400).toLocaleString()} XP
                       </span>
                     </div>
                   </div>
@@ -1840,7 +1840,7 @@ export default function ShopPage() {
             className="scrim-backdrop is-preview-drawer"
             role="dialog"
             aria-modal="true"
-            aria-label="Pratinjau Penuh Citizen Drawer"
+            aria-label="Pratinjau Penuh Drawer Profil"
             onClick={() => setDetailDrawerTarget(null)}
           >
             <CitizenDrawerContent

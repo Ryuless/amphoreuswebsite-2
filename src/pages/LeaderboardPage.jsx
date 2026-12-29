@@ -144,8 +144,8 @@ export default function LeaderboardPage() {
           </div>
           <div>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-              Divided into four live divisions: <strong>Chat</strong>, <strong>Voice</strong>,{' '}
-              <strong>Chat &amp; Voice</strong>, and <strong>Level</strong>. Avatars, levels, message counts, and voice duration sync directly from Discord.
+              Terbagi dalam empat kategori klasemen: <strong>Chat</strong>, <strong>Voice</strong>,{' '}
+              <strong>Chat &amp; Voice</strong>, dan <strong>Level</strong>. Foto profil, level, jumlah pesan, dan durasi voice tersinkron langsung dari Discord.
             </p>
           </div>
         </div>
@@ -224,7 +224,7 @@ export default function LeaderboardPage() {
                   <div className="mono standing-metric">
                     {formatMetricValue(member)}
                   </div>
-                  <span className="action-subtle standing-inspect">Inspect</span>
+                  <span className="action-subtle standing-inspect">Lihat</span>
                 </article>
               </Reveal>
               );
@@ -263,26 +263,26 @@ export default function LeaderboardPage() {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Search citizen, order, or game..."
+                placeholder="Cari member, tingkat, atau game..."
               />
             </div>
           </div>
 
           <div className="ledger-table-wrap desktop-ledger-only">
-            <div className="ledger-grid-table" role="table" aria-label="Citizen leaderboard">
+            <div className="ledger-grid-table" role="table" aria-label="Leaderboard member">
               <div role="rowgroup">
                 <div role="row" className="ledger-grid-head">
-                  <div role="columnheader">Rank</div>
-                  <div role="columnheader">Citizen</div>
-                  <div role="columnheader">Order</div>
+                  <div role="columnheader">Peringkat</div>
+                  <div role="columnheader">Member</div>
+                  <div role="columnheader">Tingkat</div>
                   <div role="columnheader">Level</div>
                   <div role="columnheader">
-                    {mode === 'chat' ? 'Chat XP' : mode === 'voice' ? 'Voice XP' : mode === 'level' ? 'Level Progress' : 'Chat & Voice XP'}
+                    {mode === 'chat' ? 'Chat XP' : mode === 'voice' ? 'Voice XP' : mode === 'level' ? 'Progres Level' : 'Chat & Voice XP'}
                   </div>
-                  <div role="columnheader">Messages</div>
-                  <div role="columnheader">Voice Time</div>
+                  <div role="columnheader">Pesan</div>
+                  <div role="columnheader">Waktu Voice</div>
                   <div role="columnheader">Streak</div>
-                  <div role="columnheader">Primary Game</div>
+                  <div role="columnheader">Game Utama</div>
                 </div>
               </div>
               <div role="rowgroup" className="ledger-grid-body">
@@ -291,7 +291,7 @@ export default function LeaderboardPage() {
                     role="row"
                     style={{ textAlign: 'center', padding: '32px 12px', color: 'var(--ink-muted)' }}
                   >
-                    <div role="cell">Tidak ada user yang cocok dengan filter ini.</div>
+                    <div role="cell">Tidak ada member yang cocok dengan filter ini.</div>
                   </div>
                 ) : (
                   paginated.map((m) => {

@@ -139,8 +139,7 @@ export default function TransferPage() {
           </div>
           <div>
             <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-              Kirimkan <strong>Amphoreus Coins</strong> antar warga server secara langsung dan realtime ke
-              MongoDB. Minimal pengiriman <strong>{MIN_COIN_TRANSFER} Coins</strong> per transaksi.
+              Kirimkan <strong>Amphoreus Coins</strong> antar member server secara langsung dan otomatis. Minimal pengiriman <strong>{MIN_COIN_TRANSFER} Coins</strong> per transaksi.
             </p>
             {currentUser ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '14px' }}>
@@ -186,18 +185,18 @@ export default function TransferPage() {
           {/* Left: Form */}
           <div>
             <div style={{ marginBottom: '18px' }}>
-              <h2 className="section-title">Kirim Coins ke Warga</h2>
+              <h2 className="section-title">Kirim Coins ke Member</h2>
             </div>
 
             <form onSubmit={handleSubmit}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                 <div className="field-stack">
-                  <label className="field-label" htmlFor="transfer-recipient">Warga Penerima</label>
+                  <label className="field-label" htmlFor="transfer-recipient">Member Penerima</label>
                   <CustomSelect
                     id="transfer-recipient"
                     value={activeRecipientId}
                     onChange={setGiftTargetId}
-                    placeholder={recipientOptions.length === 0 ? 'Belum ada warga lain tersedia...' : 'Pilih warga penerima...'}
+                    placeholder={recipientOptions.length === 0 ? 'Belum ada member lain tersedia...' : 'Pilih member penerima...'}
                     options={recipientOptions}
                   />
                 </div>
@@ -371,7 +370,7 @@ export default function TransferPage() {
               </div>
             ) : (
               <p style={{ color: 'var(--ink-muted)', padding: '16px 0' }}>
-                Belum ada warga lain yang tersedia di daftar leaderboard saat ini.
+                Belum ada member lain yang tersedia di daftar leaderboard saat ini.
               </p>
             )}
           </div>
@@ -418,7 +417,7 @@ export default function TransferPage() {
 
             {filteredDirectory.length === 0 ? (
               <p style={{ color: 'var(--ink-muted)', padding: '14px 0', fontSize: '0.88rem' }}>
-                Tidak ada warga yang cocok dengan pencarian Anda.
+                Tidak ada member yang cocok dengan pencarian Anda.
               </p>
             ) : (
               <div className="stream-list">
@@ -489,7 +488,7 @@ export default function TransferPage() {
                   >
                     <div style={{ minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <strong>{item.actor || 'Citizen'}</strong>
+                        <strong>{item.actor || 'Member'}</strong>
                         {item.time && (
                           <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
                             {item.time}

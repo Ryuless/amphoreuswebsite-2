@@ -9,7 +9,7 @@ const CATEGORIES = ['All', 'Tournament', 'Symposium', 'Exhibition'];
 
 function formatEventDate(iso) {
   try {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat('id-ID', {
       weekday: 'short',
       day: '2-digit',
       month: 'short',
@@ -31,13 +31,13 @@ function useLiveCountdown(targetIso) {
 
   if (!targetIso) return 'LIVE';
   const diff = new Date(targetIso).getTime() - now;
-  if (Number.isNaN(diff) || diff <= 0) return 'LIVE NOW';
+  if (Number.isNaN(diff) || diff <= 0) return 'SEDANG BERLANGSUNG';
 
   const days = Math.floor(diff / 86400000);
   const hours = Math.floor((diff % 86400000) / 3600000);
   const mins = Math.floor((diff % 3600000) / 60000);
   const secs = Math.floor((diff % 60000) / 1000);
-  return `${days}d ${String(hours).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+  return `${days}h ${String(hours).padStart(2, '0')}j ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}d`;
 }
 
 export default function EventPage() {
@@ -62,8 +62,7 @@ export default function EventPage() {
             <h1 className="page-title">Event</h1>
           </div>
           <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-            Created from Discord via <code>/event create</code> or the GOD Admin Dashboard. Join any roster with
-            one click and inspect participants live.
+            Event dan turnamen komunitas dari <code>/event create</code> di Discord atau Admin Dashboard. Daftar ikut event dengan satu klik dan lihat daftar pesertanya secara langsung.
           </p>
         </div>
       </section>
@@ -79,7 +78,7 @@ export default function EventPage() {
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--accent-laurel)' }}>
-                    {featured.status === 'live' ? 'ACTIVE SESSION' : `STARTS IN ${countdown}`}
+                    {featured.status === 'live' ? 'SEDANG BERLANGSUNG' : countdown === 'SEDANG BERLANGSUNG' ? 'SEDANG BERLANGSUNG' : `MULAI DALAM ${countdown}`}
                   </span>
                   {featured.updatedAt && (
                     <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--accent-laurel)' }}>
@@ -112,7 +111,7 @@ export default function EventPage() {
 
                 {featured.reward && (
                   <div className="mono" style={{ fontSize: '0.78rem', color: 'var(--accent-bronze)', fontWeight: 600, marginTop: '12px' }}>
-                    REWARD: {featured.reward}
+                    Hadiah: {featured.reward}
                   </div>
                 )}
 
@@ -128,10 +127,10 @@ export default function EventPage() {
                         {joined ? (
                           <>
                             <Check size={15} />
-                            <span>Joined (Cancel RSVP)</span>
+                            <span>Terdaftar (Batal Ikut)</span>
                           </>
                         ) : (
-                          <span>RSVP via Discord</span>
+                          <span>Daftar Ikut Event</span>
                         )}
                       </button>
                     );
@@ -142,7 +141,7 @@ export default function EventPage() {
                     className="action-outline"
                     onClick={() => setShowRosterId(showRosterId === featured.id ? null : featured.id)}
                   >
-                    <span>Inspect Roster ({(featured.attendees || []).length})</span>
+                    <span>Lihat Peserta ({(featured.attendees || []).length})</span>
                     <ChevronDown
                       size={15}
                       style={{
@@ -157,7 +156,7 @@ export default function EventPage() {
                   <div className="accordion-inner">
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '16px' }} className="mono">
                       {(featured.attendees || []).length === 0 ? (
-                        <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>No RSVPs yet.</span>
+                        <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>Belum ada peserta yang mendaftar.</span>
                       ) : (
                         featured.attendees.map((u) => (
                           <span key={u} style={{ fontSize: '0.78rem', borderBottom: '1px solid var(--rule-strong)', paddingBottom: '2px' }}>
@@ -185,12 +184,12 @@ export default function EventPage() {
                   className={`tab-btn ${filter === cat ? 'active' : ''}`}
                   onClick={() => setFilter(cat)}
                 >
-                  {cat}
+                  {cat === 'All' ? 'Semua' : cat}
                 </button>
               ))}
             </div>
             <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-              {filtered.length} SCHEDULED EVENTS
+              {filtered.length} Event Terjadwal
             </span>
           </div>
 
@@ -246,7 +245,7 @@ export default function EventPage() {
                           className="mono"
                           style={{ textAlign: 'left', fontSize: '0.74rem', color: 'var(--accent-cobalt)', fontWeight: 600 }}
                         >
-                          {(evt.attendees || []).length} / {evt.maxParticipants} Participants
+                          {(evt.attendees || []).length} / {evt.maxParticipants} Peserta
                         </button>
                       </div>
 
@@ -255,7 +254,7 @@ export default function EventPage() {
                         className={joined ? 'action-outline' : 'action-primary'}
                         onClick={() => toggleEventRsvp(evt.id)}
                       >
-                        {joined ? 'Joined' : 'RSVP'}
+                        {joined ? 'Terdaftar' : 'Ikut Event'}
                       </button>
                     </div>
 
