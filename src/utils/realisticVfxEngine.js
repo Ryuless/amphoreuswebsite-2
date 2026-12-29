@@ -46,9 +46,8 @@ uniform float u_compact;
 uniform float u_aspect;
 
 float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+  vec2 wp = mod(p, 256.0);
+  return fract(sin(dot(wp, vec2(127.1, 311.7))) * 43758.5453123);
 }
 
 float vnoise(vec2 p) {
@@ -66,9 +65,9 @@ float fbm(vec2 p) {
   float v = 0.0;
   float a = 0.5;
   mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 4; i++) {
     v += a * vnoise(p);
-    p = rot * p * 2.03 + vec2(17.1, 31.7);
+    p = rot * p * 2.02 + vec2(7.1, 13.7);
     a *= 0.5;
   }
   return v;
@@ -80,7 +79,7 @@ float fbm3(vec2 p) {
   mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
   for (int i = 0; i < 3; i++) {
     v += a * vnoise(p);
-    p = rot * p * 2.07 + vec2(11.3, 23.9);
+    p = rot * p * 2.04 + vec2(5.3, 11.9);
     a *= 0.5;
   }
   return v;
@@ -184,84 +183,88 @@ vec4 renderApiBanner(vec2 uv) {
 // MODE 1: WEBB / HUBBLE INCLINED SPIRAL GALAXY & DUST LANES
 // ============================================================
 vec4 renderGalaksiBanner(vec2 uv) {
-  float t = u_time + u_seed * 27.1;
+  float t = mod(u_time + u_seed * 17.3, 628.3185);
   vec2 mp = vec2(u_mouse.x, 1.0 - u_mouse.y);
-  vec2 parallax = (mp - 0.5) * u_hover * 0.055;
+  vec2 parallax = (mp - 0.5) * u_hover * 0.045;
 
-  // Anchor galactic nucleus cleanly on right half to frame citizen name/avatar on left
-  vec2 center = mix(vec2(0.74, 0.50), vec2(0.66, 0.50), u_compact) + parallax * 0.5;
+  // Position galaxy core balanced right-of-center so left names & right metrics stay crisp
+  vec2 center = mix(vec2(0.73, 0.50), vec2(0.56, 0.52), u_compact) + parallax * 0.45;
   vec2 d = vec2((uv.x - center.x) * u_aspect, uv.y - center.y);
 
-  // Subtle 3D tilt plane modulated slightly by pointer parallax
-  float tiltAngle = -0.34 + parallax.y * 0.8;
+  // Perspective scale calibrated to keep spiral arms lush & un-squished on wide leaderboard rows
+  float scaleDisk = mix(1.0, 0.82, u_compact);
+  d /= scaleDisk;
+
+  float tiltAngle = -0.30 + parallax.y * 0.55;
   float cs = cos(tiltAngle);
   float sn = sin(tiltAngle);
   vec2 dp = mat2(cs, -sn, sn, cs) * d;
-  dp.y *= mix(2.25, 2.05, u_compact); // elliptical foreshortening of inclined disk
+  dp.y *= mix(1.95, 1.75, u_compact);
 
   float r = length(dp);
   float ang = atan(dp.y, dp.x);
 
-  // Differential Keplerian rotation: inner disk rotates faster than outer spiral arms
-  float keplerSpeed = 0.08 + 0.085 / (r + 0.28);
-  float twist = log(max(r, 0.025)) * 2.85 - t * keplerSpeed + ang * 2.0;
+  // Rotate nebula coordinate field smoothly in Euclidean 2D space (eliminates cos/log folding moire)
+  float rotAng = -t * 0.075 + 0.55 / (r + 0.42);
+  float rc = cos(rotAng);
+  float rs = sin(rotAng);
+  vec2 smoothDiskUv = mat2(rc, -rs, rs, rc) * dp;
 
-  // Sample domain-warped cosmic gas & star-forming clouds in spiral frame
-  vec2 diskSample = vec2(cos(twist), sin(twist)) * (r * 1.45) + dp * 1.85;
-  float nGas = fbm(diskSample + vec2(t * 0.03, -t * 0.02));
-  float nSub = fbm3(diskSample * 2.8 - vec2(nGas * 1.2));
+  float nGas = fbm3(smoothDiskUv * 2.15 + vec2(t * 0.018, -t * 0.014));
+  float nDetail = fbm3(smoothDiskUv * 4.10 - vec2(nGas * 0.65, t * 0.012));
 
-  // Two primary spiral arms + harmonic spur branches
-  float armWave = 0.5 + 0.5 * cos(twist + (nGas - 0.5) * 2.25);
-  float spurWave = 0.5 + 0.5 * cos(twist * 2.0 - 1.3 + nSub * 1.9);
-  float armDensity = pow(armWave, 2.35) * 0.78 + pow(spurWave, 3.2) * 0.34;
+  // Continuous logarithmic spiral arms modulated by smooth organic clouds
+  float phaseTwist = log(max(r, 0.035)) * 2.35 - t * 0.11 + ang * 2.0 + (nGas - 0.5) * 1.45;
+  float armWave = 0.5 + 0.5 * cos(phaseTwist);
+  float spurWave = 0.5 + 0.5 * cos(phaseTwist * 2.0 - 1.1 + (nDetail - 0.5) * 1.2);
+  float armDensity = pow(armWave, 2.2) * 0.72 + pow(spurWave, 3.0) * 0.26;
 
-  // Radial disk falloff & realistic central bulge
-  float diskExtent = mix(0.88, 0.74, u_compact);
-  float radialFade = exp(-r * (1.85 / diskExtent)) * smoothstep(diskExtent * 1.45, 0.05, r);
-  float bulge = exp(-r * r * mix(26.0, 32.0, u_compact)) * 1.65;
-  float corePinpoint = exp(-r * r * 185.0) * 1.85;
+  // Radial disk falloff & soft golden core without blinding white hotspots behind text
+  float diskExtent = mix(1.05, 0.92, u_compact);
+  float radialFade = exp(-r * (1.65 / diskExtent)) * smoothstep(diskExtent * 1.6, 0.04, r);
+  float bulge = exp(-r * r * mix(16.0, 20.0, u_compact)) * 0.88;
+  float corePinpoint = exp(-r * r * 95.0) * 0.75;
 
-  // Dark cosmic dust absorption filaments along inner concave arm ridges
-  float dustField = fbm(diskSample * 3.4 + vec2(2.1, -1.7) + vec2(nGas * 0.9));
-  float dustFilament = smoothstep(0.46, 0.78, dustField) * smoothstep(0.06, 0.42, r) * radialFade;
+  // Subtle dark cosmic dust absorption lanes along concave inner arm edges
+  float innerDustWave = 0.5 + 0.5 * sin(phaseTwist + 0.42);
+  float dustMask = pow(innerDustWave, 2.4) * smoothstep(0.32, 0.74, nDetail) * smoothstep(0.08, 0.42, r) * radialFade;
 
-  // Astrophysical color regions (not flat cyan/purple neon!)
-  vec3 voidBg = vec3(0.014, 0.018, 0.034);
-  // Outer faint cosmic dust clouds across whole backdrop
-  vec2 bgP = vec2((uv.x - 0.5) * u_aspect, uv.y) * 1.9 + parallax * 0.8;
-  float bgNebula = fbm(bgP + vec2(t * 0.015, 0.0));
-  vec3 bgHaze = mix(vec3(0.018, 0.024, 0.055), vec3(0.055, 0.042, 0.098), smoothstep(0.32, 0.85, bgNebula));
+  // Deep cosmic sky & subtle outer ambient haze
+  vec3 voidBg = vec3(0.014, 0.018, 0.036);
+  vec2 bgUv = vec2((uv.x - 0.5) * u_aspect, uv.y) * 1.15 + parallax * 0.5;
+  float bgNebula = fbm3(bgUv + vec2(t * 0.01, 0.0));
+  vec3 bgHaze = mix(vec3(0.016, 0.024, 0.054), vec3(0.048, 0.038, 0.092), smoothstep(0.28, 0.82, bgNebula));
 
-  // Stellar population colors: old golden bulge -> young blue OB arms -> H-alpha ionized rose knots
-  vec3 oldBulgeCol = vec3(1.15, 0.88, 0.62);
-  vec3 youngArmCol = vec3(0.45, 0.68, 1.15);
-  vec3 hAlphaKnotCol = vec3(0.95, 0.34, 0.52);
-  vec3 oiiiTraceCol = vec3(0.32, 0.78, 0.88);
+  // Stellar emission palette: warm gold bulge -> cobalt/sapphire arms -> soft rose H-alpha knots
+  vec3 oldBulgeCol = vec3(1.05, 0.84, 0.58);
+  vec3 youngArmCol = vec3(0.38, 0.62, 1.08);
+  vec3 hAlphaKnotCol = vec3(0.88, 0.34, 0.56);
+  vec3 oiiiTraceCol = vec3(0.28, 0.72, 0.86);
 
-  float hKnotMask = pow(smoothstep(0.56, 0.86, nSub), 2.0) * armDensity * radialFade;
-  vec3 armCol = mix(youngArmCol, oiiiTraceCol, smoothstep(0.4, 0.78, nGas) * 0.48);
-  armCol = mix(armCol, hAlphaKnotCol, clamp(hKnotMask * 1.9, 0.0, 0.62));
+  float hKnotMask = pow(smoothstep(0.55, 0.85, nDetail), 2.0) * armDensity * radialFade;
+  vec3 armCol = mix(youngArmCol, oiiiTraceCol, smoothstep(0.38, 0.76, nGas) * 0.45);
+  armCol = mix(armCol, hAlphaKnotCol, clamp(hKnotMask * 1.65, 0.0, 0.55));
 
   vec3 galaxyLight =
-    armCol * armDensity * radialFade * (0.72 + 0.65 * nGas) * 1.25 +
-    oldBulgeCol * (bulge * 0.85 + corePinpoint);
+    armCol * armDensity * radialFade * (0.68 + 0.58 * nGas) * 1.05 +
+    oldBulgeCol * (bulge * 0.72 + corePinpoint * (1.0 - 0.35 * u_compact));
 
-  // Dust lanes physically obscure starlight leaving dark rust/soot silhouettes
-  galaxyLight *= (1.0 - dustFilament * 0.78);
-  galaxyLight += vec3(0.18, 0.08, 0.04) * dustFilament * 0.16;
+  // Attenuate starlight along dark interstellar dust lanes cleanly
+  galaxyLight *= (1.0 - dustMask * 0.68);
+  galaxyLight += vec3(0.14, 0.06, 0.03) * dustMask * 0.14;
 
-  // Interactive subtle gravitational lensing shimmer around cursor
+  // Interactive gravitational lensing shimmer near pointer
   float distCursor = length(vec2((uv.x - mp.x) * u_aspect, uv.y - mp.y));
-  float lensHalo = exp(-abs(distCursor - 0.12) * 32.0) * u_hover * 0.24
-                 + exp(-distCursor * 6.0) * u_hover * 0.16;
-  vec3 lensTint = vec3(0.55, 0.78, 1.15) * lensHalo;
+  float lensHalo = exp(-abs(distCursor - 0.11) * 30.0) * u_hover * 0.22
+                 + exp(-distCursor * 6.0) * u_hover * 0.14;
+  vec3 lensTint = vec3(0.50, 0.74, 1.10) * lensHalo;
 
   vec3 col = voidBg + bgHaze * 0.42 + galaxyLight + lensTint;
 
-  // Protect text legibility on left 45%
-  float leftShade = smoothstep(0.52, 0.0, uv.x) * (1.0 - 0.3 * u_compact);
-  col = mix(col, voidBg + bgHaze * 0.25, leftShade * 0.42);
+  // Keep left typography zone & compact row metrics crisply readable
+  float leftShade = smoothstep(0.46, 0.0, uv.x) * (1.0 - 0.25 * u_compact);
+  float compactSoften = u_compact * 0.18;
+  col = mix(col, voidBg + bgHaze * 0.32, clamp(leftShade * 0.45 + compactSoften, 0.0, 0.62));
 
   return vec4(acesFilmic(col), 0.97);
 }
@@ -371,9 +374,12 @@ vec4 renderAvatarRing(vec2 uv, int themeMode) {
 
     float photonRing = exp(-pow((r - 0.598) / 0.020, 2.0)) * 1.35;
     float diskGlow = exp(-pow((dr - 0.76) / 0.155, 2.0));
-    float diskTwist = log(max(dr, 0.05)) * 4.0 - t * 1.15 + da * 2.0;
-    float gas = fbm(vec2(cos(diskTwist), sin(diskTwist)) * (dr * 2.4) + diskP * 2.1);
-    float dust = smoothstep(0.48, 0.78, fbm3(diskP * 5.0 + vec2(t * 0.25)));
+    float ringRot = -t * 0.65 + 0.5 / (dr + 0.3);
+    vec2 ringUv = mat2(cos(ringRot), -sin(ringRot), sin(ringRot), cos(ringRot)) * diskP;
+    float cloudR = fbm3(ringUv * 2.4 + vec2(t * 0.08));
+    float armMod = 0.5 + 0.5 * cos(da * 2.0 + log(max(dr, 0.04)) * 2.6 - t * 1.15 + (cloudR - 0.5) * 1.2);
+    float gas = mix(cloudR, armMod, 0.45);
+    float dust = smoothstep(0.45, 0.78, fbm3(ringUv * 3.8 + vec2(t * 0.18)));
 
     // Only front-lower tilted arc shows slightly over outer rim; keep face strictly clean via innerCut
     vec3 ringCol = mix(vec3(0.32, 0.56, 1.05), vec3(0.75, 0.88, 1.25), gas) * photonRing;
@@ -416,8 +422,8 @@ void main() {
 // SINGLETON SHARED WEBGL RENDERER + 2D PROCEDURAL FALLBACK
 // ============================================================
 
-const GL_MAX_W = 512;
-const GL_MAX_H = 256;
+const GL_MAX_W = 1024;
+const GL_MAX_H = 512;
 
 let sharedGlState = null;
 
@@ -519,13 +525,13 @@ function drawShaderToCanvas(targetCtx, targetW, targetH, params) {
   }
 
   const aspect = Math.max(0.25, targetW / Math.max(1, targetH));
-  // Render volumetric fluid cleanly at ~1/1.8 display res (capped to 512x256) then GPU-bilinear scale
+  // Match true aspect ratio cleanly up to 1024x512 so wide leaderboard rows never alias
   let drawW = params.isRing
-    ? Math.max(96, Math.min(220, Math.round(targetW * 1.35)))
-    : Math.max(220, Math.min(GL_MAX_W, Math.round(targetW * 0.72)));
+    ? Math.max(112, Math.min(256, Math.round(targetW * 1.5)))
+    : Math.max(256, Math.min(GL_MAX_W, Math.round(targetW * 0.92)));
   let drawH = params.isRing
     ? drawW
-    : Math.max(72, Math.min(GL_MAX_H, Math.round(drawW / aspect)));
+    : Math.max(48, Math.min(GL_MAX_H, Math.round(drawW / aspect)));
   if (drawH > GL_MAX_H) {
     drawH = GL_MAX_H;
     drawW = Math.max(96, Math.min(GL_MAX_W, Math.round(drawH * aspect)));
@@ -553,7 +559,11 @@ function drawShaderToCanvas(targetCtx, targetW, targetH, params) {
   targetCtx.save();
   targetCtx.imageSmoothingEnabled = true;
   targetCtx.imageSmoothingQuality = 'high';
-  targetCtx.drawImage(glCanvas, 0, 0, drawW, drawH, 0, 0, targetW, targetH);
+  if (params.isRing) {
+    targetCtx.drawImage(glCanvas, 0, 0, drawW, drawH, 0, 0, targetW, targetH);
+  } else {
+    targetCtx.drawImage(glCanvas, 0.5, 0.5, drawW - 1, drawH - 1, 0, 0, targetW, targetH);
+  }
   targetCtx.restore();
   return true;
 }
@@ -1150,10 +1160,11 @@ function renderControllerFrame(ctrl, dt, timeSec) {
 
   const isRing = ctrl.surfaceKind === 'ring';
   const modeMap = isRing ? THEME_RING_MODE : THEME_BANNER_MODE;
+  const wrappedTime = (ctrl.reducedMotion ? 4.25 : timeSec) % 628.3185;
   const shaderParams = {
     mode: modeMap[ctrl.theme] ?? 0,
     isRing,
-    time: ctrl.reducedMotion ? 4.25 : timeSec,
+    time: wrappedTime,
     mouseX: ctrl.mouseX,
     mouseY: ctrl.mouseY,
     hover: ctrl.hover,
