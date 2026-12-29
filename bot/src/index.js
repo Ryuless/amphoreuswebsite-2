@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { Client, GatewayIntentBits, Partials, Routes } from 'discord.js';
 import { closeMongoDb, connectMongoDb, db, FieldValue, flushBotErrorLogs, reportBotError, resolveBotError, syncBotActiveErrorCache } from './db.js';
-import { commandDefinitions, handleShopAutocomplete, handleSlashCommand } from './commands/index.js';
+import { commandDefinitions, handleShopAutocomplete, handleSlashCommand, isGodSlashCommand } from './commands/index.js';
 import { preloadBotConfig, setOnBotConfigUpdate, startBotConfigListener } from './botConfigStore.js';
 import { reconcileActiveVoiceSessions, registerXpEngine } from './xpEngine.js';
 import { flushActivityStats } from './activityTracker.js';
@@ -458,12 +458,19 @@ function createConfiguredClient(intents) {
       const errEmbed = buildDeniedEmbed({
         section: 'System Fault',
         title: 'Terjadi Kesalahan Sinkronisasi',
-        description: 'Gagal memproses permintaan ke database MongoDB. Silakan coba beberapa saat lagi.',
+        description: 'Gagal memproses permintaan ke server. Silakan coba beberapa saat lagi.',
       });
+      const useEphemeralError =
+        !interaction.isChatInputCommand?.() ||
+        isGodSlashCommand(interaction.commandName, interaction.options?.getSubcommand?.(false));
+      const errPayload = {
+        embeds: [errEmbed],
+        ...(useEphemeralError ? { ephemeral: true } : {}),
+      };
       if (interaction.deferred || interaction.replied) {
-        await interaction.followUp({ embeds: [errEmbed], ephemeral: true }).catch(() => {});
+        await interaction.followUp(errPayload).catch(() => {});
       } else {
-        await interaction.reply({ embeds: [errEmbed], ephemeral: true }).catch(() => {});
+        await interaction.reply(errPayload).catch(() => {});
       }
     } finally {
       if (interactionSucceeded) {

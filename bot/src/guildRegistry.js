@@ -258,7 +258,7 @@ export async function ensureUserGuildRegistered(discordId) {
   return { registered: false, adventurer: null };
 }
 
-export function buildGuildRegistrationRequiredPayload({ siteUrl, commandName, buildWebLinkRow }) {
+export function buildGuildRegistrationRequiredPayload({ siteUrl, commandName, buildWebLinkRow, ephemeral = false }) {
   const embed = createAmphoreusEmbed({
     section: 'Guild Gate',
     color: EMBED_COLORS.TERRACOTTA,
@@ -286,6 +286,6 @@ export function buildGuildRegistrationRequiredPayload({ siteUrl, commandName, bu
   return {
     embeds: [embed],
     ...(row ? { components: [row] } : {}),
-    ephemeral: true,
+    ...(ephemeral ? { ephemeral: true } : {}),
   };
 }

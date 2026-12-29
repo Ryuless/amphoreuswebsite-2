@@ -758,11 +758,33 @@ export async function handleShopAutocomplete(interaction) {
   );
 }
 
+export function isGodSlashCommand(commandName, subcommandName = '') {
+  if (
+    [
+      'announce',
+      'xp-manage',
+      'server-connect',
+      'server-disconnect',
+      'server-sync',
+      'bot-settings',
+    ].includes(commandName)
+  ) {
+    return true;
+  }
+  if (commandName === 'event' && subcommandName === 'create') return true;
+  if (commandName === 'agenda' && subcommandName === 'create') return true;
+  if (commandName === 'title' && (subcommandName === 'create' || subcommandName === 'grant')) return true;
+  if (commandName === 'guild' && subcommandName === 'promote') return true;
+  if (commandName === 'reputation' && (subcommandName === 'commend' || subcommandName === 'judge')) return true;
+  return false;
+}
+
 export async function handleSlashCommand(interaction) {
   const { commandName } = interaction;
   const cfg = getBotConfig();
   const siteUrl = getSiteUrl();
   const subcommandName = interaction.options.getSubcommand(false);
+  const isGodCommand = isGodSlashCommand(commandName, subcommandName);
   const isGuildRegisterCommand = commandName === 'guild' && subcommandName === 'register';
 
   if (!isGuildRegisterCommand) {
@@ -773,6 +795,7 @@ export async function handleSlashCommand(interaction) {
           siteUrl,
           commandName: subcommandName ? `${commandName} ${subcommandName}` : commandName,
           buildWebLinkRow,
+          ephemeral: isGodCommand,
         })
       );
       return;
@@ -821,7 +844,7 @@ export async function handleSlashCommand(interaction) {
       pagePath: '',
     });
 
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.reply({ embeds: [embed] });
     return;
   }
 
@@ -1058,7 +1081,7 @@ export async function handleSlashCommand(interaction) {
   // ---------------- /quest (status | claim | auto-claim) ----------------
   if (commandName === 'quest') {
     const sub = interaction.options.getSubcommand(false) || 'status';
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply();
     const guildRow = buildWebLinkRow([{ label: 'Buka Quest Board Website', pagePath: 'guild' }]);
 
     if (sub === 'auto-claim') {
@@ -1240,7 +1263,7 @@ export async function handleSlashCommand(interaction) {
   // ---------------- /shop (catalog | buy | buy-title) ----------------
   if (commandName === 'shop') {
     const sub = interaction.options.getSubcommand(false) || 'catalog';
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply();
     const guildRow = buildWebLinkRow([
       { label: 'Buka Treasury Shop', pagePath: 'shop' },
       { label: 'Transfer Coins', pagePath: 'transfer' },
@@ -1476,7 +1499,7 @@ export async function handleSlashCommand(interaction) {
       return;
     }
 
-    await interaction.deferReply();
+    await interaction.deferReply({ ephemeral: true });
     await updateBotConfig({
       connected: true,
       activeGuildId: interaction.guild.id,
@@ -1539,7 +1562,7 @@ export async function handleSlashCommand(interaction) {
       return;
     }
 
-    await interaction.deferReply();
+    await interaction.deferReply({ ephemeral: true });
     await updateBotConfig({
       connected: false,
       updatedBy: interaction.member.displayName || interaction.user.username,
@@ -1660,7 +1683,7 @@ export async function handleSlashCommand(interaction) {
     });
 
     const row = buildWebLinkRow([{ label: 'Buka Portal Amphoreus', pagePath: '' }]);
-    await interaction.reply({ embeds: [embed], ...(row ? { components: [row] } : {}), ephemeral: true });
+    await interaction.reply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
     return;
   }
 
@@ -1790,7 +1813,7 @@ export async function handleSlashCommand(interaction) {
   // Check active server connection for remaining data-bound commands
   const blockEmbed = ensureConnectedEmbed(interaction);
   if (blockEmbed && !['god-council', 'server-sync'].includes(commandName)) {
-    await interaction.reply({ embeds: [blockEmbed], ephemeral: true });
+    await interaction.reply({ embeds: [blockEmbed], ...(isGodCommand ? { ephemeral: true } : {}) });
     return;
   }
 
@@ -2089,7 +2112,7 @@ export async function handleSlashCommand(interaction) {
     }
 
     if (sub === 'rsvp') {
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply();
       const eventId = interaction.options.getString('event_id', true).trim();
       const evtRef = db.collection('events').doc(eventId);
       const evtSnap = await evtRef.get();
@@ -2159,7 +2182,7 @@ export async function handleSlashCommand(interaction) {
       });
       return;
     }
-    await interaction.deferReply();
+    await interaction.deferReply({ ephemeral: true });
 
     const hostTier = resolveGodTierFromMember(interaction.member, cfg.roles);
     const id = `evt-${Date.now()}`;
@@ -2194,13 +2217,15 @@ export async function handleSlashCommand(interaction) {
       components: [buildEventRsvpRow(id)],
     };
 
-    let broadcastNote = 'Diterbitkan ke MongoDB & halaman Event website.';
+    let broadcastNote = 'Diterbitkan ke database & halaman Event website.';
     let sentMsg = null;
-    if (targetChannelId && targetChannelId !== interaction.channelId) {
-      const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
-      if (ch && ch.isTextBased()) {
-        sentMsg = await ch.send(payload);
-        broadcastNote = `Diterbitkan ke <#${targetChannelId}>, MongoDB & halaman Event website.`;
+    const destChannel = targetChannelId
+      ? await interaction.client.channels.fetch(targetChannelId).catch(() => null)
+      : interaction.channel;
+    if (destChannel && destChannel.isTextBased()) {
+      sentMsg = await destChannel.send(payload).catch(() => null);
+      if (sentMsg?.id) {
+        broadcastNote = `Diterbitkan ke <#${destChannel.id}>, database & halaman Event website.`;
       }
     }
 
@@ -2215,7 +2240,7 @@ export async function handleSlashCommand(interaction) {
     await saveDiscordContentMeta('events', id, {
       sentMsg,
       replyMsg,
-      fallbackChannelId: sentMsg ? targetChannelId : interaction.channelId,
+      fallbackChannelId: sentMsg?.channelId || targetChannelId || interaction.channelId,
     });
     return;
   }
@@ -2278,7 +2303,7 @@ export async function handleSlashCommand(interaction) {
       });
       return;
     }
-    await interaction.deferReply();
+    await interaction.deferReply({ ephemeral: true });
 
     const id = `agd-${Date.now()}`;
     const slot = {
@@ -2302,13 +2327,15 @@ export async function handleSlashCommand(interaction) {
     const row = buildWebLinkRow([{ label: 'Buka Halaman Agenda', pagePath: 'agenda' }]);
 
     const targetChannelId = getChannelId('agenda');
-    let broadcastNote = 'Agenda baru tersimpan ke MongoDB & website.';
+    let broadcastNote = 'Agenda baru tersimpan ke database & website.';
     let sentMsg = null;
-    if (targetChannelId && targetChannelId !== interaction.channelId) {
-      const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
-      if (ch && ch.isTextBased()) {
-        sentMsg = await ch.send({ embeds: [embed] });
-        broadcastNote = `Agenda dikirim ke <#${targetChannelId}> dan disinkronkan ke website.`;
+    const destChannel = targetChannelId
+      ? await interaction.client.channels.fetch(targetChannelId).catch(() => null)
+      : interaction.channel;
+    if (destChannel && destChannel.isTextBased()) {
+      sentMsg = await destChannel.send({ embeds: [embed] }).catch(() => null);
+      if (sentMsg?.id) {
+        broadcastNote = `Agenda dikirim ke <#${destChannel.id}> dan disinkronkan ke website.`;
       }
     }
 
@@ -2323,7 +2350,7 @@ export async function handleSlashCommand(interaction) {
     await saveDiscordContentMeta('agenda', id, {
       sentMsg,
       replyMsg,
-      fallbackChannelId: sentMsg ? targetChannelId : interaction.channelId,
+      fallbackChannelId: sentMsg?.channelId || targetChannelId || interaction.channelId,
     });
     return;
   }
@@ -2344,7 +2371,7 @@ export async function handleSlashCommand(interaction) {
       });
       return;
     }
-    await interaction.deferReply();
+    await interaction.deferReply({ ephemeral: true });
 
     const id = `ann-${Date.now()}`;
     const pingRole = interaction.options.getRole('ping_role');
@@ -2374,22 +2401,20 @@ export async function handleSlashCommand(interaction) {
     const row = buildWebLinkRow([{ label: 'Buka Pengumuman Website', pagePath: 'annocement' }]);
 
     const targetChannelId = getChannelId('announcements');
-    let broadcastNote = 'Pengumuman tersinkronisasi ke MongoDB & halaman Announcement website.';
-    let sentCrossChannel = false;
+    let broadcastNote = 'Pengumuman tersinkronisasi ke database & halaman Announcement website.';
     let postedMessageMeta = null;
-    if (targetChannelId && targetChannelId !== interaction.channelId) {
-      const ch = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
-      if (ch && ch.isTextBased()) {
-        const sentMsg = await ch.send({ ...mentionOpts, embeds: [embed] });
-        sentCrossChannel = true;
-        broadcastNote = `Dikirim ke <#${targetChannelId}> dan disinkronkan ke website.`;
-        if (sentMsg?.id) {
-          postedMessageMeta = {
-            discordMessageId: sentMsg.id,
-            discordChannelId: sentMsg.channelId || targetChannelId,
-            discordUpdatedAt: new Date().toISOString(),
-          };
-        }
+    const destChannel = targetChannelId
+      ? await interaction.client.channels.fetch(targetChannelId).catch(() => null)
+      : interaction.channel;
+    if (destChannel && destChannel.isTextBased()) {
+      const sentMsg = await destChannel.send({ ...mentionOpts, embeds: [embed] }).catch(() => null);
+      if (sentMsg?.id) {
+        broadcastNote = `Dikirim ke <#${destChannel.id}> dan disinkronkan ke website.`;
+        postedMessageMeta = {
+          discordMessageId: sentMsg.id,
+          discordChannelId: sentMsg.channelId || destChannel.id,
+          discordUpdatedAt: new Date().toISOString(),
+        };
       }
     }
 
@@ -2400,19 +2425,10 @@ export async function handleSlashCommand(interaction) {
       pagePath: 'annocement',
     });
 
-    const replyMsg = await interaction.editReply({
-      ...(sentCrossChannel ? {} : mentionOpts),
+    await interaction.editReply({
       embeds: [confirmEmbed, embed],
       ...(row ? { components: [row] } : {}),
     });
-
-    if (!postedMessageMeta && replyMsg?.id) {
-      postedMessageMeta = {
-        discordMessageId: replyMsg.id,
-        discordChannelId: replyMsg.channelId || interaction.channelId,
-        discordUpdatedAt: new Date().toISOString(),
-      };
-    }
 
     if (postedMessageMeta) {
       await db.collection('announcements').doc(id).set(postedMessageMeta, { merge: true }).catch(() => {});
@@ -2535,7 +2551,7 @@ export async function handleSlashCommand(interaction) {
   // ---------------- /games (link | list) ----------------
   if (commandName === 'games') {
     const sub = interaction.options.getSubcommand();
-    await interaction.deferReply({ ephemeral: sub === 'link' });
+    await interaction.deferReply();
     const row = buildWebLinkRow([{ label: 'Buka Games Connection', pagePath: 'games-connection' }]);
 
     if (sub === 'link') {
@@ -2752,7 +2768,7 @@ export async function handleSlashCommand(interaction) {
         footerText: 'Amphoreus Staff Pantheon',
       });
 
-      await interaction.reply({ embeds: [embed], ...(row ? { components: [row] } : {}), ephemeral: true });
+      await interaction.reply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
       return;
     }
 
@@ -2807,7 +2823,7 @@ export async function handleSlashCommand(interaction) {
       });
       return;
     }
-    await interaction.deferReply();
+    await interaction.deferReply({ ephemeral: true });
 
     const targetUser = interaction.options.getUser('member', true);
     const amount = interaction.options.getInteger('amount', true);
@@ -2977,7 +2993,7 @@ export async function handleSlashCommand(interaction) {
         });
         return;
       }
-      await interaction.deferReply();
+      await interaction.deferReply({ ephemeral: true });
       const name = interaction.options.getString('name', true);
       const description = interaction.options.getString('description', true);
       const rarity = interaction.options.getString('rarity') || 'Celestial';
@@ -3031,7 +3047,7 @@ export async function handleSlashCommand(interaction) {
         });
         return;
       }
-      await interaction.deferReply();
+      await interaction.deferReply({ ephemeral: true });
       const targetUser = interaction.options.getUser('member', true);
       const queryStr = interaction.options.getString('title_name', true).trim().toLowerCase();
       const allTitlesSnap = await db.collection('titles').get();
@@ -3098,7 +3114,7 @@ export async function handleSlashCommand(interaction) {
     }
 
     if (sub === 'equip') {
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply();
       const queryStr = interaction.options.getString('title_name', true).trim().toLowerCase();
       const allTitlesSnap = await db.collection('titles').get();
       const matchDoc = allTitlesSnap.docs.find((d) => {
@@ -3150,7 +3166,7 @@ export async function handleSlashCommand(interaction) {
     }
 
     if (sub === 'list') {
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply();
       const [allTitlesSnap, lbSnap] = await Promise.all([
         db.collection('titles').get(),
         db.collection('leaderboard').doc(interaction.user.id).get(),
@@ -3244,7 +3260,7 @@ export async function handleSlashCommand(interaction) {
         pagePath: 'guild',
         footerText: 'Daftar awal melalui /guild register',
       });
-      await interaction.reply({ embeds: [embed], ...(guildRow ? { components: [guildRow] } : {}), ephemeral: true });
+      await interaction.reply({ embeds: [embed], ...(guildRow ? { components: [guildRow] } : {}) });
       return;
     }
 
@@ -3320,7 +3336,7 @@ export async function handleSlashCommand(interaction) {
     }
 
     if (sub === 'request-rank') {
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply();
       const advRef = db.collection('adventurers').doc(interaction.user.id);
       const [advSnap, lbSnap] = await Promise.all([
         advRef.get(),
@@ -3412,7 +3428,7 @@ export async function handleSlashCommand(interaction) {
         });
         return;
       }
-      await interaction.deferReply();
+      await interaction.deferReply({ ephemeral: true });
       const targetUser = interaction.options.getUser('member', true);
       const targetRank = interaction.options.getString('rank', true);
       const note = interaction.options.getString('note') || 'Diverifikasi berdasarkan aktivitas oleh Dewan GOD.';
@@ -3563,7 +3579,7 @@ export async function handleSlashCommand(interaction) {
 
     if (sub === 'view') {
       const targetUser = interaction.options.getUser('member') || interaction.user;
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply();
       const [lbSnap, viewerSnap] = await Promise.all([
         db.collection('leaderboard').doc(targetUser.id).get(),
         db.collection('leaderboard').doc(interaction.user.id).get(),
@@ -3605,7 +3621,7 @@ export async function handleSlashCommand(interaction) {
       return;
     }
 
-    await interaction.deferReply();
+    await interaction.deferReply({ ephemeral: true });
     const targetUser = interaction.options.getUser('member', true);
     const mag = Math.max(1, Math.min(500, interaction.options.getInteger('amount', true)));
     const reason = interaction.options.getString('reason', true);
