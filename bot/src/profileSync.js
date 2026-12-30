@@ -289,7 +289,7 @@ export async function syncSingleMemberProfile(member, client = null) {
     level: existing.level || 1,
     messages: existing.messages || 0,
     voiceMinutes: existing.voiceMinutes || 0,
-    streakDays: existing.streakDays || 1,
+    streakDays: Number(existing.streakDays) || 0,
     favoriteGame: existing.favoriteGame || 'Amphoreus',
     joinedGuildAt: entry.joinedAt || existing.joinedGuildAt || null,
     discordStatus: entry.presenceStatus || existing.discordStatus || 'invisible',
@@ -376,13 +376,14 @@ export async function syncMemberByDiscordId(client, discordId) {
   return syncSingleMemberProfile(member, client);
 }
 
-async function collectGuildChannelAndRoleMetadata(guild, { forceFetch = false } = {}) {
+async function collectGuildChannelAndRoleMetadata(guild, { forceFetch = false, client = null } = {}) {
   if (!guild) {
     return {
       availableChannels: [],
       availableVoiceChannels: [],
       availableCategories: [],
       availableRoles: [],
+      availableEmojis: [],
     };
   }
 
@@ -391,6 +392,12 @@ async function collectGuildChannelAndRoleMetadata(guild, { forceFetch = false } 
   }
   if (forceFetch || guild.roles.cache.size === 0) {
     await guild.roles.fetch().catch(() => {});
+  }
+  if (forceFetch || guild.emojis.cache.size === 0) {
+    await guild.emojis.fetch().catch(() => {});
+  }
+  if (client?.application?.emojis?.fetch && (forceFetch || client.application.emojis.cache.size === 0)) {
+    await client.application.emojis.fetch().catch(() => {});
   }
 
   const allChannels = [...guild.channels.cache.values()];
@@ -419,11 +426,42 @@ async function collectGuildChannelAndRoleMetadata(guild, { forceFetch = false } 
     .map((r) => ({ id: r.id, name: r.name }))
     .slice(0, 120);
 
+  const emojiMap = new Map();
+  const pushSyncedEmoji = (em, source = 'discord') => {
+    if (!em?.id || !em?.name) return;
+    const eid = String(em.id);
+    if (emojiMap.has(eid)) return;
+    const animated = Boolean(em.animated);
+    const name = String(em.name);
+    emojiMap.set(eid, {
+      id: eid,
+      name,
+      animated,
+      mention: animated ? `<a:${name}:${eid}>` : `<:${name}:${eid}>`,
+      url:
+        typeof em.imageURL === 'function'
+          ? em.imageURL({ extension: animated ? 'gif' : 'png', size: 128 })
+          : `https://cdn.discordapp.com/emojis/${eid}.${animated ? 'gif' : 'png'}?size=128`,
+      source,
+    });
+  };
+
+  for (const em of guild.emojis.cache.values()) {
+    pushSyncedEmoji(em, 'discord');
+  }
+  if (client?.application?.emojis?.cache) {
+    for (const em of client.application.emojis.cache.values()) {
+      pushSyncedEmoji(em, 'app');
+    }
+  }
+  const availableEmojis = [...emojiMap.values()].slice(0, 250);
+
   return {
     availableChannels,
     availableVoiceChannels,
     availableCategories,
     availableRoles,
+    availableEmojis,
   };
 }
 
@@ -440,7 +478,8 @@ export async function syncGuildChannelsAndRoles(client, guildOverride = null, { 
     availableVoiceChannels,
     availableCategories,
     availableRoles,
-  } = await collectGuildChannelAndRoleMetadata(guild, { forceFetch });
+    availableEmojis,
+  } = await collectGuildChannelAndRoleMetadata(guild, { forceFetch, client });
 
   const knownBots = [...getKnownBotIds()];
   const cfgChanged =
@@ -450,7 +489,8 @@ export async function syncGuildChannelsAndRoles(client, guildOverride = null, { 
     !sameSimpleJson(cfg.availableChannels || [], availableChannels) ||
     !sameSimpleJson(cfg.availableVoiceChannels || [], availableVoiceChannels) ||
     !sameSimpleJson(cfg.availableCategories || [], availableCategories) ||
-    !sameSimpleJson(cfg.availableRoles || [], availableRoles);
+    !sameSimpleJson(cfg.availableRoles || [], availableRoles) ||
+    !sameSimpleJson(cfg.availableEmojis || [], availableEmojis);
 
   if (cfgChanged) {
     await updateBotConfig({
@@ -461,6 +501,7 @@ export async function syncGuildChannelsAndRoles(client, guildOverride = null, { 
       availableVoiceChannels,
       availableCategories,
       availableRoles,
+      availableEmojis,
     });
   }
 
@@ -470,6 +511,7 @@ export async function syncGuildChannelsAndRoles(client, guildOverride = null, { 
     voiceCount: availableVoiceChannels.length,
     categoriesCount: availableCategories.length,
     rolesCount: availableRoles.length,
+    emojisCount: availableEmojis.length,
   };
 }
 
@@ -545,7 +587,7 @@ export async function syncGuildProfiles(client, explicitGuild = null) {
       level: existing.level || 1,
       messages: existing.messages || 0,
       voiceMinutes: existing.voiceMinutes || 0,
-      streakDays: existing.streakDays || 1,
+      streakDays: Number(existing.streakDays) || 0,
       favoriteGame: existing.favoriteGame || 'Amphoreus',
       joinedGuildAt: entry.joinedAt || existing.joinedGuildAt || null,
       discordStatus: entry.presenceStatus || existing.discordStatus || 'invisible',
@@ -708,12 +750,19 @@ export function registerProfileSyncListeners(client) {
     }
   };
 
+  const onEmojiCreate = (emoji) => scheduleChannelRoleSync(emoji?.guild);
+  const onEmojiDelete = (emoji) => scheduleChannelRoleSync(emoji?.guild);
+  const onEmojiUpdate = (_oldEm, newEm) => scheduleChannelRoleSync(newEm?.guild);
+
   client.on('channelCreate', onChannelCreate);
   client.on('channelDelete', onChannelDelete);
   client.on('channelUpdate', onChannelUpdate);
   client.on('roleCreate', onRoleCreate);
   client.on('roleDelete', onRoleDelete);
   client.on('roleUpdate', onRoleUpdate);
+  client.on('emojiCreate', onEmojiCreate);
+  client.on('emojiDelete', onEmojiDelete);
+  client.on('emojiUpdate', onEmojiUpdate);
 
   const onMemberAdd = async (member) => {
     try {
@@ -856,6 +905,9 @@ export function registerProfileSyncListeners(client) {
     client.off('roleCreate', onRoleCreate);
     client.off('roleDelete', onRoleDelete);
     client.off('roleUpdate', onRoleUpdate);
+    client.off('emojiCreate', onEmojiCreate);
+    client.off('emojiDelete', onEmojiDelete);
+    client.off('emojiUpdate', onEmojiUpdate);
     client.off('guildMemberAdd', onMemberAdd);
     client.off('guildMemberRemove', onMemberRemove);
     client.off('guildMemberUpdate', onMemberUpdate);

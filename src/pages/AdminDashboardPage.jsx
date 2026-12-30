@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Award, BarChart3, Bug, Calendar, Clock, Crown, Database, Edit3, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Percent, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Search, Send, ShieldAlert, SlidersHorizontal, Sparkles, Trash2, Trophy, Volume2, X } from 'lucide-react';
+import { Award, BarChart3, Bug, Calendar, Clock, Crown, Database, Edit3, Folder, Hash, Image, Link2, Megaphone, MessageCircle, Percent, Pin, Plus, Power, Radio, RefreshCw, Save, Scale, Search, Send, ShieldAlert, SlidersHorizontal, Smile, Sparkles, Trash2, Trophy, Upload, Volume2, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { setFastBotConfigPolling } from '../services/mongoClient';
 import { GOD_HIERARCHY } from '../data/seedData';
@@ -14,7 +14,7 @@ import RealtimeStatsPanel from '../components/RealtimeStatsPanel';
 import RetentionCountdown from '../components/RetentionCountdown';
 import ShopDiscountAdminPanel from '../components/ShopDiscountAdminPanel';
 import SystemErrorPanel from '../components/SystemErrorPanel';
-import TemplateEditorField from '../components/TemplateEditorField';
+import TemplateEditorField, { QuickEmojiInsertBar } from '../components/TemplateEditorField';
 import TierBadge from '../components/TierBadge';
 import ToggleSwitch from '../components/ToggleSwitch';
 import { formatVoiceDuration, getDayKey, getIsoWeekKey } from '../utils/activityStatsHelpers';
@@ -158,6 +158,8 @@ function AnnouncementFormFields({
   effectiveMention,
   mentionOptions,
   mentionExtra = null,
+  availableEmojis = [],
+  staffEmojis = [],
 }) {
   return (
     <>
@@ -226,6 +228,16 @@ function AnnouncementFormFields({
           onChange={(e) => setForm((prev) => ({ ...prev, body: e.target.value }))}
           placeholder="Write the official dispatch"
         />
+        <QuickEmojiInsertBar
+          availableEmojis={availableEmojis}
+          staffEmojis={staffEmojis}
+          onSelectEmoji={(em) =>
+            setForm((prev) => ({
+              ...prev,
+              body: `${prev.body || ''}${prev.body && !/\s$/.test(prev.body) ? ' ' : ''}${em}`,
+            }))
+          }
+        />
       </div>
       <ImageUploadField
         id={`${idPrefix}-img`}
@@ -237,7 +249,14 @@ function AnnouncementFormFields({
   );
 }
 
-function EventFormFields({ idPrefix, form, setForm, includeStatus = false }) {
+function EventFormFields({
+  idPrefix,
+  form,
+  setForm,
+  includeStatus = false,
+  availableEmojis = [],
+  staffEmojis = [],
+}) {
   return (
     <>
       <div className="inline-form-grid">
@@ -325,6 +344,7 @@ function EventFormFields({ idPrefix, form, setForm, includeStatus = false }) {
       <ImageUploadField
         id={`${idPrefix}-img`}
         label="Banner Event (Opsional)"
+        helperText="Link gambar / Upload / Drag & Drop (tersimpan permanen hingga dihapus manual)"
         value={form.imageUrl}
         onChange={(val) => setForm((prev) => ({ ...prev, imageUrl: val }))}
       />
@@ -338,12 +358,29 @@ function EventFormFields({ idPrefix, form, setForm, includeStatus = false }) {
           value={form.description}
           onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
         />
+        <QuickEmojiInsertBar
+          availableEmojis={availableEmojis}
+          staffEmojis={staffEmojis}
+          onSelectEmoji={(em) =>
+            setForm((prev) => ({
+              ...prev,
+              description: `${prev.description || ''}${prev.description && !/\s$/.test(prev.description) ? ' ' : ''}${em}`,
+            }))
+          }
+        />
       </div>
     </>
   );
 }
 
-function AgendaFormFields({ idPrefix, form, setForm, includeStatus = false }) {
+function AgendaFormFields({
+  idPrefix,
+  form,
+  setForm,
+  includeStatus = false,
+  availableEmojis = [],
+  staffEmojis = [],
+}) {
   return (
     <>
       <div className="inline-form-grid">
@@ -426,10 +463,21 @@ function AgendaFormFields({ idPrefix, form, setForm, includeStatus = false }) {
           value={form.description}
           onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
         />
+        <QuickEmojiInsertBar
+          availableEmojis={availableEmojis}
+          staffEmojis={staffEmojis}
+          onSelectEmoji={(em) =>
+            setForm((prev) => ({
+              ...prev,
+              description: `${prev.description || ''}${prev.description && !/\s$/.test(prev.description) ? ' ' : ''}${em}`,
+            }))
+          }
+        />
       </div>
       <ImageUploadField
         id={`${idPrefix}-img`}
         label="Gambar Agenda (Opsional)"
+        helperText="Link gambar / Upload / Drag & Drop (tersimpan permanen hingga dihapus manual)"
         value={form.imageUrl}
         onChange={(val) => setForm((prev) => ({ ...prev, imageUrl: val }))}
       />
@@ -437,7 +485,13 @@ function AgendaFormFields({ idPrefix, form, setForm, includeStatus = false }) {
   );
 }
 
-function GalleryFormFields({ idPrefix, form, setForm }) {
+function GalleryFormFields({
+  idPrefix,
+  form,
+  setForm,
+  availableEmojis = [],
+  staffEmojis = [],
+}) {
   return (
     <>
       <div className="inline-form-grid">
@@ -478,16 +532,31 @@ function GalleryFormFields({ idPrefix, form, setForm }) {
           value={form.caption}
           onChange={(e) => setForm((prev) => ({ ...prev, caption: e.target.value }))}
         />
+        <QuickEmojiInsertBar
+          availableEmojis={availableEmojis}
+          staffEmojis={staffEmojis}
+          onSelectEmoji={(em) =>
+            setForm((prev) => ({
+              ...prev,
+              caption: `${prev.caption || ''}${prev.caption && !/\s$/.test(prev.caption) ? ' ' : ''}${em}`,
+            }))
+          }
+        />
       </div>
       <ImageUploadField
         id={`${idPrefix}-url`}
         required
         label="Gambar Karya Galery"
+        helperText="Link gambar / Upload / Drag & Drop (tersimpan permanen hingga dihapus manual)"
         value={form.imageUrl}
         onChange={(val) => setForm((prev) => ({ ...prev, imageUrl: val }))}
       />
     </>
   );
+}
+
+function createStaffEmojiId(cleanName) {
+  return `stf-${cleanName.toLowerCase()}-${Date.now().toString(36).slice(-4)}`;
 }
 
 function toDateTimeLocalValue(raw) {
@@ -642,6 +711,7 @@ function ProgressionNotifyBlock({
   onChangeMessage,
   testLabel,
   onTest,
+  onSyncEmojis = null,
 }) {
   const channelOptions = availableChannels.map((ch) => ({
     value: ch.id,
@@ -713,6 +783,7 @@ function ProgressionNotifyBlock({
           availableChannels={availableChannels}
           availableCategories={availableCategories}
           availableRoles={availableRoles}
+          onSyncEmojis={onSyncEmojis}
         />
       </div>
 
@@ -739,6 +810,7 @@ function ProgressionNotifyBlock({
         availableChannels={availableChannels}
         availableCategories={availableCategories}
         availableRoles={availableRoles}
+        onSyncEmojis={onSyncEmojis}
       />
     </div>
   );
@@ -753,7 +825,19 @@ function BotSettingsPanel({
   setDraftPatch,
 }) {
   const [saving, setSaving] = useState(false);
+  const [syncingEmojis, setSyncingEmojis] = useState(false);
+  const [emojiListQuery, setEmojiListQuery] = useState('');
+  const [copiedEmojiKey, setCopiedEmojiKey] = useState('');
   const [botSubTab, setBotSubTab] = useState('connection');
+  const handleSyncServerEmojis = async () => {
+    if (syncingEmojis) return;
+    setSyncingEmojis(true);
+    try {
+      await triggerBotAction('SYNC_EMOJIS');
+    } finally {
+      setSyncingEmojis(false);
+    }
+  };
 
   useEffect(() => {
     setFastBotConfigPolling(true);
@@ -841,6 +925,109 @@ function BotSettingsPanel({
   const availableVoiceChannels = botConfig.availableVoiceChannels || [];
   const availableCategories = botConfig.availableCategories || [];
   const availableRoles = botConfig.availableRoles || [];
+  const availableEmojis = botConfig.availableEmojis || [];
+  const staffEmojis = Array.isArray(cfg.staffEmojis) ? cfg.staffEmojis : [];
+
+  const [staffEmojiDraft, setStaffEmojiDraft] = useState({
+    name: '',
+    mention: '',
+    uploadName: '',
+    uploadDataUrl: '',
+    error: '',
+    uploading: false,
+  });
+
+  const handleAddStaffEmoji = async () => {
+    const rawVal = String(staffEmojiDraft.mention || '').trim();
+    if (!rawVal) {
+      setStaffEmojiDraft((p) => ({ ...p, error: 'Masukkan Unicode emoji atau kode <:nama:id>.' }));
+      return;
+    }
+    const customMatch = rawVal.match(/^<(a?):([a-zA-Z0-9_]+):(\d{17,22})>$/);
+    const cleanName = String(staffEmojiDraft.name || customMatch?.[2] || '')
+      .trim()
+      .replace(/^:|:$/g, '')
+      .replace(/\s+/g, '_');
+    if (!cleanName) {
+      setStaffEmojiDraft((p) => ({ ...p, error: 'Masukkan nama panggilan emoji (misal: emblem_god).' }));
+      return;
+    }
+
+    const animated = customMatch ? customMatch[1] === 'a' : false;
+    const id = customMatch ? customMatch[3] : '';
+    const url = id
+      ? `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}?size=128`
+      : '';
+    const entry = {
+      id: id || createStaffEmojiId(cleanName),
+      name: cleanName,
+      animated,
+      mention: rawVal,
+      ...(url ? { url } : {}),
+      source: 'staff',
+    };
+    const nextList = [
+      entry,
+      ...staffEmojis.filter((e) => String(e?.name || '').toLowerCase() !== cleanName.toLowerCase()),
+    ].slice(0, 100);
+    setCfg((prev) => ({ ...prev, staffEmojis: nextList }));
+    await updateBotConfig({ staffEmojis: nextList });
+    setStaffEmojiDraft((p) => ({ ...p, name: '', mention: '', error: '' }));
+  };
+
+  const handleRemoveStaffEmoji = async (targetKey) => {
+    const nextList = staffEmojis.filter((e) => String(e?.id || e?.name || '') !== targetKey);
+    setCfg((prev) => ({ ...prev, staffEmojis: nextList }));
+    await updateBotConfig({ staffEmojis: nextList });
+  };
+
+  const handleStaffEmojiFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 256 * 1024) {
+      setStaffEmojiDraft((p) => ({ ...p, error: 'Ukuran file emoji maksimal 256 KB sesuai batas Discord.' }));
+      return;
+    }
+    const baseName = file.name
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^a-zA-Z0-9_]/g, '_')
+      .slice(0, 32);
+    const reader = new FileReader();
+    reader.onload = () => {
+      setStaffEmojiDraft((p) => ({
+        ...p,
+        uploadName: p.uploadName || baseName || 'staff_emoji',
+        uploadDataUrl: String(reader.result || ''),
+        error: '',
+      }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleUploadStaffEmojiToDiscord = async () => {
+    const cleanName = String(staffEmojiDraft.uploadName || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_]/g, '_')
+      .slice(0, 32);
+    if (cleanName.length < 2) {
+      setStaffEmojiDraft((p) => ({ ...p, error: 'Nama emoji upload minimal 2 karakter (huruf, angka, atau garis bawah).' }));
+      return;
+    }
+    if (!staffEmojiDraft.uploadDataUrl) {
+      setStaffEmojiDraft((p) => ({ ...p, error: 'Pilih file PNG, JPG, GIF, atau WEBP terlebih dahulu.' }));
+      return;
+    }
+    setStaffEmojiDraft((p) => ({ ...p, uploading: true, error: '' }));
+    try {
+      await triggerBotAction('REGISTER_STAFF_EMOJI', {
+        name: cleanName,
+        imageDataUrl: staffEmojiDraft.uploadDataUrl,
+      });
+      setStaffEmojiDraft((p) => ({ ...p, uploadName: '', uploadDataUrl: '', uploading: false, error: '' }));
+    } catch {
+      setStaffEmojiDraft((p) => ({ ...p, uploading: false }));
+    }
+  };
 
   const activeTargets = Array.isArray(cfg.activityTargets) ? cfg.activityTargets : [];
 
@@ -1128,6 +1315,7 @@ function BotSettingsPanel({
         reactionDefaultClass: cfg.reactionDefaultClass || 'Swordman',
         reactionRegisterTitle: cfg.reactionRegisterTitle || '',
         reactionRegisterDescription: cfg.reactionRegisterDescription || '',
+        staffEmojis: Array.isArray(cfg.staffEmojis) ? cfg.staffEmojis : [],
         channels: cfg.channels,
         roles: cfg.roles,
       });
@@ -1299,6 +1487,7 @@ function BotSettingsPanel({
           availableChannels={availableChannels}
           availableCategories={availableCategories}
           availableRoles={availableRoles}
+          onSyncEmojis={handleSyncServerEmojis}
         />
       </div>
 
@@ -1399,6 +1588,7 @@ function BotSettingsPanel({
           availableChannels={availableChannels}
           availableCategories={availableCategories}
           availableRoles={availableRoles}
+          onSyncEmojis={handleSyncServerEmojis}
         />
       </div>
 
@@ -1473,6 +1663,7 @@ function BotSettingsPanel({
           availableChannels={availableChannels}
           availableCategories={availableCategories}
           availableRoles={availableRoles}
+          onSyncEmojis={handleSyncServerEmojis}
         />
       </div>
 
@@ -1555,6 +1746,7 @@ function BotSettingsPanel({
           availableChannels={availableChannels}
           availableCategories={availableCategories}
           availableRoles={availableRoles}
+          onSyncEmojis={handleSyncServerEmojis}
         />
       </div>
 
@@ -1584,6 +1776,7 @@ function BotSettingsPanel({
         messageValue={cfg.levelUpMessageTemplate || ''}
         onChangeMessage={(val) => setCfg({ ...cfg, levelUpMessageTemplate: val })}
         testLabel="Test Naik Level"
+        onSyncEmojis={handleSyncServerEmojis}
         onTest={() =>
           triggerBotAction('TEST_LEVEL_UP', {
             channelId: cfg.channels?.levelUp,
@@ -1620,6 +1813,7 @@ function BotSettingsPanel({
         messageValue={cfg.tierUpMessageTemplate || ''}
         onChangeMessage={(val) => setCfg({ ...cfg, tierUpMessageTemplate: val })}
         testLabel="Test Naik Tier"
+        onSyncEmojis={handleSyncServerEmojis}
         onTest={() =>
           triggerBotAction('TEST_TIER_UP', {
             channelId: cfg.channels?.tierUp,
@@ -1803,13 +1997,15 @@ function BotSettingsPanel({
           availableChannels={availableChannels}
           availableCategories={availableCategories}
           availableRoles={availableRoles}
+          onSyncEmojis={handleSyncServerEmojis}
         />
       </div>
         </>
       )}
 
       {botSubTab === 'connection' && (
-      /* 7. Channel Dispatch, GOD Role Mapping, Presence & XP Engine */
+        <>
+      {/* 7. Channel Dispatch, GOD Role Mapping, Presence & XP Engine */}
       <div className="adm-section-card">
         <div className="adm-section-head">
           <div>
@@ -1978,6 +2174,191 @@ function BotSettingsPanel({
           />
         </div>
       </div>
+
+      <div className="adm-section-card" style={{ marginTop: '18px' }}>
+        <div className="adm-section-head">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Smile size={18} color="var(--accent-bronze)" aria-hidden="true" />
+            <h3>Emoji UI Bot (Discord &amp; Staff)</h3>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+              {availableEmojis.length} Emoji Discord · {staffEmojis.length} Emoji Staff
+            </span>
+            <button
+              type="button"
+              className="action-outline"
+              style={{ padding: '6px 12px', fontSize: '0.76rem' }}
+              disabled={syncingEmojis}
+              onClick={handleSyncServerEmojis}
+            >
+              <RefreshCw size={13} aria-hidden="true" />
+              <span>{syncingEmojis ? 'Menyinkronkan...' : 'Sync Emoji Discord'}</span>
+            </button>
+          </div>
+        </div>
+
+        <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '6px', lineHeight: 1.55 }}>
+          Seluruh UI bot (Annocement, Event, Agenda, Galery, Template Notifikasi, Button, dan Reaction) mendukung emoji Unicode, emoji server Discord, serta emoji kustom dari Staff via kode{' '}
+          <code className="mono">:nama_emoji:</code> atau <code className="mono">{'<:nama:id>'}</code>.
+        </p>
+
+        <div className="inline-form-grid" style={{ paddingTop: '12px' }}>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-stf-emoji-name">Nama Panggilan Emoji Staff</label>
+            <input
+              id="bs-stf-emoji-name"
+              className="field-line mono"
+              placeholder="Contoh: mahkota_god"
+              value={staffEmojiDraft.name}
+              onChange={(e) => setStaffEmojiDraft((p) => ({ ...p, name: e.target.value, error: '' }))}
+            />
+          </div>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-stf-emoji-val">Kode Emoji Discord / Unicode</label>
+            <input
+              id="bs-stf-emoji-val"
+              className="field-line mono"
+              placeholder="<:nama:1234567890> atau 🔥"
+              value={staffEmojiDraft.mention}
+              onChange={(e) => setStaffEmojiDraft((p) => ({ ...p, mention: e.target.value, error: '' }))}
+            />
+          </div>
+          <div className="field-stack" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="action-outline" onClick={handleAddStaffEmoji}>
+              <Plus size={14} aria-hidden="true" />
+              <span>Simpan Emoji Staff</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="inline-form-grid" style={{ paddingTop: '10px' }}>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-stf-up-name">Upload Emoji Baru ke Bot Discord</label>
+            <input
+              id="bs-stf-up-name"
+              className="field-line mono"
+              placeholder="Nama emoji (2-32 karakter, a-z 0-9 _)"
+              value={staffEmojiDraft.uploadName}
+              onChange={(e) => setStaffEmojiDraft((p) => ({ ...p, uploadName: e.target.value, error: '' }))}
+            />
+          </div>
+          <div className="field-stack">
+            <label className="field-label" htmlFor="bs-stf-up-file">File Gambar (PNG / GIF / WEBP, maks 256 KB)</label>
+            <input
+              id="bs-stf-up-file"
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp"
+              className="field-line"
+              onChange={handleStaffEmojiFileChange}
+            />
+          </div>
+          <div className="field-stack" style={{ justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              className="action-primary"
+              disabled={staffEmojiDraft.uploading || !staffEmojiDraft.uploadDataUrl}
+              onClick={handleUploadStaffEmojiToDiscord}
+            >
+              <Upload size={14} aria-hidden="true" />
+              <span>{staffEmojiDraft.uploading ? 'Mengunggah...' : 'Daftarkan ke Bot'}</span>
+            </button>
+          </div>
+        </div>
+
+        {staffEmojiDraft.error && (
+          <p className="mono" style={{ fontSize: '0.74rem', color: 'var(--accent-terracotta)', marginTop: '8px' }}>
+            {staffEmojiDraft.error}
+          </p>
+        )}
+
+          <div className="tpl-emoji-panel" style={{ marginTop: '12px' }}>
+            {staffEmojis.length > 0 && (
+              <div className="tpl-emoji-group">
+                <div className="tpl-picker-head mono">Daftar Emoji Kustom Staff ({staffEmojis.length})</div>
+                <div className="tpl-emoji-grid">
+                  {staffEmojis.map((em) => {
+                    const key = String(em.id || em.name || '');
+                    return (
+                      <div key={`cfg-st-${key}`} className="tpl-emoji-btn" style={{ cursor: 'default' }}>
+                        {em.url ? (
+                          <img src={em.url} alt={em.name} className="tpl-emoji-chip-img" />
+                        ) : (
+                          <span>{em.mention || em.emoji}</span>
+                        )}
+                        <span className="mono tpl-emoji-btn-name">:{em.name}:</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveStaffEmoji(key)}
+                          aria-label={`Hapus emoji ${em.name}`}
+                          style={{ color: 'var(--accent-terracotta)', display: 'inline-flex', alignItems: 'center' }}
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {availableEmojis.length > 0 ? (
+              <div className="tpl-emoji-group">
+                <div className="tpl-emoji-toolbar">
+                  <div className="tpl-picker-head mono">
+                    Tersinkronisasi dari Discord ({availableEmojis.length}) · Klik emoji untuk salin kode
+                  </div>
+                  <div className="tpl-emoji-search" style={{ maxWidth: '260px' }}>
+                    <Search size={12} color="var(--ink-muted)" aria-hidden="true" />
+                    <input
+                      type="text"
+                      value={emojiListQuery}
+                      onChange={(e) => setEmojiListQuery(e.target.value)}
+                      placeholder="Filter custom emoji server..."
+                      aria-label="Filter custom emoji server"
+                    />
+                  </div>
+                </div>
+                <div className="tpl-emoji-grid">
+                  {availableEmojis
+                    .filter((em) => {
+                      const q = emojiListQuery.trim().toLowerCase().replace(/^:|:$/g, '');
+                      return !q || String(em.name || '').toLowerCase().includes(q);
+                    })
+                    .map((em) => {
+                      const isCopied = copiedEmojiKey === em.id;
+                      return (
+                        <button
+                          key={`cfg-dc-${em.id}`}
+                          type="button"
+                          className="tpl-emoji-btn"
+                          title={`Klik untuk salin ${em.mention}`}
+                          onClick={() => {
+                            if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                              navigator.clipboard.writeText(em.mention).catch(() => {});
+                            }
+                            setCopiedEmojiKey(em.id);
+                            setTimeout(() => setCopiedEmojiKey((cur) => (cur === em.id ? '' : cur)), 1800);
+                          }}
+                        >
+                          <img src={em.url} alt={em.name} className="tpl-emoji-chip-img" />
+                          <span className="mono tpl-emoji-btn-name">
+                            {isCopied ? 'Tersalin!' : `:${em.name}:`}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            ) : (
+              <p className="tpl-emoji-empty">
+                Belum ada custom emoji server Discord yang tersinkron. Klik{' '}
+                <strong>Sync Emoji Discord</strong> di atas (pastikan proses bot terbaru aktif) untuk menarik seluruh custom emoji server.
+              </p>
+            )}
+          </div>
+      </div>
+      </>
       )}
 
       {botSubTab === 'rank' && (
@@ -2170,8 +2551,31 @@ function BotSettingsPanel({
               className="field-line mono"
               value={cfg.guildRegistrationEmoji || ''}
               onChange={(e) => setCfg({ ...cfg, guildRegistrationEmoji: e.target.value })}
-              placeholder="check, shield, atau <:nama:1234567890>"
+              placeholder="check, shield, :nama:, atau <:nama:1234567890>"
             />
+            {(staffEmojis.length > 0 || availableEmojis.length > 0) && (
+              <div className="tpl-emoji-grid" style={{ marginTop: '6px' }}>
+                {[...staffEmojis, ...availableEmojis].slice(0, 12).map((em, idx) => {
+                  const val = em.mention || em.emoji || em.id || '';
+                  if (!val) return null;
+                  return (
+                    <button
+                      key={`rx-pick-${em.id || em.name || idx}`}
+                      type="button"
+                      className="tpl-emoji-btn"
+                      title={`Gunakan :${em.name}:`}
+                      onClick={() => setCfg({ ...cfg, guildRegistrationEmoji: val })}
+                    >
+                      {em.url ? (
+                        <img src={em.url} alt={em.name} className="tpl-emoji-chip-img" />
+                      ) : (
+                        <span>{val}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="field-stack">
@@ -2489,6 +2893,7 @@ export default function AdminDashboardPage() {
     deleteAgenda,
     createGalleryItem,
     updateGalleryItem,
+    canEditGalleryItem,
     deleteGalleryItem,
     upsertStaffMember,
     deleteStaffMember,
@@ -2904,7 +3309,7 @@ export default function AdminDashboardPage() {
                     <div className="adm-panel-title-wrap">
                       <h2 className="adm-panel-title">Community Event ({events.length})</h2>
                       <p className="adm-panel-desc">
-                        Jadwalkan turnamen atau kegiatan komunitas serta kelola kuota RSVP. Unggahan &amp; gambar terhapus otomatis dalam 30 hari.
+                        Jadwalkan turnamen atau kegiatan komunitas serta kelola kuota RSVP. Event tersimpan permanen hingga dihapus secara manual.
                       </p>
                     </div>
                     <div className="adm-panel-actions">
@@ -2959,7 +3364,6 @@ export default function AdminDashboardPage() {
                                 <span className="adm-meta-pill is-accent mono">
                                   {(evt.attendees || []).length}/{evt.maxParticipants} RSVPs
                                 </span>
-                                <RetentionCountdown item={evt} compact />
                               </div>
                               <h3 className="adm-row-title">{evt.title}</h3>
                             </div>
@@ -3013,7 +3417,7 @@ export default function AdminDashboardPage() {
                     <div className="adm-panel-title-wrap">
                       <h2 className="adm-panel-title">Agenda Mingguan ({agenda.length})</h2>
                       <p className="adm-panel-desc">
-                        Kelola slot jadwal suara &amp; diskusi rutin mingguan. Unggahan &amp; gambar terhapus otomatis dalam 30 hari.
+                        Kelola slot jadwal suara &amp; diskusi rutin mingguan. Agenda tersimpan permanen hingga dihapus secara manual.
                       </p>
                     </div>
                     <div className="adm-panel-actions">
@@ -3066,7 +3470,6 @@ export default function AdminDashboardPage() {
                                 <span className="adm-meta-pill mono">{slot.dateISO}</span>
                                 <span className="adm-meta-pill mono">{slot.timeRange}</span>
                                 <span className="adm-meta-pill is-accent mono">{slot.channelName}</span>
-                                <RetentionCountdown item={slot} compact />
                               </div>
                               <h3 className="adm-row-title">{slot.title}</h3>
                             </div>
@@ -3119,7 +3522,7 @@ export default function AdminDashboardPage() {
                     <div className="adm-panel-title-wrap">
                       <h2 className="adm-panel-title">Kurasi Galery ({gallery.length})</h2>
                       <p className="adm-panel-desc">
-                        Kurasi fanart, screenshot event, serta dokumentasi komunitas. Unggahan &amp; gambar terhapus otomatis dalam 30 hari.
+                        Kurasi fanart, screenshot event, serta dokumentasi komunitas. Postingan Galery tersimpan permanen hingga dihapus manual dan hanya dapat diedit oleh pemostingnya.
                       </p>
                     </div>
                     <div className="adm-panel-actions">
@@ -3160,33 +3563,34 @@ export default function AdminDashboardPage() {
                                 <span className="adm-meta-pill">{g.category}</span>
                                 <span className="adm-meta-pill">{g.artistName}</span>
                                 <span className="adm-meta-pill is-accent mono">{g.likes} likes</span>
-                                <RetentionCountdown item={g} compact />
                               </div>
                               <h3 className="adm-row-title">{g.title}</h3>
                             </div>
                           </div>
                           <div className="adm-row-actions">
-                            <button
-                              type="button"
-                              className="title-action-btn"
-                              onClick={() =>
-                                setEditingRecord({
-                                  kind: 'galery',
-                                  mode: 'edit',
-                                  data: {
-                                    id: g.id,
-                                    title: g.title || '',
-                                    category: g.category || 'Fanart',
-                                    artistName: g.artistName || '',
-                                    caption: g.caption || '',
-                                    imageUrl: g.imageUrl || '',
-                                  },
-                                })
-                              }
-                            >
-                              <Edit3 size={13} aria-hidden="true" />
-                              <span>Edit</span>
-                            </button>
+                            {canEditGalleryItem(g) && (
+                              <button
+                                type="button"
+                                className="title-action-btn"
+                                onClick={() =>
+                                  setEditingRecord({
+                                    kind: 'galery',
+                                    mode: 'edit',
+                                    data: {
+                                      id: g.id,
+                                      title: g.title || '',
+                                      category: g.category || 'Fanart',
+                                      artistName: g.artistName || '',
+                                      caption: g.caption || '',
+                                      imageUrl: g.imageUrl || '',
+                                    },
+                                  })
+                                }
+                              >
+                                <Edit3 size={13} aria-hidden="true" />
+                                <span>Edit</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="title-action-btn is-danger"
@@ -3610,6 +4014,8 @@ export default function AdminDashboardPage() {
                           setForm={setModalForm}
                           effectiveMention={effectiveModalMention}
                           mentionOptions={mentionOpts}
+                          availableEmojis={botConfig?.availableEmojis || []}
+                          staffEmojis={botConfig?.staffEmojis || []}
                           mentionExtra={(
                             <div style={{ marginBottom: '14px' }}>
                               <ToggleSwitch
@@ -3627,6 +4033,8 @@ export default function AdminDashboardPage() {
                           form={editingRecord.data}
                           setForm={setModalForm}
                           includeStatus={!isCreate}
+                          availableEmojis={botConfig?.availableEmojis || []}
+                          staffEmojis={botConfig?.staffEmojis || []}
                         />
                       )}
                       {editingRecord.kind === 'agenda' && (
@@ -3635,6 +4043,8 @@ export default function AdminDashboardPage() {
                           form={editingRecord.data}
                           setForm={setModalForm}
                           includeStatus={!isCreate}
+                          availableEmojis={botConfig?.availableEmojis || []}
+                          staffEmojis={botConfig?.staffEmojis || []}
                         />
                       )}
                       {editingRecord.kind === 'galery' && (
@@ -3642,6 +4052,8 @@ export default function AdminDashboardPage() {
                           idPrefix="adm-gal-modal"
                           form={editingRecord.data}
                           setForm={setModalForm}
+                          availableEmojis={botConfig?.availableEmojis || []}
+                          staffEmojis={botConfig?.staffEmojis || []}
                         />
                       )}
                       {editingRecord.kind === 'god' && (

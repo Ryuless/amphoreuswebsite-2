@@ -1,6 +1,8 @@
 import { computeLevelFromXp, db, FieldValue } from './db.js';
 import { getBotConfig } from './botConfigStore.js';
 import { pushActivityPulse } from './activityTracker.js';
+import { pushWebsiteNotification } from './notificationsBridge.js';
+import { getJakartaDayKey, getLiveStreakSummary } from './streakHelpers.js';
 import { evaluateReputationTierUpgrade, notifyLevelUp, notifyTierUp } from './progressionNotifier.js';
 
 export const BOT_XP_BOOST_MS = 24 * 60 * 60 * 1000;
@@ -520,13 +522,21 @@ export async function executeBotCoinShopPurchase(client, userOrMember, rawItemId
         if (repGain > 0) rewardParts.push(`+${repGain} Rep`);
         if (streakGain > 0) rewardParts.push(`+${streakGain} Streak`);
 
+        const liveStreak = streakGain > 0 ? getLiveStreakSummary(cur) : null;
+        const nextStreakDays = streakGain > 0 ? (liveStreak?.totalDays || 0) + streakGain : undefined;
         patch = {
           coins: curCoins - cost,
           ...(chatGain > 0 ? { chatXp: nextChat } : {}),
           ...(voiceGain > 0 ? { voiceXp: nextVoice } : {}),
           ...(totalXpGain > 0 ? { xp: nextXp, level: nextLevel } : {}),
           ...(repGain > 0 ? { reputation: nextRep } : {}),
-          ...(streakGain > 0 ? { streakDays: (cur.streakDays || 1) + streakGain } : {}),
+          ...(streakGain > 0
+            ? {
+                streakDays: nextStreakDays,
+                bestStreakDays: Math.max(Number(cur.bestStreakDays) || 0, nextStreakDays),
+                lastStreakBonusDayKey: getJakartaDayKey(),
+              }
+            : {}),
           ...(shopItem.cooldownMs > 0 ? { shopCooldowns: { ...curCooldowns, [shopItem.id]: nowIso } } : {}),
         };
         detailLabel = `Membeli ${shopItem.name} (${rewardParts.join(' · ')})`;
@@ -701,6 +711,20 @@ export async function executeBotCoinShopPurchase(client, userOrMember, rawItemId
       detail: txResult.detailLabel,
       metric: `-${txResult.cost} Coins`,
     });
+
+    if (txResult.kind === 'title' && uid) {
+      pushWebsiteNotification({
+        category: 'title',
+        scope: 'user',
+        targetDiscordId: uid,
+        title: `Title Baru Dibuka · ${txResult.itemName}`,
+        message: `Title "${txResult.itemName}" berhasil dibeli seharga ${Number(txResult.cost || 0).toLocaleString()} Coins lewat Discord Bot.`,
+        badgeText: 'Title',
+        actorName: txResult.actorName,
+        linkPage: 'profile',
+        linkTargetId: uid,
+      }).catch(() => {});
+    }
   }
 
   return txResult;
@@ -780,6 +804,102 @@ export async function transferBotCoins(senderUser, targetUser, amount, note = ''
       detail: `Mengirim ${cleanAmount.toLocaleString()} Coins ke ${txResult.targetName}${txResult.note ? ` (${txResult.note})` : ''}`,
       metric: `${cleanAmount.toLocaleString()} Coins`,
     });
+    pushWebsiteNotification({
+      category: 'coins',
+      scope: 'user',
+      targetDiscordId: targetId,
+      title: `Transfer Coins Diterima · +${cleanAmount.toLocaleString()} Coins`,
+      message: `${txResult.senderName} mengirimkan ${cleanAmount.toLocaleString()} Coins kepada Anda${txResult.note ? ` dengan pesan: "${txResult.note}"` : ''}. Saldo kini: ${txResult.targetBalanceAfter.toLocaleString()} Coins.`,
+      badgeText: `+${cleanAmount.toLocaleString()} Coins`,
+      actorName: txResult.senderName,
+      linkPage: 'transfer',
+    }).catch(() => {});
+  }
+
+  return txResult;
+}
+
+export async function grantBotMemberCoins({
+  targetUser,
+  member = null,
+  amount = 0,
+  note = '',
+  actorName = 'Dewan GOD',
+  actorTier = 'GOD',
+  tierOverride = '',
+  avatarUrl = '',
+} = {}) {
+  const targetId = String(targetUser?.id || '').trim();
+  const cleanAmount = Math.round(Number(amount) || 0);
+  const cleanNote = String(note || '').trim().slice(0, 120);
+
+  if (!targetId) return { ok: false, reason: 'invalid_user' };
+  if (targetUser?.bot) return { ok: false, reason: 'target_bot' };
+  if (!cleanAmount) return { ok: false, reason: 'zero_amount' };
+
+  const targetRef = db.collection('leaderboard').doc(targetId);
+
+  const txResult = await db.runTransaction(async (tx) => {
+    const tSnap = await tx.get(targetRef);
+    const tCur = tSnap.exists ? tSnap.data() : {};
+    const prevCoins = Math.max(0, Number(tCur.coins ?? 250) || 0);
+    const nextCoins = Math.max(0, prevCoins + cleanAmount);
+    const nowIso = new Date().toISOString();
+    const resolvedName =
+      member?.displayName ||
+      tCur.displayName ||
+      targetUser?.globalName ||
+      targetUser?.username ||
+      'Member';
+
+    const payload = {
+      discordId: targetId,
+      username: targetUser?.username || tCur.username || `citizen_${targetId.slice(-4)}`,
+      displayName: resolvedName,
+      coins: nextCoins,
+      updatedAt: nowIso,
+      _serverSyncedAt: FieldValue.serverTimestamp(),
+    };
+    if (avatarUrl) payload.avatar = avatarUrl;
+    if (tierOverride) payload.tier = tierOverride;
+
+    tx.set(targetRef, payload, { merge: true });
+
+    return {
+      ok: true,
+      amount: cleanAmount,
+      deltaApplied: nextCoins - prevCoins,
+      previousBalance: prevCoins,
+      balanceAfter: nextCoins,
+      note: cleanNote,
+      targetName: resolvedName,
+      targetTier: tierOverride || tCur.tier || 'Mortal',
+    };
+  });
+
+  if (txResult?.ok) {
+    pushActivityPulse({
+      type: 'boost',
+      actor: actorName,
+      tier: actorTier,
+      detail: `${cleanAmount >= 0 ? 'Memberikan' : 'Menyesuaikan'} ${cleanAmount >= 0 ? `+${cleanAmount.toLocaleString()}` : cleanAmount.toLocaleString()} Coins untuk ${txResult.targetName}${cleanNote ? ` (${cleanNote})` : ''}`,
+      metric: `${txResult.balanceAfter.toLocaleString()} Coins`,
+    });
+    pushWebsiteNotification({
+      category: 'coins',
+      scope: 'user',
+      targetDiscordId: targetId,
+      title:
+        cleanAmount >= 0
+          ? `Gold / Coins dari Dewan GOD · +${cleanAmount.toLocaleString()} Coins`
+          : `Penyesuaian Coins Dewan GOD · ${cleanAmount.toLocaleString()} Coins`,
+      message: cleanNote
+        ? `${actorName} menyertakan pesan: "${cleanNote}". Saldo Anda sekarang ${txResult.balanceAfter.toLocaleString()} Coins.`
+        : `${actorName} memperbarui saldo Gold / Coins Anda menjadi ${txResult.balanceAfter.toLocaleString()} Coins.`,
+      badgeText: `${cleanAmount >= 0 ? `+${cleanAmount.toLocaleString()}` : cleanAmount.toLocaleString()} Coins`,
+      actorName,
+      linkPage: 'guild',
+    }).catch(() => {});
   }
 
   return txResult;

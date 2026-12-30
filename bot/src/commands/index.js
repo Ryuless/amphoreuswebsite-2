@@ -28,6 +28,8 @@ import {
   publishStatusHeartbeat,
   resolveAnnouncementMentionPayload,
 } from '../websiteBridge.js';
+import { pushWebsiteNotification } from '../notificationsBridge.js';
+import { getLiveStreakSummary } from '../streakHelpers.js';
 import {
   EMBED_COLORS,
   buildDeniedEmbed,
@@ -82,6 +84,7 @@ import {
   BOT_PROFILE_BANNERS,
   evaluateBotPackagePricing,
   executeBotCoinShopPurchase,
+  grantBotMemberCoins,
   resolveBotShopDiscountedPrice,
   transferBotCoins,
 } from '../coinShop.js';
@@ -627,6 +630,31 @@ export const commandDefinitions = [
     ),
 
   new SlashCommandBuilder()
+    .setName('coins-manage')
+    .setDescription('[GOD] Berikan atau kurangi Gold / Coins milik member di server.')
+    .addSubcommand((sub) =>
+      sub
+        .setName('grant')
+        .setDescription('[GOD] Tambahkan atau kurangi saldo Gold / Coins member secara langsung.')
+        .addUserOption((o) => o.setName('member').setDescription('Member tujuan').setRequired(true))
+        .addIntegerOption((o) =>
+          o
+            .setName('amount')
+            .setDescription('Jumlah Gold / Coins (bisa negatif untuk koreksi)')
+            .setRequired(true)
+            .setMinValue(-1000000)
+            .setMaxValue(1000000)
+        )
+        .addStringOption((o) =>
+          o
+            .setName('note')
+            .setDescription('Pesan atau catatan untuk member (tampil di notifikasi website)')
+            .setRequired(false)
+            .setMaxLength(120)
+        )
+    ),
+
+  new SlashCommandBuilder()
     .setName('server-connect')
     .setDescription('[High GOD] Hubungkan server ke website & sinkronkan profil, GOD & channel.'),
 
@@ -766,6 +794,7 @@ export function isGodSlashCommand(commandName, subcommandName = '') {
     [
       'announce',
       'xp-manage',
+      'coins-manage',
       'server-connect',
       'server-disconnect',
       'server-sync',
@@ -1666,6 +1695,7 @@ export async function handleSlashCommand(interaction) {
             '▸ `/announce create`: Publikasikan pengumuman (+Pin/Mention)',
             '▸ `/event create` & `/agenda create`: Buat event & jadwal',
             '▸ `/xp-manage grant`: Tambah/kurangi XP Chat/Voice/Total',
+            '▸ `/coins-manage grant`: Berikan atau kurangi Gold / Coins member',
             '▸ `/title create|grant`: Buat Title kustom & berikan ke member',
             '▸ `/reputation commend|judge`: Beri penghargaan atau Judgement',
             '▸ `/guild promote`: Verifikasi promosi Rank Human (F-SSS)',
@@ -1965,6 +1995,7 @@ export async function handleSlashCommand(interaction) {
     const splitBar = buildSplitBar(record?.chatXp || 0, record?.voiceXp || 0, 10);
     const repSpectrum = buildReputationSpectrum(repScore);
     const displayName = record?.displayName || targetMember?.displayName || targetUser.globalName || targetUser.username;
+    const streakSummary = getLiveStreakSummary(record || {});
 
     const embed = createAmphoreusEmbed({
       section: 'Citizen Dossier',
@@ -1989,6 +2020,11 @@ export async function handleSlashCommand(interaction) {
         {
           name: '▸ Treasury & Game',
           value: `**${(record?.coins ?? 250).toLocaleString()}** Coins · **${gamesSnap.size}** Game`,
+          inline: true,
+        },
+        {
+          name: '▸ Daily Streak',
+          value: `**${streakSummary.longLabel}**`,
           inline: true,
         },
         {
@@ -2052,6 +2088,7 @@ export async function handleSlashCommand(interaction) {
     const lvlProg = formatLevelProgress(data.xp || 0, data.level || 1);
     const splitBar = buildSplitBar(data.chatXp || 0, data.voiceXp || 0, 10);
     const voiceMin = data.voiceMinutes || 0;
+    const streakSummary = getLiveStreakSummary(data);
 
     const embed = createAmphoreusEmbed({
       section: 'Activity Telemetry',
@@ -2061,7 +2098,11 @@ export async function handleSlashCommand(interaction) {
       fields: [
         { name: '▸ Order / Hierarchy', value: formatTierCrest(data.tier || 'Mortal', Boolean(data.hasGodRole)), inline: true },
         { name: '▸ Total Points', value: `**${(data.xp || 0).toLocaleString()} XP**`, inline: true },
-        { name: '▸ Active Streak', value: `**${data.streakDays || 1} Hari**`, inline: true },
+        {
+          name: '▸ Active Streak',
+          value: `**${streakSummary.longLabel}**`,
+          inline: true,
+        },
         { name: '▸ Keseimbangan Aktivitas', value: splitBar, inline: false },
         { name: '▸ Chat Record', value: `\`${(data.messages || 0).toLocaleString()} pesan\` · **${(data.chatXp || 0).toLocaleString()} XP**`, inline: true },
         { name: '▸ Voice Record', value: `\`${Math.floor(voiceMin / 60)}h ${voiceMin % 60}m\` · **${(data.voiceXp || 0).toLocaleString()} XP**`, inline: true },
@@ -2219,6 +2260,15 @@ export async function handleSlashCommand(interaction) {
     };
 
     await db.collection('events').doc(id).set(eventDoc);
+    pushWebsiteNotification({
+      category: 'event',
+      scope: 'global',
+      title: `Event Baru · ${eventDoc.title}`,
+      message: `${eventDoc.game} di ${eventDoc.channelName} (${eventDoc.startsAt}).`,
+      badgeText: eventDoc.category || 'Event',
+      actorName: eventDoc.hostName,
+      linkPage: 'event',
+    }).catch(() => {});
 
     const targetChannelId = getChannelId('events');
     const eventEmbed = buildEventEmbed(eventDoc);
@@ -2333,6 +2383,15 @@ export async function handleSlashCommand(interaction) {
     };
 
     await db.collection('agenda').doc(id).set(slot);
+    pushWebsiteNotification({
+      category: 'agenda',
+      scope: 'global',
+      title: `Agenda Baru · ${slot.title}`,
+      message: `${slot.dayLabel} (${slot.dateISO}, ${slot.timeRange}) di ${slot.channelName}.`,
+      badgeText: slot.category || 'Agenda',
+      actorName: slot.hostName,
+      linkPage: 'agenda',
+    }).catch(() => {});
     const embed = buildAgendaEmbed(slot);
     const row = buildWebLinkRow([{ label: 'Buka Halaman Agenda', pagePath: 'agenda' }]);
 
@@ -2407,6 +2466,16 @@ export async function handleSlashCommand(interaction) {
     };
 
     await db.collection('announcements').doc(id).set(ann);
+    pushWebsiteNotification({
+      category: 'announcement',
+      scope: 'global',
+      title: `Annocement Baru · ${ann.title}`,
+      message: String(ann.body || '').replace(/\s+/g, ' ').trim().slice(0, 180),
+      badgeText: ann.priority === 'pinned' ? 'Pinned' : ann.category || 'Decree',
+      actorName: ann.authorName,
+      actorAvatar: ann.authorAvatar || '',
+      linkPage: 'annocement',
+    }).catch(() => {});
     const embed = buildAnnouncementEmbed(ann);
     const row = buildWebLinkRow([{ label: 'Buka Pengumuman Website', pagePath: 'annocement' }]);
 
@@ -2484,7 +2553,7 @@ export async function handleSlashCommand(interaction) {
         imageUrl: firstMedia.imageUrl,
         withLogoThumbnail: !firstMedia.imageUrl,
         pagePath: 'galery',
-        footerText: 'Amphoreus Curated Plates · Live Archive · Aktif 30 Hari',
+        footerText: 'Amphoreus Curated Plates · Live Archive',
       });
 
       await interaction.editReply({
@@ -2521,6 +2590,7 @@ export async function handleSlashCommand(interaction) {
       caption: interaction.options.getString('caption') || '',
       artistName: interaction.member?.displayName || interaction.user.username,
       artistHandle: `@${interaction.user.username}`,
+      artistDiscordId: interaction.user.id,
       artistTier: resolveGodTierFromMember(interaction.member, cfg.roles),
       likes: 0,
       likedBy: [],
@@ -2529,6 +2599,15 @@ export async function handleSlashCommand(interaction) {
     };
 
     await db.collection('gallery').doc(id).set(plate);
+    pushWebsiteNotification({
+      category: 'gallery',
+      scope: 'global',
+      title: `Karya Galery Baru · ${plate.title}`,
+      message: plate.caption ? String(plate.caption).slice(0, 160) : `Dipublikasikan oleh ${plate.artistName}.`,
+      badgeText: plate.category || 'Galery',
+      actorName: plate.artistName,
+      linkPage: 'galery',
+    }).catch(() => {});
     const embed = buildGalleryEmbed(plate);
 
     const targetChannelId = getChannelId('gallery');
@@ -2882,7 +2961,7 @@ export async function handleSlashCommand(interaction) {
           level: nextLevel,
           messages: cur.messages || 0,
           voiceMinutes: cur.voiceMinutes || 0,
-          streakDays: cur.streakDays || 1,
+          streakDays: Number(cur.streakDays) || 0,
           updatedAt: new Date().toISOString(),
           _serverSyncedAt: FieldValue.serverTimestamp(),
         },
@@ -2936,6 +3015,122 @@ export async function handleSlashCommand(interaction) {
       thumbnailUrl: filterPublicUrl(getMemberAvatarUrl(member, targetUser)),
       withLogoThumbnail: true,
       pagePath: 'leaderboard',
+    });
+
+    await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
+    return;
+  }
+
+  // ---------------- /coins-manage grant (GOD Only) ----------------
+  if (commandName === 'coins-manage') {
+    if (!isGodMember(interaction.member, cfg.roles)) {
+      await interaction.reply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Council Gate',
+            title: 'Akses Terbatas Dewan GOD',
+            description: 'Hanya **Dewan GOD** yang dapat memberikan atau mengurangi Gold / Coins member.',
+            pagePath: 'staff',
+          }),
+        ],
+        ephemeral: true,
+      });
+      return;
+    }
+    await interaction.deferReply({ ephemeral: true });
+
+    const targetUser = interaction.options.getUser('member', true);
+    const amount = interaction.options.getInteger('amount', true);
+    const note = interaction.options.getString('note') || '';
+
+    if (targetUser.bot) {
+      await interaction.editReply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Treasury Vault',
+            title: 'Target Tidak Valid',
+            description: 'Akun Bot tidak dapat menerima Gold / Coins.',
+          }),
+        ],
+      });
+      return;
+    }
+    if (!amount) {
+      await interaction.editReply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Treasury Vault',
+            title: 'Nominal Tidak Valid',
+            description: 'Nominal Gold / Coins tidak boleh **0**.',
+          }),
+        ],
+      });
+      return;
+    }
+
+    const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+    const actorName = interaction.member?.displayName || interaction.user.username;
+    const actorTier = resolveGodTierFromMember(interaction.member, cfg.roles);
+    const targetAvatar = getMemberAvatarUrl(member, targetUser);
+    const targetTier = member ? resolveGodTierFromMember(member, cfg.roles) : '';
+
+    const res = await grantBotMemberCoins({
+      targetUser,
+      member,
+      amount,
+      note,
+      actorName,
+      actorTier,
+      tierOverride: targetTier,
+      avatarUrl: targetAvatar,
+    });
+
+    if (!res?.ok) {
+      await interaction.editReply({
+        embeds: [
+          buildDeniedEmbed({
+            section: 'Treasury Vault',
+            title: 'Gagal Memperbarui Coins',
+            description: 'Terjadi kendala saat memperbarui saldo Gold / Coins member.',
+          }),
+        ],
+      });
+      return;
+    }
+
+    await publishBotLog(
+      interaction.client,
+      'Coins Adjusted (/coins-manage grant)',
+      `<@${interaction.user.id}> menerapkan \`${amount >= 0 ? `+${amount.toLocaleString()}` : amount.toLocaleString()} Coins\` kepada <@${targetUser.id}> (Saldo akhir: **${res.balanceAfter.toLocaleString()} Coins**)${res.note ? ` dengan catatan: "${res.note}"` : ''}.`
+    );
+
+    const row = buildWebLinkRow([
+      { label: 'Buka Treasury Shop', pagePath: 'shop' },
+      { label: 'Halaman Transfer', pagePath: 'transfer' },
+    ]);
+    const fields = [
+      { name: '▸ Member Target', value: `<@${targetUser.id}>`, inline: true },
+      {
+        name: '▸ Perubahan',
+        value: `\`${amount >= 0 ? `+${amount.toLocaleString()}` : amount.toLocaleString()} Coins\``,
+        inline: true,
+      },
+      { name: '▸ Saldo Akhir', value: `**${res.balanceAfter.toLocaleString()} Coins**`, inline: true },
+      { name: '▸ Saldo Sebelumnya', value: `${res.previousBalance.toLocaleString()} Coins`, inline: true },
+    ];
+    if (res.note) {
+      fields.push({ name: '▸ Catatan', value: res.note, inline: false });
+    }
+
+    const embed = createAmphoreusEmbed({
+      section: 'Treasury Grant',
+      color: amount >= 0 ? EMBED_COLORS.LAUREL : EMBED_COLORS.BRONZE,
+      title: `${amount >= 0 ? 'Pemberian' : 'Penyesuaian'} Coins · ${res.targetName}`,
+      description: `Saldo Gold / Coins milik <@${targetUser.id}> telah diperbarui menjadi **${res.balanceAfter.toLocaleString()} Coins** dan tersinkron ke website.`,
+      fields,
+      thumbnailUrl: filterPublicUrl(targetAvatar),
+      withLogoThumbnail: true,
+      pagePath: 'shop',
     });
 
     await interaction.editReply({ embeds: [embed], ...(row ? { components: [row] } : {}) });
@@ -3008,7 +3203,8 @@ export async function handleSlashCommand(interaction) {
       const description = interaction.options.getString('description', true);
       const rarity = interaction.options.getString('rarity') || 'Celestial';
       const coinPrice = Math.max(0, Number(interaction.options.getInteger('coin_price')) || 0);
-      const id = `ttl-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36).slice(-4)}`;
+      const safeSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'custom';
+      const id = `ttl-${safeSlug}-${Date.now().toString(36).slice(-4)}`;
       const titleDoc = {
         id,
         name,
@@ -3103,6 +3299,17 @@ export async function handleSlashCommand(interaction) {
         );
       });
       await publishBotLog(interaction.client, 'Title Granted (/title grant)', `<@${interaction.user.id}> menganugerahkan Title **${titleObj.name}** kepada <@${targetUser.id}>.`);
+      pushWebsiteNotification({
+        category: 'title',
+        scope: 'user',
+        targetDiscordId: targetUser.id,
+        title: `Title Baru Didapatkan · ${titleObj.name}`,
+        message: `${interaction.member?.displayName || interaction.user.username} menganugerahkan Title "${titleObj.name}" (${titleObj.rarity}) ke profil Anda.`,
+        badgeText: titleObj.rarity || 'Title',
+        actorName: interaction.member?.displayName || interaction.user.username,
+        linkPage: 'profile',
+        linkTargetId: targetUser.id,
+      }).catch(() => {});
 
       await interaction.editReply({
         embeds: [
@@ -3664,22 +3871,33 @@ export async function handleSlashCommand(interaction) {
       );
     });
 
-    if (!isJudge) {
-      const repUpgrade = evaluateReputationTierUpgrade(prevRep, nextRep);
-      if (repUpgrade.upgraded) {
-        notifyTierUp(interaction.client, {
-          member: targetMember,
-          discordId: targetUser.id,
-          username: targetUser.username,
-          displayName: targetMember?.displayName || targetUser.globalName || targetUser.username,
-          avatar: getMemberAvatarUrl(targetMember, targetUser),
-          tierKind: 'Reputation Tier',
-          oldTier: repUpgrade.oldTier,
-          newTier: repUpgrade.newTier,
-          note: `Penghargaan Dewan GOD: ${reason}`,
-          sourceChannel: interaction.channel,
-        }).catch(() => {});
-      }
+    const repUpgrade = !isJudge ? evaluateReputationTierUpgrade(prevRep, nextRep) : { upgraded: false };
+    if (!isJudge && repUpgrade.upgraded) {
+      notifyTierUp(interaction.client, {
+        member: targetMember,
+        discordId: targetUser.id,
+        username: targetUser.username,
+        displayName: targetMember?.displayName || targetUser.globalName || targetUser.username,
+        avatar: getMemberAvatarUrl(targetMember, targetUser),
+        tierKind: 'Reputation Tier',
+        oldTier: repUpgrade.oldTier,
+        newTier: repUpgrade.newTier,
+        note: `Penghargaan Dewan GOD: ${reason}`,
+        sourceChannel: interaction.channel,
+      }).catch(() => {});
+    } else {
+      pushWebsiteNotification({
+        category: 'reputation',
+        scope: 'user',
+        targetDiscordId: targetUser.id,
+        title: isJudge
+          ? `Judgement Dewan GOD · ${delta} Rep`
+          : `Penghargaan Reputasi · +${delta} Rep`,
+        message: `${reason}. Reputasi Anda sekarang ${getBotReputationLabel(nextRep)}.`,
+        badgeText: `${delta >= 0 ? `+${delta}` : delta} Rep`,
+        actorName: interaction.member.displayName || interaction.user.username,
+        linkPage: 'guild',
+      }).catch(() => {});
     }
 
     const logId = `replog-${Date.now()}`;

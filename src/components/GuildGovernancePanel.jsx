@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Award, CheckCircle2, Edit3, Plus, Save, Scale, Search, ShieldAlert, Swords, Trash2, UserCheck, X } from 'lucide-react';
+import { Award, CheckCircle2, Coins, Edit3, Plus, Save, Scale, Search, ShieldAlert, Swords, Trash2, UserCheck, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { formatVoiceDuration } from '../utils/activityStatsHelpers';
 import { GUILD_RANK_LADDER, TITLE_RARITIES, evaluateRankPromotion } from '../utils/reputationHelpers';
+import CoinsGrantModal, { CoinsGrantForm } from './CoinsGrantModal';
 import CustomSelect from './CustomSelect';
 import ModalPortal from './ModalPortal';
 import PaginationBar from './PaginationBar';
@@ -951,6 +952,7 @@ export function GuildReputationAdminPanel() {
     getTitleById,
     adjustReputation,
     verifyPromoteAdventurer,
+    grantMemberCoins,
     createQuest,
     updateQuest,
     deleteQuest,
@@ -965,6 +967,7 @@ export function GuildReputationAdminPanel() {
   const [rosterPage, setRosterPage] = useState(1);
   const [repSubTab, setRepSubTab] = useState('ranks');
   const [submittingRep, setSubmittingRep] = useState(false);
+  const [coinsModalTargetId, setCoinsModalTargetId] = useState(null);
   const [editingQuest, setEditingQuest] = useState(null);
   const [savingQuestEdit, setSavingQuestEdit] = useState(false);
 
@@ -1055,11 +1058,19 @@ export function GuildReputationAdminPanel() {
         <div className="adm-panel-title-wrap">
           <h2 className="adm-panel-title">Guild &amp; Reputasi</h2>
           <p className="adm-panel-desc">
-            Verifikasi promosi Rank F hingga SSS, atur reputasi member, dan kelola papan Quest Guild.
+            Verifikasi promosi Rank F hingga SSS, atur reputasi member, berikan Gold / Coins dengan pesan, dan kelola papan Quest Guild.
           </p>
         </div>
-        {repSubTab === 'quests' && (
-          <div className="adm-panel-actions">
+        <div className="adm-panel-actions" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={repSubTab === 'quests' ? 'action-outline' : 'action-primary'}
+            onClick={() => setCoinsModalTargetId(leaderboard.find((m) => !m.isBot)?.discordId || '')}
+          >
+            <Coins size={15} aria-hidden="true" />
+            <span>Beri Coins + Pesan</span>
+          </button>
+          {repSubTab === 'quests' && (
             <button
               type="button"
               className="action-primary"
@@ -1068,14 +1079,15 @@ export function GuildReputationAdminPanel() {
               <Swords size={15} aria-hidden="true" />
               <span>Buat Quest Baru</span>
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       <div className="adm-subtabs" role="tablist" aria-label="Menu Guild & Reputasi">
         {[
           { id: 'ranks', label: 'Antrean Rank', count: pendingRankCount },
           { id: 'reputation', label: 'Reputasi & Roster' },
+          { id: 'coins', label: 'Pemberian Coins' },
           { id: 'quests', label: 'Quest Guild', count: quests.length },
         ].map((st) => (
           <button
@@ -1278,6 +1290,25 @@ export function GuildReputationAdminPanel() {
                           >
                             Judge -150
                           </button>
+                          {!m.isBot && (
+                            <>
+                              <button
+                                type="button"
+                                className="title-action-btn is-gold"
+                                onClick={() => grantMemberCoins(m.discordId, 100, 'Apresiasi Guild dari Dewan GOD')}
+                              >
+                                +100 Coins
+                              </button>
+                              <button
+                                type="button"
+                                className="title-action-btn is-gold"
+                                onClick={() => setCoinsModalTargetId(m.discordId || m.id)}
+                              >
+                                <Coins size={12} />
+                                <span>Beri Coins + Pesan</span>
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1321,6 +1352,25 @@ export function GuildReputationAdminPanel() {
                       >
                         Judge -150
                       </button>
+                      {!m.isBot && (
+                        <>
+                          <button
+                            type="button"
+                            className="title-action-btn is-gold"
+                            onClick={() => grantMemberCoins(m.discordId, 100, 'Apresiasi Guild dari Dewan GOD')}
+                          >
+                            +100 Coins
+                          </button>
+                          <button
+                            type="button"
+                            className="title-action-btn is-gold"
+                            onClick={() => setCoinsModalTargetId(m.discordId || m.id)}
+                          >
+                            <Coins size={12} />
+                            <span>Beri Coins + Pesan</span>
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 );
@@ -1373,6 +1423,23 @@ export function GuildReputationAdminPanel() {
         </div>
       </div>
         </>
+      )}
+
+      {repSubTab === 'coins' && (
+        <div className="adm-section-card">
+          <div className="adm-section-head">
+            <div>
+              <h3>Pemberian Gold / Coins Dewan GOD</h3>
+            </div>
+            <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)' }}>
+              Tersinkronisasi ke Notifikasi Member
+            </span>
+          </div>
+          <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginBottom: '16px', lineHeight: 1.55 }}>
+            Pilih member tujuan, tentukan nominal Gold / Coins, dan sertakan pesan dari Dewan GOD yang langsung muncul di halaman Notifikasi website member.
+          </p>
+          <CoinsGrantForm idPrefix="adm-guild-coins" submitLabel="Kirim Coins & Pesan ke Member" />
+        </div>
       )}
 
       {repSubTab === 'quests' && (
@@ -1525,6 +1592,12 @@ export function GuildReputationAdminPanel() {
           </div>
         </ModalPortal>
       )}
+
+      <CoinsGrantModal
+        isOpen={coinsModalTargetId !== null}
+        initialTargetId={coinsModalTargetId || ''}
+        onClose={() => setCoinsModalTargetId(null)}
+      />
     </div>
   );
 }

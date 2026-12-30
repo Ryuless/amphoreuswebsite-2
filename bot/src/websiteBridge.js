@@ -19,7 +19,7 @@ import {
   isGuildAuthorized,
   updateBotConfig,
 } from './botConfigStore.js';
-import { syncGuildProfiles, syncMemberByDiscordId } from './profileSync.js';
+import { syncGuildChannelsAndRoles, syncGuildProfiles, syncMemberByDiscordId } from './profileSync.js';
 import { syncAllAdventurerRankRoles, syncMemberRankRole } from './rankRoleSync.js';
 import { ensureUserGuildRegistered } from './guildRegistry.js';
 import { deployGuildRegistrationMessage } from './guildReactionRegister.js';
@@ -76,7 +76,7 @@ export function buildEventEmbed(evt, resolvedImageUrl = null) {
     description: evt.description || 'Community gathering in Amphoreus Universe.',
     fields,
     imageUrl: resolvedImageUrl ?? evt.imageUrl,
-    footerText: `Event ID: ${evt.id || 'live'}${editedTag} · Aktif 30 Hari · Klik tombol untuk RSVP`,
+    footerText: `Event ID: ${evt.id || 'live'}${editedTag} · Klik tombol untuk RSVP`,
     pagePath: 'event',
   });
 }
@@ -238,7 +238,7 @@ export function buildAgendaEmbed(slot, resolvedImageUrl = null) {
       { name: '▸ Steward', value: `**${slot.hostName}**\n${formatTierCrest(slot.hostTier, true)}`, inline: true },
     ],
     imageUrl: resolvedImageUrl ?? slot.imageUrl,
-    footerText: `Amphoreus Weekly Timetable${editedTag} · Aktif 30 Hari`,
+    footerText: `Amphoreus Weekly Timetable${editedTag}`,
     pagePath: 'agenda',
   });
 }
@@ -259,7 +259,7 @@ export function buildGalleryEmbed(plate, resolvedImageUrl = null) {
       },
     ],
     imageUrl: resolvedImageUrl ?? plate.imageUrl,
-    footerText: `Amphoreus Galery Exhibition${editedTag} · Aktif 30 Hari`,
+    footerText: `Amphoreus Galery Exhibition${editedTag}`,
     pagePath: 'galery',
   });
 }
@@ -1124,6 +1124,20 @@ export function startWebsiteBridge(client) {
               continue;
             }
 
+            if (type === 'SYNC_EMOJIS') {
+              const metaRes = await syncGuildChannelsAndRoles(client, null, {
+                forceFetch: true,
+                ignoreAuth: true,
+              });
+              await publishBotLog(
+                client,
+                'Server Emojis Synced',
+                `Triggered by **${payload?.requestedBy || 'Admin'}**. Synced ${metaRes?.emojisCount || 0} custom server & application emojis.`
+              );
+              await change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() });
+              continue;
+            }
+
             if (type === 'SYNC_GUILD') {
               const res = await syncGuildProfiles(client);
               resolveBotError({ module: 'ProfileSync' });
@@ -1212,6 +1226,102 @@ export function startWebsiteBridge(client) {
                 `Triggered by **${payload?.requestedBy || 'Admin'}**.`
               );
               await change.doc.ref.update({ status: 'dispatched', dispatchedAt: new Date().toISOString() });
+              continue;
+            }
+
+            if (type === 'REGISTER_STAFF_EMOJI') {
+              const activeGuild = getActiveGuild(client);
+              const rawName = String(payload?.name || '')
+                .trim()
+                .replace(/[^a-zA-Z0-9_]/g, '_')
+                .replace(/^_+|_+$/g, '')
+                .slice(0, 32);
+              const safeName = rawName.length >= 2 ? rawName : `staff_${Date.now().toString(36).slice(-4)}`;
+              const imageInput = String(payload?.imageDataUrl || payload?.imageUrl || '').trim();
+              if (!imageInput) {
+                await change.doc.ref.update({
+                  status: 'failed',
+                  error: 'Gambar emoji kosong.',
+                  dispatchedAt: new Date().toISOString(),
+                });
+                continue;
+              }
+
+              let createdEmoji = null;
+              let sourceKind = 'staff';
+              if (client.application?.emojis?.create) {
+                createdEmoji = await client.application.emojis
+                  .create({ attachment: imageInput, name: safeName })
+                  .catch(() => null);
+              }
+              if (!createdEmoji && activeGuild?.emojis?.create) {
+                createdEmoji = await activeGuild.emojis
+                  .create({ attachment: imageInput, name: safeName })
+                  .catch(() => null);
+                if (createdEmoji) sourceKind = 'discord';
+              }
+
+              if (!createdEmoji?.id) {
+                await change.doc.ref.update({
+                  status: 'failed',
+                  error: 'Gagal mendaftarkan gambar menjadi emoji Discord (pastikan ukuran <= 256 KB & format PNG/JPG/GIF/WEBP).',
+                  dispatchedAt: new Date().toISOString(),
+                });
+                continue;
+              }
+
+              const animated = Boolean(createdEmoji.animated);
+              const mention = animated
+                ? `<a:${createdEmoji.name}:${createdEmoji.id}>`
+                : `<:${createdEmoji.name}:${createdEmoji.id}>`;
+              const url =
+                typeof createdEmoji.imageURL === 'function'
+                  ? createdEmoji.imageURL({ extension: animated ? 'gif' : 'png', size: 128 })
+                  : `https://cdn.discordapp.com/emojis/${createdEmoji.id}.${animated ? 'gif' : 'png'}?size=128`;
+
+              const entry = {
+                id: String(createdEmoji.id),
+                name: String(createdEmoji.name || safeName),
+                animated,
+                mention,
+                url,
+                source: sourceKind,
+                addedBy: payload?.requestedBy || 'Staff',
+                createdAt: new Date().toISOString(),
+              };
+
+              const latestCfg = getBotConfig();
+              const prevStaffEmojis = Array.isArray(latestCfg.staffEmojis) ? latestCfg.staffEmojis : [];
+              const nextStaffEmojis = [
+                entry,
+                ...prevStaffEmojis.filter(
+                  (e) =>
+                    String(e?.id || '') !== entry.id &&
+                    String(e?.name || '').toLowerCase() !== entry.name.toLowerCase()
+                ),
+              ].slice(0, 100);
+
+              const prevAvailable = Array.isArray(latestCfg.availableEmojis) ? latestCfg.availableEmojis : [];
+              const nextAvailable = [
+                entry,
+                ...prevAvailable.filter((e) => String(e?.id || '') !== entry.id),
+              ].slice(0, 250);
+
+              await updateBotConfig({
+                staffEmojis: nextStaffEmojis,
+                availableEmojis: nextAvailable,
+              });
+
+              await publishBotLog(
+                client,
+                'Staff Emoji Added',
+                `**${payload?.requestedBy || 'Staff'}** menambahkan emoji ${mention} (\`:${entry.name}:\`).`
+              );
+              await change.doc.ref.update({
+                status: 'dispatched',
+                'payload.imageDataUrl': '[uploaded-emoji-dispatched]',
+                dispatchedAt: new Date().toISOString(),
+              });
               continue;
             }
 

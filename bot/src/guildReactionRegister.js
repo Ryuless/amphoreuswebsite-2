@@ -15,6 +15,7 @@ import { getMemberAvatarUrl, syncSingleMemberProfile } from './profileSync.js';
 import { extractSnowflake, syncMemberRankRole } from './rankRoleSync.js';
 import { getGuildRankInfo } from './progressionNotifier.js';
 import { EMBED_COLORS, buildNoticeEmbed, buildWebLinkRow, createAmphoreusEmbed, filterPublicUrl } from './ui/amphoreusEmbeds.js';
+import { lookupBotEmoji, parseDiscordComponentEmoji } from './ui/emojiResolver.js';
 
 const VARIATION_SELECTOR_RE = new RegExp(String.fromCodePoint(0xfe0f), 'g');
 
@@ -68,12 +69,16 @@ function getOrInitDraft(userId, cfg) {
   return draft;
 }
 
-export function resolveReactionEmoji(rawEmoji) {
+export function resolveReactionEmoji(rawEmoji, guild = null) {
   const trimmed = String(rawEmoji || '').trim();
   if (!trimmed) return REACTION_EMOJI_PRESETS.check;
   const presetKey = trimmed.toLowerCase().replace(/^:|:$/g, '');
   if (REACTION_EMOJI_PRESETS[presetKey]) {
     return REACTION_EMOJI_PRESETS[presetKey];
+  }
+  const hit = lookupBotEmoji(trimmed, { guild });
+  if (hit?.mention) {
+    return hit.mention;
   }
   return trimmed;
 }
@@ -82,11 +87,11 @@ function normalizeUnicodeEmoji(str) {
   return String(str || '').replace(VARIATION_SELECTOR_RE, '').trim();
 }
 
-export function doesReactionMatchConfig(reactionEmoji, cfg) {
+export function doesReactionMatchConfig(reactionEmoji, cfg, guild = null) {
   if (cfg?.reactionRegisterAnyEmoji) return true;
   if (!reactionEmoji) return false;
 
-  const rawTarget = resolveReactionEmoji(cfg?.guildRegistrationEmoji);
+  const rawTarget = resolveReactionEmoji(cfg?.guildRegistrationEmoji, guild);
   const customIdMatch = rawTarget.match(/^(?:<a?:[a-zA-Z0-9_]+:)?(\d{17,22})>?$/);
   if (customIdMatch) {
     return String(reactionEmoji.id || '') === customIdMatch[1];
@@ -385,7 +390,7 @@ export async function deployGuildRegistrationMessage(
   }
 
   const guild = ch.guild || getActiveGuild(client);
-  const emojiResolved = resolveReactionEmoji(emoji || cfg.guildRegistrationEmoji);
+  const emojiResolved = resolveReactionEmoji(emoji || cfg.guildRegistrationEmoji, guild);
   const embedTitle = String(title || cfg.reactionRegisterTitle || 'Pendaftaran Amphoreus Adventurer Guild').trim();
   const embedDesc = String(
     description ||
@@ -423,7 +428,8 @@ export async function deployGuildRegistrationMessage(
     ...(webRow ? { components: [webRow] } : {}),
   });
 
-  await sentMsg.react(emojiResolved).catch(async () => {
+  const reactInput = parseDiscordComponentEmoji(emojiResolved, { guild }) || emojiResolved;
+  await sentMsg.react(reactInput).catch(async () => {
     await sentMsg.react(REACTION_EMOJI_PRESETS.check).catch(() => {});
   });
 
@@ -487,7 +493,7 @@ export async function handleGuildReactionAdd(client, reaction, user) {
     const targetMessageId = String(cfg.guildRegistrationMessageId || '').trim();
     if (!targetChannelId || !targetMessageId) return;
     if (channelId !== targetChannelId || messageId !== targetMessageId) return;
-    if (!doesReactionMatchConfig(reaction.emoji, cfg)) return;
+    if (!doesReactionMatchConfig(reaction.emoji, cfg, guild)) return;
 
     // Immediately reset reaction count on the registration message back to 1 (bot's seed reaction)
     await removeUserReactionBackToOne(reaction, user.id, guild);

@@ -2,6 +2,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { computeLevelFromXp, db, FieldValue } from './db.js';
 import { getActiveGuild, getBotConfig, getChannelId, getPublicSiteUrl, isGuildAuthorized } from './botConfigStore.js';
 import { getDayKey, getIsoWeekKey, pushActivityPulse } from './activityTracker.js';
+import { pushWebsiteNotification } from './notificationsBridge.js';
 import { evaluateReputationTierUpgrade, notifyLevelUp, notifyTierUp } from './progressionNotifier.js';
 import { EMBED_COLORS, buildMeterBar, createAmphoreusEmbed, filterPublicUrl } from './ui/amphoreusEmbeds.js';
 
@@ -674,6 +675,21 @@ export async function processAdventurerQuestCompletion(
       metric: `+${txResult.totalCoinsBonus} Coins`,
     });
   }
+
+  pushWebsiteNotification({
+    category: 'quest',
+    scope: 'user',
+    targetDiscordId: uid,
+    title: txResult.autoClaimed
+      ? `Auto-Claim Quest · ${txResult.items[0].quest.title}`
+      : `Quest Siap Diklaim · ${txResult.items.length} Quest Selesai`,
+    message: txResult.autoClaimed
+      ? `Hadiah otomatis masuk: +${txResult.totalXpBonus} XP, +${txResult.totalCoinsBonus} Coins, dan ${txResult.totalRepBonus >= 0 ? `+${txResult.totalRepBonus}` : txResult.totalRepBonus} Reputasi.`
+      : `Target quest telah tercapai. Buka Guild atau jalankan /quest claim untuk mengambil hadiah Anda.`,
+    badgeText: txResult.autoClaimed ? `+${txResult.totalCoinsBonus} Coins` : 'Siap Diklaim',
+    actorName: 'Adventurer Guild',
+    linkPage: 'guild',
+  }).catch(() => {});
 
   const hasDaily = txResult.items.some((x) => x.quest.cycle === 'daily');
   const hasWeekly = txResult.items.some((x) => x.quest.cycle === 'weekly');

@@ -128,6 +128,8 @@ const DEFAULT_CONFIG = {
     Olimpus: process.env.ROLE_OLIMPUS_ID || DEFAULT_AMPHOREUS_ROLE_IDS.Olimpus,
     Demigod: process.env.ROLE_DEMIGOD_ID || DEFAULT_AMPHOREUS_ROLE_IDS.Demigod,
   },
+  availableEmojis: [],
+  staffEmojis: [],
 };
 
 let runtimeConfig = structuredClone(DEFAULT_CONFIG);
@@ -166,6 +168,8 @@ export async function preloadBotConfig() {
         rankRoles: mergeRankRoles(DEFAULT_CONFIG.rankRoles, data.rankRoles),
         shopDiscounts: mergeShopDiscounts(DEFAULT_CONFIG.shopDiscounts, data.shopDiscounts),
         activityTargets: Array.isArray(data?.activityTargets) ? data.activityTargets : [],
+        availableEmojis: Array.isArray(data?.availableEmojis) ? data.availableEmojis : [],
+        staffEmojis: Array.isArray(data?.staffEmojis) ? data.staffEmojis : [],
       };
     }
   } catch {
@@ -409,9 +413,10 @@ export function startBotConfigListener(client) {
 
   const applyPresence = (cfg) => {
     if (!client?.user) return;
-    const text = cfg.connected
+    const rawText = cfg.connected
       ? cfg.botPresenceText || 'Amphoreus Universe | /website'
       : 'Disconnected (/server-connect)';
+    const text = String(rawText).replace(/<a?:([a-zA-Z0-9_]+):\d{17,22}>/g, ':$1:').slice(0, 128);
     client.user.setPresence({
       status: cfg.connected ? 'online' : 'idle',
       activities: [{ name: text }],
@@ -433,6 +438,8 @@ export function startBotConfigListener(client) {
         rankRoles: mergeRankRoles(DEFAULT_CONFIG.rankRoles, data.rankRoles),
         shopDiscounts: mergeShopDiscounts(DEFAULT_CONFIG.shopDiscounts, data.shopDiscounts),
         activityTargets: Array.isArray(data?.activityTargets) ? data.activityTargets : [],
+        availableEmojis: Array.isArray(data?.availableEmojis) ? data.availableEmojis : [],
+        staffEmojis: Array.isArray(data?.staffEmojis) ? data.staffEmojis : [],
       };
       applyPresence(runtimeConfig);
       if (onConfigUpdateCallback) {

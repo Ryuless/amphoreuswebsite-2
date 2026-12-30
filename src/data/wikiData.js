@@ -551,6 +551,16 @@ export const WIKI_BOT_COMMANDS = [
     ],
   },
   {
+    name: '/coins-manage',
+    role: 'god',
+    category: 'Manajemen Dewan GOD',
+    syntax: '/coins-manage grant <member> <amount> [note]',
+    summary: 'Memberikan atau mengurangi saldo Gold / Coins member di server untuk hadiah event, apresiasi komunitas, maupun koreksi saldo.',
+    subcommands: [
+      { cmd: '/coins-manage grant', role: 'god', desc: 'Tambahkan atau sesuaikan Gold / Coins milik member secara langsung.' },
+    ],
+  },
+  {
     name: '/server-connect',
     role: 'high-god',
     category: 'Kontrol Bridge High GOD',

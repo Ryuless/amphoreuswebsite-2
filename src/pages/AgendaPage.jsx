@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { Bell, Check, ChevronDown } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { Reveal } from '../components/MotionPrimitives';
-import RetentionCountdown from '../components/RetentionCountdown';
 import TierBadge from '../components/TierBadge';
 
 const CATEGORIES = ['All', 'Voice & XP', 'Lore & Talk', 'Games Co-op', 'Council'];
@@ -102,7 +101,6 @@ export default function AgendaPage() {
                         {slot.updatedAt ? ' · DIEDIT' : ''}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                        <RetentionCountdown item={slot} compact />
                         <TierBadge tier={slot.hostTier} />
                         <ChevronDown
                           size={16}

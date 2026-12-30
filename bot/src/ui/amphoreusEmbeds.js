@@ -1,5 +1,11 @@
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { getPublicSiteUrl, isPublicDiscordUrl } from '../botConfigStore.js';
+import {
+  extractComponentLabelAndEmoji,
+  registerEmojiClient,
+  resolveBotEmojiText,
+  resolveBotPlainEmojiText,
+} from './emojiResolver.js';
 
 export const EMBED_COLORS = {
   GOLD: 0xd9ae5f,
@@ -120,6 +126,7 @@ function probeHostedLogo(targetUrl) {
  */
 export function registerEmbedBrandClient(client) {
   runtimeEmbedClient = client || null;
+  registerEmojiClient(client || null);
   const publicUrl = getPublicSiteUrl();
   if (publicUrl) {
     return probeHostedLogo(`${publicUrl}${DISCORD_LOGO_PATH}`);
@@ -238,13 +245,18 @@ export function applyEmbedSiteMeta(embed, footerText, { pagePath = '', withThumb
   return embed;
 }
 
-export function buildWebLinkRow(links = []) {
+export function buildWebLinkRow(links = [], emojiOpts = {}) {
   const publicUrl = getPublicSiteUrl();
   if (!publicUrl) return null;
-  const buttons = links.slice(0, 5).map(({ label, pagePath = '' }) => {
+  const buttons = links.slice(0, 5).map(({ label, pagePath = '', emoji = null }) => {
     const cleanPath = String(pagePath || '').replace(/^\/+|\/+$/g, '');
     const url = cleanPath ? `${publicUrl}/${cleanPath}` : publicUrl;
-    return new ButtonBuilder().setLabel(label).setStyle(ButtonStyle.Link).setURL(url);
+    const resolvedBtn = extractComponentLabelAndEmoji(label, emoji, emojiOpts);
+    const btn = new ButtonBuilder().setLabel(resolvedBtn.label).setStyle(ButtonStyle.Link).setURL(url);
+    if (resolvedBtn.emoji) {
+      btn.setEmoji(resolvedBtn.emoji);
+    }
+    return btn;
   });
   return buttons.length > 0 ? new ActionRowBuilder().addComponents(...buttons) : null;
 }
@@ -263,19 +275,35 @@ export function createAmphoreusEmbed({
   pagePath = '',
   withLogoThumbnail = false,
   timestamp = true,
+  guild = null,
 } = {}) {
   const logoUrl = getPublicLogoUrl();
   const embed = new EmbedBuilder().setColor(color);
+  const emojiOpts = { guild };
 
-  const resolvedAuthorName = authorName || `AMPHOREUS UNIVERSE · ${String(section).toUpperCase()}`;
+  const rawAuthorName = authorName || `AMPHOREUS UNIVERSE · ${String(section).toUpperCase()}`;
+  const resolvedAuthorName = resolveBotPlainEmojiText(rawAuthorName, emojiOpts).slice(0, 256);
   const safeAuthorIcon = filterPublicUrl(authorIconUrl) || logoUrl;
   embed.setAuthor(safeAuthorIcon ? { name: resolvedAuthorName, iconURL: safeAuthorIcon } : { name: resolvedAuthorName });
 
-  if (title) embed.setTitle(String(title).slice(0, 256));
-  if (description) embed.setDescription(String(description).slice(0, 4096));
-  if (Array.isArray(fields) && fields.length > 0) {
-    embed.addFields(fields.slice(0, 25));
+  if (title) {
+    const resolvedTitle = resolveBotEmojiText(title, emojiOpts);
+    if (resolvedTitle) embed.setTitle(resolvedTitle.slice(0, 256));
   }
+  if (description) {
+    const resolvedDesc = resolveBotEmojiText(description, emojiOpts);
+    if (resolvedDesc) embed.setDescription(resolvedDesc.slice(0, 4096));
+  }
+  if (Array.isArray(fields) && fields.length > 0) {
+    const resolvedFields = fields.slice(0, 25).map((f) => ({
+      ...f,
+      name: (resolveBotEmojiText(f?.name, emojiOpts) || '\u200b').slice(0, 256),
+      value: (resolveBotEmojiText(f?.value, emojiOpts) || '\u200b').slice(0, 1024),
+    }));
+    embed.addFields(resolvedFields);
+  }
+
+  const resolvedFooter = footerText ? resolveBotPlainEmojiText(footerText, emojiOpts).slice(0, 2048) : '';
 
   const safeThumb = filterPublicUrl(thumbnailUrl);
   if (safeThumb) {
@@ -293,7 +321,7 @@ export function createAmphoreusEmbed({
     embed.setTimestamp();
   }
 
-  return applyEmbedSiteMeta(embed, footerText, {
+  return applyEmbedSiteMeta(embed, resolvedFooter, {
     pagePath,
     withThumbnail: Boolean(withLogoThumbnail && !safeThumb),
   });

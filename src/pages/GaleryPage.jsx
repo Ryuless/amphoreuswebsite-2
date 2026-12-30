@@ -1,30 +1,31 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Columns3, Heart, LayoutGrid, Plus, Search, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Columns3, Edit3, Heart, LayoutGrid, Plus, Save, Search, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import CustomSelect from '../components/CustomSelect';
 import ImageUploadField from '../components/ImageUploadField';
 import ModalPortal from '../components/ModalPortal';
 import { FilmstripTrack, Reveal } from '../components/MotionPrimitives';
-import RetentionCountdown from '../components/RetentionCountdown';
 import TierBadge from '../components/TierBadge';
 
 const CATEGORIES = ['All', 'Fanart', 'In-Game', 'Lore', 'Community'];
 
 export default function GaleryPage() {
-  const { gallery, toggleGalleryLike, createGalleryItem, currentUser, setAuthModalOpen } = useAmphoreus();
+  const {
+    gallery,
+    toggleGalleryLike,
+    createGalleryItem,
+    updateGalleryItem,
+    canEditGalleryItem,
+    currentUser,
+    setAuthModalOpen,
+  } = useAmphoreus();
   const [category, setCategory] = useState('All');
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState('masonry');
   const [selectedId, setSelectedId] = useState(null);
   const [zoomed, setZoomed] = useState(false);
-  const [showSubmit, setShowSubmit] = useState(false);
-
-  const [form, setForm] = useState({
-    title: '',
-    category: 'Fanart',
-    imageUrl: '',
-    caption: '',
-  });
+  const [formModal, setFormModal] = useState(null);
+  const [submittingForm, setSubmittingForm] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -56,13 +57,13 @@ export default function GaleryPage() {
   );
 
   useEffect(() => {
-    if (!showSubmit) return undefined;
+    if (!formModal) return undefined;
     const onKey = (e) => {
-      if (e.key === 'Escape') setShowSubmit(false);
+      if (e.key === 'Escape' && !submittingForm) setFormModal(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [showSubmit]);
+  }, [formModal, submittingForm]);
 
   useEffect(() => {
     if (!selectedPlate) return undefined;
@@ -75,12 +76,61 @@ export default function GaleryPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedPlate, stepLightbox]);
 
-  const handleSubmit = async (e) => {
+  const openCreateModal = () => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return;
+    }
+    setFormModal({
+      mode: 'create',
+      title: '',
+      category: 'Fanart',
+      imageUrl: '',
+      caption: '',
+    });
+  };
+
+  const openEditModal = (plate) => {
+    if (!plate || !canEditGalleryItem(plate)) return;
+    setFormModal({
+      mode: 'edit',
+      id: plate.id,
+      title: plate.title || '',
+      category: plate.category || 'Fanart',
+      imageUrl: plate.imageUrl || '',
+      caption: plate.caption || '',
+    });
+  };
+
+  const handleSubmitForm = async (e) => {
     e.preventDefault();
-    if (!form.title.trim() || !form.imageUrl.trim()) return;
-    await createGalleryItem(form, true);
-    setForm({ title: '', category: 'Fanart', imageUrl: '', caption: '' });
-    setShowSubmit(false);
+    if (!formModal || submittingForm) return;
+    if (!formModal.title.trim() || !formModal.imageUrl.trim()) return;
+    setSubmittingForm(true);
+    try {
+      const ok =
+        formModal.mode === 'edit'
+          ? await updateGalleryItem(formModal.id, {
+              title: formModal.title,
+              category: formModal.category,
+              imageUrl: formModal.imageUrl,
+              caption: formModal.caption,
+            })
+          : await createGalleryItem(
+              {
+                title: formModal.title,
+                category: formModal.category,
+                imageUrl: formModal.imageUrl,
+                caption: formModal.caption,
+              },
+              true
+            );
+      if (ok !== false) {
+        setFormModal(null);
+      }
+    } finally {
+      setSubmittingForm(false);
+    }
   };
 
   return (
@@ -97,13 +147,7 @@ export default function GaleryPage() {
             <button
               type="button"
               className="action-primary"
-              onClick={() => {
-                if (!currentUser) {
-                  setAuthModalOpen(true);
-                  return;
-                }
-                setShowSubmit(true);
-              }}
+              onClick={openCreateModal}
             >
               <Plus size={16} />
               <span>Unggah Karya</span>
@@ -202,10 +246,20 @@ export default function GaleryPage() {
                         <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
                           {plate.category} by {plate.artistName}
                         </span>
-                        <TierBadge tier={plate.artistTier} />
-                      </div>
-                      <div style={{ marginTop: '6px' }}>
-                        <RetentionCountdown item={plate} compact />
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          {canEditGalleryItem(plate) && (
+                            <button
+                              type="button"
+                              className="title-action-btn"
+                              style={{ height: '28px', padding: '0 9px', fontSize: '0.72rem' }}
+                              onClick={() => openEditModal(plate)}
+                            >
+                              <Edit3 size={12} aria-hidden="true" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                          <TierBadge tier={plate.artistTier} />
+                        </div>
                       </div>
                     </div>
                   </article>
@@ -260,7 +314,17 @@ export default function GaleryPage() {
                             {plate.category} by {plate.artistName}
                           </span>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                            <RetentionCountdown item={plate} compact />
+                            {canEditGalleryItem(plate) && (
+                              <button
+                                type="button"
+                                className="title-action-btn"
+                                style={{ height: '28px', padding: '0 9px', fontSize: '0.72rem' }}
+                                onClick={() => openEditModal(plate)}
+                              >
+                                <Edit3 size={12} aria-hidden="true" />
+                                <span>Edit</span>
+                              </button>
+                            )}
                             <TierBadge tier={plate.artistTier} />
                           </div>
                         </div>
@@ -285,7 +349,21 @@ export default function GaleryPage() {
                     {selectedPlate.category} by {selectedPlate.artistHandle}
                     {selectedPlate.updatedAt ? ' · Diedit' : ''}
                   </span>
-                  <RetentionCountdown item={selectedPlate} />
+                  {canEditGalleryItem(selectedPlate) && (
+                    <button
+                      type="button"
+                      className="title-action-btn"
+                      style={{ height: '28px', padding: '0 10px', fontSize: '0.72rem' }}
+                      onClick={() => {
+                        const target = selectedPlate;
+                        setSelectedId(null);
+                        openEditModal(target);
+                      }}
+                    >
+                      <Edit3 size={12} aria-hidden="true" />
+                      <span>Edit Karya</span>
+                    </button>
+                  )}
                 </div>
                 <h2 style={{ fontSize: '2.1rem', color: 'var(--ink-on-dark)' }}>{selectedPlate.title}</h2>
               </div>
@@ -344,14 +422,16 @@ export default function GaleryPage() {
         </ModalPortal>
       )}
 
-      {showSubmit && (
+      {formModal && (
         <ModalPortal>
           <div
             className="scrim-center"
             role="dialog"
             aria-modal="true"
-            aria-label="Publish New Galery Plate"
-            onClick={() => setShowSubmit(false)}
+            aria-label={formModal.mode === 'edit' ? 'Edit Karya Galery' : 'Unggah Karya Galery'}
+            onClick={() => {
+              if (!submittingForm) setFormModal(null);
+            }}
           >
             <div
               className="center-sheet"
@@ -360,19 +440,22 @@ export default function GaleryPage() {
             >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px' }}>
               <div>
-                <h2 style={{ fontSize: '2.1rem', lineHeight: 1.05 }}>Unggah Karya Baru</h2>
+                <h2 style={{ fontSize: '2.1rem', lineHeight: 1.05 }}>
+                  {formModal.mode === 'edit' ? 'Edit Karya Galery' : 'Unggah Karya Baru'}
+                </h2>
               </div>
               <button
                 type="button"
                 className="icon-action"
-                onClick={() => setShowSubmit(false)}
-                aria-label="Tutup popup unggah karya"
+                disabled={submittingForm}
+                onClick={() => setFormModal(null)}
+                aria-label="Tutup popup karya galery"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} style={{ marginTop: '22px' }}>
+            <form onSubmit={handleSubmitForm} style={{ marginTop: '22px' }}>
               <div className="inline-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
                 <div className="field-stack">
                   <label className="field-label" htmlFor="gal-title">Judul Karya</label>
@@ -380,8 +463,8 @@ export default function GaleryPage() {
                     id="gal-title"
                     required
                     className="field-line"
-                    value={form.title}
-                    onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    value={formModal.title}
+                    onChange={(e) => setFormModal((prev) => ({ ...prev, title: e.target.value }))}
                     placeholder="Judul karya"
                   />
                 </div>
@@ -389,8 +472,8 @@ export default function GaleryPage() {
                   <label className="field-label" htmlFor="gal-cat">Kategori</label>
                   <CustomSelect
                     id="gal-cat"
-                    value={form.category}
-                    onChange={(val) => setForm({ ...form, category: val })}
+                    value={formModal.category}
+                    onChange={(val) => setFormModal((prev) => ({ ...prev, category: val }))}
                     options={CATEGORIES.filter((c) => c !== 'All')}
                   />
                 </div>
@@ -399,8 +482,8 @@ export default function GaleryPage() {
                   <input
                     id="gal-cap"
                     className="field-line"
-                    value={form.caption}
-                    onChange={(e) => setForm({ ...form, caption: e.target.value })}
+                    value={formModal.caption}
+                    onChange={(e) => setFormModal((prev) => ({ ...prev, caption: e.target.value }))}
                     placeholder="Catatan singkat tentang karya ini"
                   />
                 </div>
@@ -410,20 +493,28 @@ export default function GaleryPage() {
                 id="gal-url"
                 required
                 label="Gambar Karya"
-                value={form.imageUrl}
-                onChange={(val) => setForm({ ...form, imageUrl: val })}
+                helperText="Link gambar / Upload / Drag & Drop (tersimpan permanen hingga dihapus manual)"
+                value={formModal.imageUrl}
+                onChange={(val) => setFormModal((prev) => ({ ...prev, imageUrl: val }))}
               />
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginTop: '20px', flexWrap: 'wrap' }}>
                 <span className="adm-retention-note mono">
-                  Karya otomatis terhapus dalam 30 hari.
+                  Tersimpan permanen hingga dihapus manual.
                 </span>
                 <div style={{ display: 'flex', gap: '12px' }}>
-                  <button type="button" className="action-subtle" onClick={() => setShowSubmit(false)}>
+                  <button type="button" className="action-subtle" disabled={submittingForm} onClick={() => setFormModal(null)}>
                     Batal
                   </button>
-                  <button type="submit" className="action-primary">
-                    Terbitkan Karya
+                  <button type="submit" className="action-primary" disabled={submittingForm}>
+                    {formModal.mode === 'edit' && <Save size={15} aria-hidden="true" />}
+                    <span>
+                      {submittingForm
+                        ? 'Menyimpan...'
+                        : formModal.mode === 'edit'
+                          ? 'Simpan Perubahan'
+                          : 'Terbitkan Karya'}
+                    </span>
                   </button>
                 </div>
               </div>

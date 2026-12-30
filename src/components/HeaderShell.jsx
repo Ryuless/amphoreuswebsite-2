@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Lock, LogIn, Menu, MessageCircle, Search, Settings, X } from 'lucide-react';
+import { Bell, Lock, LogIn, Menu, Search, Settings, X } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import AmphoreusLogo from './AmphoreusLogo';
 import ProfileDropdown from './ProfileDropdown';
@@ -24,8 +24,9 @@ export default function HeaderShell() {
     setAuthModalOpen,
     setCommandPaletteOpen,
     setSettingsOpen,
-    openChatWithUser,
-    totalUnreadChatMessages,
+    unreadNotificationsCount,
+    notificationsDrawerOpen,
+    setNotificationsDrawerOpen,
   } = useAmphoreus();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -164,45 +165,48 @@ export default function HeaderShell() {
         <div className="header-actions">
           <button
             type="button"
-            className={`icon-action has-badge ${totalUnreadChatMessages > 0 ? 'is-unread' : ''}`}
+            className={`icon-action has-badge ${unreadNotificationsCount > 0 ? 'is-unread' : ''}`}
             onClick={() => {
               closeAllHeaderMenus();
-              openChatWithUser();
+              setNotificationsDrawerOpen(true);
             }}
+            aria-expanded={notificationsDrawerOpen}
             aria-label={
-              totalUnreadChatMessages > 0
-                ? `Buka Live Chat (${totalUnreadChatMessages} pesan belum dibaca)`
-                : 'Open Live Chat'
+              unreadNotificationsCount > 0
+                ? `Buka Notifikasi (${unreadNotificationsCount} belum dibaca)`
+                : 'Buka Pusat Notifikasi'
             }
             title={
-              totalUnreadChatMessages > 0
-                ? `${totalUnreadChatMessages} pesan Live Chat belum dibaca`
-                : 'Live Chat Antar User'
+              unreadNotificationsCount > 0
+                ? `${unreadNotificationsCount} notifikasi belum dibaca`
+                : 'Notifikasi Komunitas'
             }
           >
-            <MessageCircle size={16} aria-hidden="true" />
-            {totalUnreadChatMessages > 0 && (
+            <Bell size={16} aria-hidden="true" />
+            {unreadNotificationsCount > 0 && (
               <>
                 <span className="header-unread-halo" aria-hidden="true" />
                 <span className="header-unread-badge mono">
-                  {totalUnreadChatMessages > 9 ? '9+' : totalUnreadChatMessages}
+                  {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
                 </span>
               </>
             )}
           </button>
 
-          <button
-            type="button"
-            className="icon-action settings-trigger"
-            onClick={() => {
-              closeAllHeaderMenus();
-              setSettingsOpen(true);
-            }}
-            aria-label="Open Website Settings"
-            title="Pengaturan Website & Tema"
-          >
-            <Settings size={16} />
-          </button>
+          {!currentUser && (
+            <button
+              type="button"
+              className="icon-action settings-trigger"
+              onClick={() => {
+                closeAllHeaderMenus();
+                setSettingsOpen(true);
+              }}
+              aria-label="Open Website Settings"
+              title="Pengaturan Website & Tema"
+            >
+              <Settings size={16} />
+            </button>
+          )}
 
           <button
             type="button"

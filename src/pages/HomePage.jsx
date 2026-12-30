@@ -400,7 +400,6 @@ export default function HomePage() {
                     {countdownText === 'SEDANG BERLANGSUNG' ? 'SEDANG BERLANGSUNG' : `MULAI DALAM ${countdownText}`}
                   </span>
                   <TierBadge tier={activeEvent.hostTier} />
-                  <RetentionCountdown item={activeEvent} compact />
                 </div>
 
                 <h3 style={{ fontSize: '2.7rem', lineHeight: 1.02, marginTop: '12px' }}>{activeEvent.title}</h3>
@@ -499,7 +498,6 @@ export default function HomePage() {
                         {plate.category} by {plate.artistName}
                       </span>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <RetentionCountdown item={plate} compact />
                         <TierBadge tier={plate.artistTier} />
                       </div>
                     </div>

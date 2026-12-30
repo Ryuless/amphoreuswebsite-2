@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Calendar, Check, ChevronDown, MapPin, Users } from 'lucide-react';
 import { useAmphoreus } from '../context/AmphoreusContext';
 import { Reveal } from '../components/MotionPrimitives';
-import RetentionCountdown from '../components/RetentionCountdown';
 import TierBadge from '../components/TierBadge';
 
 const CATEGORIES = ['All', 'Tournament', 'Symposium', 'Exhibition'];
@@ -86,7 +85,6 @@ export default function EventPage() {
                     </span>
                   )}
                   <TierBadge tier={featured.hostTier} />
-                  <RetentionCountdown item={featured} />
                 </div>
 
                 <h2 style={{ fontSize: '2.8rem', lineHeight: 1.02, marginTop: '12px' }}>{featured.title}</h2>
@@ -213,9 +211,6 @@ export default function EventPage() {
                         </span>
                         <div className="mono" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
                           {formatEventDate(evt.startsAt)}
-                        </div>
-                        <div style={{ marginTop: '6px' }}>
-                          <RetentionCountdown item={evt} compact />
                         </div>
                       </div>
 

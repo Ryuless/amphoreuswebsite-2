@@ -34,6 +34,7 @@ import {
   getRaceMeta,
 } from '../utils/reputationHelpers';
 import { AnimatedNumber } from '../components/MotionPrimitives';
+import CoinsGrantModal from '../components/CoinsGrantModal';
 import ReputationBadge from '../components/ReputationBadge';
 import TierBadge from '../components/TierBadge';
 import TitleChip from '../components/TitleChip';
@@ -56,6 +57,7 @@ const LIGHT_QUEST_FILTERS = [
 export default function AdventurerGuildPage() {
   const {
     currentUser,
+    canAccessAdmin,
     setAuthModalOpen,
     leaderboard,
     adventurers,
@@ -78,6 +80,7 @@ export default function AdventurerGuildPage() {
   } = useAmphoreus();
 
   const [questFilter, setQuestFilter] = useState('all');
+  const [coinsModalOpen, setCoinsModalOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const stipendCooldown = evaluateStipendCooldown(myLastStipendAt, nowMs);
 
@@ -228,6 +231,12 @@ export default function AdventurerGuildPage() {
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {canAccessAdmin && (
+                    <button type="button" className="action-primary" onClick={() => setCoinsModalOpen(true)}>
+                      <Coins size={14} />
+                      <span>Beri Coins (GOD)</span>
+                    </button>
+                  )}
                   <button type="button" className="action-primary" onClick={() => navigate('shop')}>
                     <Store size={14} />
                     <span>Treasury Shop</span>
@@ -824,6 +833,11 @@ export default function AdventurerGuildPage() {
           </div>
         </div>
       </section>
+
+      <CoinsGrantModal
+        isOpen={coinsModalOpen}
+        onClose={() => setCoinsModalOpen(false)}
+      />
     </div>
   );
 }

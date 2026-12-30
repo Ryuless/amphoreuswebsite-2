@@ -1,5 +1,157 @@
 import { stripDiscordEmoji } from '../utils/discordAuth';
 
+export const STANDARD_DISCORD_EMOJI_MAP = {
+  check: '✅',
+  white_check_mark: '✅',
+  heavy_check_mark: '✔️',
+  x: '❌',
+  cross_mark: '❌',
+  warning: '⚠️',
+  info: 'ℹ️',
+  question: '❓',
+  exclamation: '❗',
+  fire: '🔥',
+  flame: '🔥',
+  sparkles: '✨',
+  star: '⭐',
+  star2: '🌟',
+  crown: '👑',
+  gem: '💎',
+  diamond: '💎',
+  coin: '🪙',
+  coins: '🪙',
+  moneybag: '💰',
+  trophy: '🏆',
+  medal: '🏅',
+  military_medal: '🎖️',
+  ribbon: '🎗️',
+  shield: '🛡️',
+  sword: '⚔️',
+  swords: '⚔️',
+  crossed_swords: '⚔️',
+  bow_and_arrow: '🏹',
+  magic_wand: '🪄',
+  crystal_ball: '🔮',
+  scroll: '📜',
+  book: '📖',
+  books: '📚',
+  bookmark: '🔖',
+  bell: '🔔',
+  mega: '📣',
+  megaphone: '📢',
+  loudspeaker: '📢',
+  tada: '🎉',
+  party: '🥳',
+  confetti_ball: '🎊',
+  gift: '🎁',
+  wave: '👋',
+  clap: '👏',
+  raised_hands: '🙌',
+  pray: '🙏',
+  muscle: '💪',
+  heart: '❤️',
+  red_heart: '❤️',
+  orange_heart: '🧡',
+  yellow_heart: '💛',
+  green_heart: '💚',
+  blue_heart: '💙',
+  purple_heart: '💜',
+  white_heart: '🤍',
+  rocket: '🚀',
+  zap: '⚡',
+  100: '💯',
+  calendar: '📅',
+  date: '📅',
+  clock: '🕒',
+  hourglass: '⏳',
+  alarm_clock: '⏰',
+  frame_photo: '🖼️',
+  camera: '📷',
+  art: '🎨',
+  musical_note: '🎵',
+  notes: '🎶',
+  microphone: '🎙️',
+  speech_balloon: '💬',
+  eyes: '👀',
+  lock: '🔒',
+  unlock: '🔓',
+  key: '🔑',
+  compass: '🧭',
+  map: '🗺️',
+  pushpin: '📌',
+  round_pushpin: '📍',
+  link: '🔗',
+  busts_in_silhouette: '👥',
+  robot: '🤖',
+  globe_with_meridians: '🌐',
+  crescent_moon: '🌙',
+  sun: '☀️',
+  sunny: '☀️',
+  rainbow: '🌈',
+  dragon: '🐉',
+  phoenix: '🐦‍🔥',
+};
+
+export const QUICK_STANDARD_EMOJIS = [
+  { name: 'fire', unicode: '🔥' },
+  { name: 'sparkles', unicode: '✨' },
+  { name: 'crown', unicode: '👑' },
+  { name: 'crossed_swords', unicode: '⚔️' },
+  { name: 'shield', unicode: '🛡️' },
+  { name: 'tada', unicode: '🎉' },
+  { name: 'gem', unicode: '💎' },
+  { name: 'trophy', unicode: '🏆' },
+  { name: 'scroll', unicode: '📜' },
+  { name: 'bell', unicode: '🔔' },
+  { name: 'speech_balloon', unicode: '💬' },
+  { name: 'heart', unicode: '❤️' },
+  { name: 'star2', unicode: '🌟' },
+  { name: 'rocket', unicode: '🚀' },
+  { name: 'white_check_mark', unicode: '✅' },
+  { name: 'warning', unicode: '⚠️' },
+];
+
+export function resolveClientEmojiToken(rawToken, { availableEmojis = [], staffEmojis = [] } = {}) {
+  const trimmed = String(rawToken || '').trim();
+  if (!trimmed) return null;
+  if (/^<a?:[a-zA-Z0-9_]+:\d{17,22}>$/.test(trimmed)) return trimmed;
+
+  const cleanKey = trimmed.replace(/^\{(?:emoji:|:)?/i, '').replace(/:?\}$/, '').replace(/^:|:$/g, '').trim();
+  const lower = cleanKey.toLowerCase();
+  const norm = lower.replace(/[^a-z0-9_+-]+/g, '');
+  if (!cleanKey) return null;
+
+  const matchInList = (list = []) => {
+    const exact = list.find(
+      (item) =>
+        item &&
+        (String(item.name || '').toLowerCase() === lower ||
+          (item.alias && String(item.alias).toLowerCase() === lower) ||
+          String(item.id || '') === cleanKey)
+    );
+    if (exact) return exact;
+    if (!norm) return null;
+    return list.find(
+      (item) =>
+        item &&
+        (String(item.name || '').toLowerCase().replace(/[^a-z0-9_+-]+/g, '') === norm ||
+          (item.alias && String(item.alias).toLowerCase().replace(/[^a-z0-9_+-]+/g, '') === norm))
+    );
+  };
+
+  const staffHit = matchInList(staffEmojis);
+  if (staffHit) {
+    return staffHit.mention || staffHit.emoji || staffHit.unicode || null;
+  }
+
+  const syncedHit = matchInList(availableEmojis);
+  if (syncedHit) {
+    return syncedHit.mention || (syncedHit.id ? `<${syncedHit.animated ? 'a' : ''}:${syncedHit.name || 'emoji'}:${syncedHit.id}>` : null);
+  }
+
+  return STANDARD_DISCORD_EMOJI_MAP[lower] || STANDARD_DISCORD_EMOJI_MAP[norm] || null;
+}
+
 const CONTEXT_SPECIFIC_GROUPS = {
   welcome: {
     id: 'welcome-special',
@@ -204,10 +356,16 @@ export function formatTemplatePreviewClient(
     channelId = '',
     availableChannels = [],
     availableCategories = [],
+    availableEmojis = null,
+    staffEmojis = null,
   } = {}
 ) {
   const raw = String(template || '');
   if (!raw.trim()) return '';
+  const emojiCtx = {
+    availableEmojis: Array.isArray(availableEmojis) ? availableEmojis : botConfig?.availableEmojis || [],
+    staffEmojis: Array.isArray(staffEmojis) ? staffEmojis : botConfig?.staffEmojis || [],
+  };
 
   const matchedChan =
     availableChannels.find((c) => c.id === String(channelId || '').trim()) ||
@@ -308,12 +466,17 @@ export function formatTemplatePreviewClient(
 
   const lowerMap = new Map(Object.entries(baseVars).map(([k, v]) => [k.toLowerCase(), v]));
 
-  return raw.replace(/\{([^{}]{1,80})\}/g, (fullMatch, tokenRaw) => {
+  const afterTokens = raw.replace(/\{([^{}]{1,80})\}/g, (fullMatch, tokenRaw) => {
     const token = String(tokenRaw || '').trim();
     if (!token) return fullMatch;
     const lower = token.toLowerCase();
     if (lowerMap.has(lower)) {
       return String(lowerMap.get(lower));
+    }
+    if (/^emoji:/i.test(token) || (token.startsWith(':') && token.endsWith(':') && token.length > 2)) {
+      const emojiQuery = token.replace(/^emoji:/i, '').trim();
+      const resolvedEmoji = resolveClientEmojiToken(emojiQuery, emojiCtx);
+      if (resolvedEmoji) return resolvedEmoji;
     }
     if (token.startsWith('#')) {
       const q = token.slice(1).trim();
@@ -339,4 +502,13 @@ export function formatTemplatePreviewClient(
     }
     return fullMatch;
   });
+
+  return afterTokens.replace(
+    /(https?:\/\/[^\s]+)|(<a?:[^:>\s]+:\d{17,22}>)|(<[@#t][!&]?[^>]+>)|:([a-zA-Z0-9_+-]{2,48}):/g,
+    (full, url, custom, mentionOrTs, shortcode) => {
+      if (url || custom || mentionOrTs || !shortcode) return full;
+      const resolved = resolveClientEmojiToken(shortcode, emojiCtx);
+      return resolved || full;
+    }
+  );
 }

@@ -45,6 +45,7 @@ const FULL_INTENTS = [
   GatewayIntentBits.GuildMembers,
   GatewayIntentBits.GuildMessages,
   GatewayIntentBits.GuildMessageReactions,
+  GatewayIntentBits.GuildExpressions,
   GatewayIntentBits.GuildVoiceStates,
   GatewayIntentBits.GuildPresences,
   GatewayIntentBits.MessageContent,
@@ -54,6 +55,7 @@ const STANDARD_INTENTS = [
   GatewayIntentBits.Guilds,
   GatewayIntentBits.GuildMessages,
   GatewayIntentBits.GuildMessageReactions,
+  GatewayIntentBits.GuildExpressions,
   GatewayIntentBits.GuildVoiceStates,
 ];
 

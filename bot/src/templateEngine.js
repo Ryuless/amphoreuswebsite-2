@@ -1,6 +1,7 @@
 import { ChannelType } from 'discord.js';
 import { computeLevelFromXp, GOD_TIERS, resolveGodTierFromMember } from './db.js';
 import { getBotConfig, getChannelId, getKnownBotIds, getSiteUrl } from './botConfigStore.js';
+import { lookupBotEmoji, resolveBotEmojiText } from './ui/emojiResolver.js';
 
 let liveGuildMetrics = {
   guildId: '',
@@ -402,13 +403,20 @@ export function renderDiscordTemplate(template, context = {}) {
     lowerMap.set(k.toLowerCase(), v);
   }
 
-  return raw.replace(/\{([^{}]{1,80})\}/g, (fullMatch, tokenRaw) => {
+  const emojiCtx = { guild: context.guild, botConfig: context.botConfig };
+  const rendered = raw.replace(/\{([^{}]{1,80})\}/g, (fullMatch, tokenRaw) => {
     const token = String(tokenRaw || '').trim();
     if (!token) return fullMatch;
 
     const lower = token.toLowerCase();
     if (lowerMap.has(lower)) {
       return String(lowerMap.get(lower) ?? '');
+    }
+
+    if (/^emoji:/i.test(token) || (token.startsWith(':') && token.endsWith(':') && token.length > 2)) {
+      const emojiQuery = token.replace(/^emoji:/i, '').trim();
+      const emojiHit = lookupBotEmoji(emojiQuery, emojiCtx);
+      if (emojiHit) return emojiHit.mention;
     }
 
     if (token.startsWith('#')) {
@@ -427,4 +435,6 @@ export function renderDiscordTemplate(template, context = {}) {
 
     return fullMatch;
   });
+
+  return resolveBotEmojiText(rendered, emojiCtx);
 }

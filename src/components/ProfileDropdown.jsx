@@ -10,9 +10,11 @@ import {
   Gamepad2,
   Lock,
   LogOut,
+  MessageCircle,
   MessageSquare,
   Mic,
   Send,
+  Settings,
   Shield,
   Store,
   User,
@@ -47,6 +49,7 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
     gamesConnections,
     myStatusState,
     setSettingsOpen,
+    openChatWithUser,
     myFriends,
     incomingFriendRequests,
     totalUnreadChatMessages,
@@ -489,6 +492,47 @@ export default function ProfileDropdown({ open: controlledOpen, onOpenChange } =
                 {!isGuildRegistered && (
                   <Lock size={11} className="profile-dd-link-meta" aria-label="Terkunci" />
                 )}
+              </button>
+
+              <button
+                type="button"
+                className={`profile-dd-link ${!isGuildRegistered ? 'is-muted' : ''}`}
+                onClick={() => {
+                  setOpen(false);
+                  openChatWithUser();
+                }}
+                title={
+                  totalUnreadChatMessages > 0
+                    ? `Buka Live Chat (${totalUnreadChatMessages} belum dibaca)`
+                    : 'Buka Live Chat Antar User'
+                }
+              >
+                <span className="profile-dd-link-main">
+                  <MessageCircle size={14} color="var(--accent-cobalt)" aria-hidden="true" />
+                  <span>Live Chat</span>
+                </span>
+                {!isGuildRegistered ? (
+                  <Lock size={11} className="profile-dd-link-meta" aria-label="Terkunci" />
+                ) : totalUnreadChatMessages > 0 ? (
+                  <span className="profile-dd-link-meta is-alert mono">
+                    {totalUnreadChatMessages > 99 ? '99+' : totalUnreadChatMessages}
+                  </span>
+                ) : null}
+              </button>
+
+              <button
+                type="button"
+                className="profile-dd-link"
+                onClick={() => {
+                  setOpen(false);
+                  setSettingsOpen(true);
+                }}
+                title="Pengaturan Website & Tema"
+              >
+                <span className="profile-dd-link-main">
+                  <Settings size={14} color="var(--ink-secondary)" aria-hidden="true" />
+                  <span>Setting</span>
+                </span>
               </button>
 
               {canAccessAdmin && (

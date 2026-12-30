@@ -369,7 +369,9 @@ export default function LeaderboardPage() {
                         <div role="cell" className="mono">
                           {Math.floor((m.voiceMinutes || 0) / 60)}h {(m.voiceMinutes || 0) % 60}m
                         </div>
-                        <div role="cell" className="mono">{m.streakDays || 1}d</div>
+                        <div role="cell" className="mono">
+                          {m.streakCompact || '0d'}
+                        </div>
                         <div role="cell" style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem' }}>
                           {m.favoriteGame}
                         </div>
@@ -455,7 +457,7 @@ export default function LeaderboardPage() {
                     <div className="mobile-ledger-stats mono">
                       <span>{(m.messages || 0).toLocaleString()} Chat</span>
                       <span>{voiceH}h {voiceM}m Voice</span>
-                      <span>{m.streakDays || 1}d Streak</span>
+                      <span>{m.streakCompact || '0d'} Streak</span>
                       <span>{m.favoriteGame || 'Amphoreus'}</span>
                     </div>
                   </article>

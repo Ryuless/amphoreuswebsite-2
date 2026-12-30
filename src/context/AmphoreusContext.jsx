@@ -74,6 +74,7 @@ import {
 } from '../utils/discordAuth';
 import {
   buildExpiryMetadata,
+  isGalleryItemPoster,
   isUploadedItemExpired,
   normalizeImageLinkInput,
 } from '../utils/mediaUploadHelpers';
@@ -94,6 +95,13 @@ import {
   resolveUserStatus,
   toTimestampMs,
 } from '../utils/friendHelpers';
+import {
+  buildDiscountNotificationSummary,
+  createNotificationRecord,
+  isNotificationReadByUser,
+  isNotificationVisibleToUser,
+} from '../utils/notificationHelpers';
+import { getJakartaDayKey, getLiveStreakSummary } from '../utils/streakHelpers';
 
 const STORAGE_KEY = 'amphoreus_realtime_store_v5';
 const LEGACY_STORAGE_KEY = 'amphoreus_realtime_store_v4';
@@ -257,16 +265,16 @@ export function AmphoreusProvider({ children }) {
     databaseEnabled ? [] : initialLocal?.leaderboard || []
   );
   const [events, setEvents] = useState(() =>
-    databaseEnabled ? [] : (initialLocal?.events || []).filter((d) => !isUploadedItemExpired(d))
+    databaseEnabled ? [] : initialLocal?.events || []
   );
   const [agenda, setAgenda] = useState(() =>
-    databaseEnabled ? [] : (initialLocal?.agenda || []).filter((d) => !isUploadedItemExpired(d))
+    databaseEnabled ? [] : initialLocal?.agenda || []
   );
   const [announcements, setAnnouncements] = useState(() =>
     databaseEnabled ? [] : (initialLocal?.announcements || []).filter((d) => !isUploadedItemExpired(d))
   );
   const [gallery, setGallery] = useState(() =>
-    databaseEnabled ? [] : (initialLocal?.gallery || []).filter((d) => !isUploadedItemExpired(d))
+    databaseEnabled ? [] : initialLocal?.gallery || []
   );
   const [gamesConnections, setGamesConnections] = useState(() =>
     databaseEnabled ? [] : initialLocal?.gamesConnections || []
@@ -315,6 +323,18 @@ export function AmphoreusProvider({ children }) {
   const [activeChatTargetId, setActiveChatTargetId] = useState(null);
   const [chatNowMs, setChatNowMs] = useState(() => Date.now());
   const [locallyClearedThreads, setLocallyClearedThreads] = useState({});
+  const [notifications, setNotifications] = useState(() =>
+    databaseEnabled ? [] : initialLocal?.notifications || []
+  );
+  const [notificationsDrawerOpen, setNotificationsDrawerOpen] = useState(false);
+  const [localReadNotifIds, setLocalReadNotifIds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('amphoreus_notif_read_v1') || '[]');
+      return new Set(Array.isArray(saved) ? saved : []);
+    } catch {
+      return new Set();
+    }
+  });
 
   const [currentUser, setCurrentUser] = useState(() => loadSavedSession());
   const [initialOAuth] = useState(() => parseDiscordHashToken());
@@ -436,6 +456,7 @@ export function AmphoreusProvider({ children }) {
   }, [theme, themeMode, reducedMotion]);
 
   const broadcastRef = useRef(null);
+  const resolvedUserRef = useRef(null);
 
   const notify = useCallback((message, tone = 'info') => {
     const id = Date.now();
@@ -485,13 +506,38 @@ export function AmphoreusProvider({ children }) {
         friendships: nextPartial.friendships ?? friendships,
         chatThreads: nextPartial.chatThreads ?? chatThreads,
         chatMessages: nextPartial.chatMessages ?? chatMessages,
+        notifications: nextPartial.notifications ?? notifications,
       };
       saveLocalStore(snapshot);
       if (broadcastRef.current) {
         broadcastRef.current.postMessage({ type: 'SYNC_STATE', payload: snapshot });
       }
     },
-    [databaseEnabled, staff, leaderboard, events, agenda, announcements, gallery, gamesConnections, botStatus, botConfig, activityStats, titles, quests, adventurers, reputationLogs, friendships, chatThreads, chatMessages]
+    [databaseEnabled, staff, leaderboard, events, agenda, announcements, gallery, gamesConnections, botStatus, botConfig, activityStats, titles, quests, adventurers, reputationLogs, friendships, chatThreads, chatMessages, notifications]
+  );
+
+  const emitWebsiteNotification = useCallback(
+    async (opts = {}) => {
+      const actor = resolvedUserRef.current;
+      const doc = createNotificationRecord({
+        actorName: actor?.displayName || 'Amphoreus System',
+        actorAvatar: actor?.avatar || '',
+        ...opts,
+      });
+      if (doc.scope === 'user' && !doc.targetDiscordId) return null;
+
+      setNotifications((prev) => {
+        const next = [doc, ...prev.filter((item) => item.id !== doc.id)].slice(0, 150);
+        persistAndBroadcast({ notifications: next });
+        return next;
+      });
+
+      if (databaseEnabled) {
+        dbSetDoc('notifications', doc.id, doc).catch(() => {});
+      }
+      return doc;
+    },
+    [databaseEnabled, persistAndBroadcast]
   );
 
   // Cross-tab BroadcastChannel sync for local preview mode
@@ -519,6 +565,7 @@ export function AmphoreusProvider({ children }) {
         if (p.friendships) setFriendships(p.friendships);
         if (p.chatThreads) setChatThreads(p.chatThreads);
         if (p.chatMessages) setChatMessages(p.chatMessages);
+        if (p.notifications) setNotifications(p.notifications);
       }
     };
     return () => {
@@ -609,7 +656,7 @@ export function AmphoreusProvider({ children }) {
         'startsAt',
         'asc',
         (items) => {
-          setEvents((items || []).filter((item) => !isUploadedItemExpired(item)));
+          setEvents(items || []);
         },
         handleErr,
         {
@@ -622,7 +669,7 @@ export function AmphoreusProvider({ children }) {
         'dateISO',
         'asc',
         (items) => {
-          setAgenda((items || []).filter((item) => !isUploadedItemExpired(item)));
+          setAgenda(items || []);
         },
         handleErr,
         {
@@ -648,7 +695,7 @@ export function AmphoreusProvider({ children }) {
         'createdAt',
         'desc',
         (items) => {
-          setGallery((items || []).filter((item) => !isUploadedItemExpired(item)));
+          setGallery(items || []);
         },
         handleErr,
         {
@@ -815,6 +862,15 @@ export function AmphoreusProvider({ children }) {
           onSettled: (ok) => markStreamSettled('social', 'friendships', ok),
         }
       ),
+      subscribeCollection(
+        'notifications',
+        'createdAtMs',
+        'desc',
+        (items) => {
+          setNotifications((items || []).slice(0, 150));
+        },
+        handleErr
+      ),
     ];
 
     return () => {
@@ -865,35 +921,26 @@ export function AmphoreusProvider({ children }) {
     };
   }, [networkSceneOpen, networkSceneCycle]);
 
-  // Automatic 30-day retention sweeper: purges expired announcements, events, agenda & gallery live
+  // Automatic 30-day retention sweeper: purges expired announcements live (Event, Agenda, Galery are manual-delete only)
   useEffect(() => {
-    const hasExpiringItems =
-      events.length > 0 || agenda.length > 0 || announcements.length > 0 || gallery.length > 0;
-    if (!hasExpiringItems) return undefined;
+    if (announcements.length === 0) return undefined;
 
     const sweepExpired = () => {
       const nowMs = Date.now();
-      const prune = (list, colName, setter) => {
-        const expired = list.filter((item) => isUploadedItemExpired(item, nowMs));
-        if (expired.length === 0) return;
-        const alive = list.filter((item) => !isUploadedItemExpired(item, nowMs));
-        setter(alive);
-        if (databaseEnabled) {
-          for (const exp of expired) {
-            if (exp?.id) dbDeleteDoc(colName, exp.id).catch(() => {});
-          }
+      const expired = announcements.filter((item) => isUploadedItemExpired(item, nowMs));
+      if (expired.length === 0) return;
+      setAnnouncements(announcements.filter((item) => !isUploadedItemExpired(item, nowMs)));
+      if (databaseEnabled) {
+        for (const exp of expired) {
+          if (exp?.id) dbDeleteDoc('announcements', exp.id).catch(() => {});
         }
-      };
-      prune(events, 'events', setEvents);
-      prune(agenda, 'agenda', setAgenda);
-      prune(announcements, 'announcements', setAnnouncements);
-      prune(gallery, 'gallery', setGallery);
+      }
     };
 
     sweepExpired();
     const id = window.setInterval(sweepExpired, 15_000);
     return () => window.clearInterval(id);
-  }, [events, agenda, announcements, gallery, databaseEnabled]);
+  }, [announcements, databaseEnabled]);
 
   const dismissNetworkScene = useCallback(() => {
     setNetworkSceneOpen(false);
@@ -980,6 +1027,10 @@ export function AmphoreusProvider({ children }) {
     () => (resolvedUser ? getMemberAdventurer(resolvedUser.discordId, resolvedUser.username) : null),
     [resolvedUser, getMemberAdventurer]
   );
+
+  useEffect(() => {
+    resolvedUserRef.current = resolvedUser;
+  }, [resolvedUser]);
 
   const isGuildRegistered = Boolean(
     resolvedUser && !resolvedUser.isBot && myAdventurer?.guildRace && myAdventurer?.guildClass
@@ -1329,6 +1380,7 @@ export function AmphoreusProvider({ children }) {
         const chatXp = m.chatXp ?? Math.round((m.xp || 0) * 0.56);
         const voiceXp = m.voiceXp ?? Math.max(0, (m.xp || 0) - chatXp);
         const totalXp = m.xp ?? chatXp + voiceXp;
+        const streakSummary = getLiveStreakSummary(m);
         return {
           ...m,
           discordId: String(m.discordId || m.id || '').trim(),
@@ -1336,6 +1388,19 @@ export function AmphoreusProvider({ children }) {
           voiceXp,
           xp: totalXp,
           level: Math.max(1, Number(m.level) || computeLevelFromXp(totalXp)),
+          streakDays: streakSummary.totalDays,
+          streakCompact: streakSummary.compactLabel,
+          streakLong: streakSummary.longLabel,
+          streakBreakdown: {
+            years: streakSummary.years,
+            months: streakSummary.months,
+            weeks: streakSummary.weeks,
+            days: streakSummary.days,
+          },
+          bestStreakDays: streakSummary.bestTotalDays,
+          bestStreakCompact: streakSummary.bestCompactLabel,
+          streakCheckedInToday: streakSummary.checkedInToday,
+          streakDayStatus: streakSummary.dayStatus,
           coins: m.coins ?? 250,
           reputation: clampReputation(m.reputation ?? 0),
           unlockedTitles: Array.isArray(m.unlockedTitles) ? m.unlockedTitles : [],
@@ -1682,7 +1747,6 @@ export function AmphoreusProvider({ children }) {
     async (input, dispatchToDiscord = true) => {
       const id = `evt-${Date.now()}`;
       const cleanImageUrl = normalizeImageLinkInput(input.imageUrl);
-      const retention = buildExpiryMetadata();
       const newEvent = {
         id,
         title: input.title,
@@ -1702,7 +1766,7 @@ export function AmphoreusProvider({ children }) {
         attendees: [],
         status: input.status || 'upcoming',
         reward: input.reward || 'Community Glory + XP',
-        ...retention,
+        createdAt: new Date().toISOString(),
       };
 
       const prev = events;
@@ -1725,10 +1789,18 @@ export function AmphoreusProvider({ children }) {
           await dispatchBotOutboxSafe('EVENT_CREATED', newEvent, 'Event');
         }
       }
+      emitWebsiteNotification({
+        category: 'event',
+        scope: 'global',
+        title: `Event Baru · ${newEvent.title}`,
+        message: `${newEvent.game} di ${newEvent.channelName} (${newEvent.startsAt}).`,
+        badgeText: newEvent.category || 'Event',
+        linkPage: 'event',
+      });
       notify(`Event "${newEvent.title}" published.`, 'success');
       return true;
     },
-    [currentUser, dispatchBotOutboxSafe, events, databaseEnabled, notify, persistAndBroadcast]
+    [currentUser, dispatchBotOutboxSafe, emitWebsiteNotification, events, databaseEnabled, notify, persistAndBroadcast]
   );
 
   const updateEvent = useCallback(
@@ -1804,7 +1876,6 @@ export function AmphoreusProvider({ children }) {
     async (input, dispatchToDiscord = true) => {
       const id = `agd-${Date.now()}`;
       const cleanImageUrl = normalizeImageLinkInput(input.imageUrl);
-      const retention = buildExpiryMetadata();
       const newAgenda = {
         id,
         title: input.title,
@@ -1818,7 +1889,7 @@ export function AmphoreusProvider({ children }) {
         description: input.description || '',
         imageUrl: cleanImageUrl || '',
         status: input.status || 'upcoming',
-        ...retention,
+        createdAt: new Date().toISOString(),
       };
       const prev = agenda;
       const next = [...agenda, newAgenda];
@@ -1838,10 +1909,18 @@ export function AmphoreusProvider({ children }) {
         }
         if (dispatchToDiscord) await dispatchBotOutboxSafe('AGENDA_CREATED', newAgenda, 'Agenda');
       }
+      emitWebsiteNotification({
+        category: 'agenda',
+        scope: 'global',
+        title: `Agenda Baru · ${newAgenda.title}`,
+        message: `${newAgenda.dayLabel} (${newAgenda.dateISO}, ${newAgenda.timeRange}) di ${newAgenda.channelName}.`,
+        badgeText: newAgenda.category || 'Agenda',
+        linkPage: 'agenda',
+      });
       notify(`Agenda "${newAgenda.title}" scheduled.`, 'success');
       return true;
     },
-    [agenda, currentUser, dispatchBotOutboxSafe, databaseEnabled, notify, persistAndBroadcast]
+    [agenda, currentUser, dispatchBotOutboxSafe, emitWebsiteNotification, databaseEnabled, notify, persistAndBroadcast]
   );
 
   const updateAgenda = useCallback(
@@ -1954,10 +2033,18 @@ export function AmphoreusProvider({ children }) {
         }
         if (dispatchToDiscord) await dispatchBotOutboxSafe('ANNOUNCEMENT_CREATED', item, 'Annocement');
       }
+      emitWebsiteNotification({
+        category: 'announcement',
+        scope: 'global',
+        title: `Annocement Baru · ${item.title}`,
+        message: String(item.body || '').replace(/\s+/g, ' ').trim().slice(0, 180),
+        badgeText: item.priority === 'pinned' ? 'Pinned' : item.category || 'Decree',
+        linkPage: 'annocement',
+      });
       notify(`Announcement "${item.title}" posted.`, 'success');
       return true;
     },
-    [announcements, botConfig.announcementMentionTarget, currentUser, dispatchBotOutboxSafe, databaseEnabled, notify, persistAndBroadcast]
+    [announcements, botConfig.announcementMentionTarget, currentUser, dispatchBotOutboxSafe, emitWebsiteNotification, databaseEnabled, notify, persistAndBroadcast]
   );
 
   const updateAnnouncement = useCallback(
@@ -2106,6 +2193,11 @@ export function AmphoreusProvider({ children }) {
     [announcements, databaseEnabled, notify, persistAndBroadcast]
   );
 
+  const canEditGalleryItem = useCallback(
+    (plate) => isGalleryItemPoster(plate, resolvedUser),
+    [resolvedUser]
+  );
+
   const createGalleryItem = useCallback(
     async (input, dispatchToDiscord = true) => {
       const cleanImageUrl = normalizeImageLinkInput(input.imageUrl);
@@ -2114,19 +2206,20 @@ export function AmphoreusProvider({ children }) {
         return false;
       }
       const id = `gal-${Date.now()}`;
-      const retention = buildExpiryMetadata();
+      const posterUser = resolvedUser || currentUser;
       const item = {
         id,
         title: input.title,
         caption: input.caption || '',
         imageUrl: cleanImageUrl,
         category: input.category || 'Fanart',
-        artistName: input.artistName || currentUser?.displayName || 'Community Creator',
-        artistHandle: input.artistHandle || `@${currentUser?.username || 'wanderer'}`,
-        artistTier: currentUser?.tier || 'Olimpus',
+        artistName: input.artistName || posterUser?.displayName || 'Community Creator',
+        artistHandle: input.artistHandle || `@${posterUser?.username || 'wanderer'}`,
+        artistDiscordId: posterUser?.discordId || '',
+        artistTier: posterUser?.tier || 'Olimpus',
         likes: 0,
         likedBy: [],
-        ...retention,
+        createdAt: new Date().toISOString(),
       };
       const prev = gallery;
       const next = [item, ...gallery];
@@ -2146,10 +2239,18 @@ export function AmphoreusProvider({ children }) {
         }
         if (dispatchToDiscord) await dispatchBotOutboxSafe('GALLERY_CREATED', item, 'Galery');
       }
+      emitWebsiteNotification({
+        category: 'gallery',
+        scope: 'global',
+        title: `Karya Galery Baru · ${item.title}`,
+        message: item.caption ? String(item.caption).slice(0, 160) : `Dipublikasikan oleh ${item.artistName}.`,
+        badgeText: item.category || 'Galery',
+        linkPage: 'galery',
+      });
       notify(`Added "${item.title}" to Galery.`, 'success');
       return true;
     },
-    [currentUser, dispatchBotOutboxSafe, databaseEnabled, gallery, notify, persistAndBroadcast]
+    [currentUser, resolvedUser, dispatchBotOutboxSafe, emitWebsiteNotification, databaseEnabled, gallery, notify, persistAndBroadcast]
   );
 
   const updateGalleryItem = useCallback(
@@ -2157,6 +2258,14 @@ export function AmphoreusProvider({ children }) {
       const target = gallery.find((g) => g.id === id);
       if (!target) {
         notify('Karya Galery tidak ditemukan untuk diedit.', 'error');
+        return false;
+      }
+      if (!resolvedUser) {
+        setAuthModalOpen(true);
+        return false;
+      }
+      if (!isGalleryItemPoster(target, resolvedUser)) {
+        notify('Hanya pemosting asli karya Galery ini yang dapat mengeditnya.', 'error');
         return false;
       }
       const hasImageProp = Object.prototype.hasOwnProperty.call(input || {}, 'imageUrl');
@@ -2173,8 +2282,9 @@ export function AmphoreusProvider({ children }) {
         imageUrl: cleanImageUrl,
         category: input?.category || target.category || 'Fanart',
         artistName: String(input?.artistName ?? target.artistName ?? 'Community Creator').trim() || 'Community Creator',
+        ...(target.artistDiscordId ? {} : { artistDiscordId: resolvedUser.discordId }),
         updatedAt: new Date().toISOString(),
-        editedBy: currentUser?.displayName || target.artistName || 'Community Creator',
+        editedBy: resolvedUser.displayName || target.artistName || 'Community Creator',
       };
       return persistEditedDocument({
         collectionName: 'gallery',
@@ -2188,7 +2298,7 @@ export function AmphoreusProvider({ children }) {
         dispatchToDiscord,
       });
     },
-    [currentUser?.displayName, gallery, notify, persistEditedDocument]
+    [gallery, notify, persistEditedDocument, resolvedUser]
   );
 
   const deleteGalleryItem = useCallback(
@@ -2416,10 +2526,23 @@ export function AmphoreusProvider({ children }) {
           return false;
         }
       }
+      const oldLevel = target.level || computeLevelFromXp(target.xp || 0);
+      if (nextLevel > oldLevel) {
+        emitWebsiteNotification({
+          category: 'level',
+          scope: 'user',
+          targetDiscordId: target.discordId || target.id,
+          title: `Naik Level · LV.${nextLevel}`,
+          message: `Selamat! Level Anda meningkat dari LV.${oldLevel} menjadi LV.${nextLevel} (${nextXp.toLocaleString()} XP).`,
+          badgeText: `LV.${nextLevel}`,
+          linkPage: 'profile',
+          linkTargetId: target.discordId || target.id,
+        });
+      }
       notify(`${delta >= 0 ? '+' : ''}${delta} XP applied to ${target.displayName}`, 'success');
       return true;
     },
-    [databaseEnabled, leaderboard, notify, persistAndBroadcast]
+    [databaseEnabled, emitWebsiteNotification, leaderboard, notify, persistAndBroadcast]
   );
 
   const mutateLeaderboardRecord = useCallback(
@@ -2441,7 +2564,7 @@ export function AmphoreusProvider({ children }) {
         level: 1,
         messages: 0,
         voiceMinutes: 0,
-        streakDays: 1,
+        streakDays: 0,
         coins: 250,
         reputation: 0,
         unlockedTitles: [],
@@ -2494,36 +2617,58 @@ export function AmphoreusProvider({ children }) {
           setDatabaseError(null);
           if (existing && /^\d{17,22}$/.test(String(updated.discordId || discordId || ''))) {
             const prevLvl = existing.level || computeLevelFromXp(existing.xp || 0);
-            if (botConfigRef.current?.levelUpNotifyEnabled !== false && updated.level > prevLvl) {
-              queueBotOutbox('LEVEL_UP_NOTIFY', {
-                discordId: updated.discordId || discordId,
-                username: updated.username,
-                displayName: updated.displayName,
-                avatar: updated.avatar,
-                oldLevel: prevLvl,
-                newLevel: updated.level,
-                totalXp: updated.xp,
-                source: 'Quest & Activity Progression',
-              }).catch(() => {});
+            if (updated.level > prevLvl) {
+              emitWebsiteNotification({
+                category: 'level',
+                scope: 'user',
+                targetDiscordId: updated.discordId || discordId,
+                title: `Naik Level · LV.${updated.level}`,
+                message: `Selamat! Level Anda meningkat dari LV.${prevLvl} ke LV.${updated.level} (Total ${updated.xp.toLocaleString()} XP).`,
+                badgeText: `LV.${updated.level}`,
+                linkPage: 'profile',
+                linkTargetId: updated.discordId || discordId,
+              });
+              if (botConfigRef.current?.levelUpNotifyEnabled !== false) {
+                queueBotOutbox('LEVEL_UP_NOTIFY', {
+                  discordId: updated.discordId || discordId,
+                  username: updated.username,
+                  displayName: updated.displayName,
+                  avatar: updated.avatar,
+                  oldLevel: prevLvl,
+                  newLevel: updated.level,
+                  totalXp: updated.xp,
+                  source: 'Quest & Activity Progression',
+                }).catch(() => {});
+              }
             }
             const oldRepMeta = getReputationMeta(existing.reputation ?? 0);
             const nextRepMeta = getReputationMeta(updated.reputation ?? 0);
             if (
-              botConfigRef.current?.tierUpNotifyEnabled !== false &&
               updated.reputation > (existing.reputation ?? 0) &&
               nextRepMeta.id !== oldRepMeta.id &&
               nextRepMeta.min > oldRepMeta.min
             ) {
-              queueBotOutbox('TIER_UP_NOTIFY', {
-                discordId: updated.discordId || discordId,
-                username: updated.username,
-                displayName: updated.displayName,
-                avatar: updated.avatar,
-                tierKind: 'Reputation Tier',
-                oldTier: oldRepMeta.label,
-                newTier: nextRepMeta.label,
-                note: 'Pencapaian reputasi komunitas Amphoreus',
-              }).catch(() => {});
+              emitWebsiteNotification({
+                category: 'reputation',
+                scope: 'user',
+                targetDiscordId: updated.discordId || discordId,
+                title: `Tingkatan Reputasi Naik · ${nextRepMeta.label}`,
+                message: `Reputasi Anda naik dari ${oldRepMeta.label} menjadi ${nextRepMeta.label} (${updated.reputation >= 0 ? `+${updated.reputation}` : updated.reputation} Rep).`,
+                badgeText: nextRepMeta.label,
+                linkPage: 'guild',
+              });
+              if (botConfigRef.current?.tierUpNotifyEnabled !== false) {
+                queueBotOutbox('TIER_UP_NOTIFY', {
+                  discordId: updated.discordId || discordId,
+                  username: updated.username,
+                  displayName: updated.displayName,
+                  avatar: updated.avatar,
+                  tierKind: 'Reputation Tier',
+                  oldTier: oldRepMeta.label,
+                  newTier: nextRepMeta.label,
+                  note: 'Pencapaian reputasi komunitas Amphoreus',
+                }).catch(() => {});
+              }
             }
           }
         } catch (err) {
@@ -2536,7 +2681,7 @@ export function AmphoreusProvider({ children }) {
       }
       return updated;
     },
-    [databaseEnabled, leaderboard, notify, persistAndBroadcast, resolvedUser]
+    [databaseEnabled, emitWebsiteNotification, leaderboard, notify, persistAndBroadcast, resolvedUser]
   );
 
   const updateMemberProfile = useCallback(
@@ -2572,7 +2717,8 @@ export function AmphoreusProvider({ children }) {
     async (input) => {
       const cleanName = String(input.name || '').trim();
       if (!cleanName) return null;
-      const id = `ttl-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36).slice(-4)}`;
+      const safeSlug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'custom';
+      const id = `ttl-${safeSlug}-${Date.now().toString(36).slice(-4)}`;
       const item = buildNormalizedTitle(input, id);
       const next = [item, ...titles];
       setTitles(next);
@@ -2682,13 +2828,23 @@ export function AmphoreusProvider({ children }) {
             },
           })
         );
+        emitWebsiteNotification({
+          category: 'title',
+          scope: 'user',
+          targetDiscordId: discordId,
+          title: `Title Baru Didapatkan · ${titleObj.name}`,
+          message: `Dewan GOD menganugerahkan Title "${titleObj.name}" (${titleObj.rarity}) ke profil Anda.`,
+          badgeText: titleObj.rarity || 'Title',
+          linkPage: 'profile',
+          linkTargetId: discordId,
+        });
         notify(`Title "${titleObj.name}" diberikan kepada ${updated.displayName}.`, 'success');
         return true;
       } catch {
         return false;
       }
     },
-    [mutateLeaderboardRecord, notify, titles]
+    [emitWebsiteNotification, mutateLeaderboardRecord, notify, titles]
   );
 
   const revokeTitleFromMember = useCallback(
@@ -2775,11 +2931,30 @@ export function AmphoreusProvider({ children }) {
       const numDelta = Number(delta) || 0;
       if (!numDelta) return false;
       try {
+        const beforeRec = leaderboard.find((m) => m.discordId === discordId || m.id === discordId);
+        const beforeMeta = getReputationMeta(beforeRec?.reputation ?? 0);
         const updated = await mutateLeaderboardRecord(discordId, (cur) => ({
           reputation: clampReputation((cur.reputation ?? 0) + numDelta),
         }));
 
         await recordReputationLog({ discordId, updated, delta: numDelta, reason, mode });
+        const afterMeta = getReputationMeta(updated.reputation ?? 0);
+        const didUpgradeTier =
+          numDelta > 0 && afterMeta.id !== beforeMeta.id && afterMeta.min > beforeMeta.min;
+        if (!didUpgradeTier) {
+          emitWebsiteNotification({
+            category: 'reputation',
+            scope: 'user',
+            targetDiscordId: discordId,
+            title:
+              mode === 'judge'
+                ? `Judgement Dewan GOD · ${numDelta} Rep`
+                : `Penghargaan Reputasi · +${numDelta} Rep`,
+            message: `${String(reason || '').trim() || 'Pembaruan reputasi komunitas'}. Peringkat reputasi kini ${afterMeta.label} (${updated.reputation >= 0 ? `+${updated.reputation}` : updated.reputation}).`,
+            badgeText: `${numDelta >= 0 ? '+' : ''}${numDelta} Rep`,
+            linkPage: 'guild',
+          });
+        }
 
         notify(
           `${mode === 'judge' ? 'Judgement diterapkan pada' : 'Penghargaan diberikan kepada'} ${updated.displayName} (${numDelta >= 0 ? '+' : ''}${numDelta} Rep -> ${updated.reputation})`,
@@ -2790,7 +2965,7 @@ export function AmphoreusProvider({ children }) {
         return false;
       }
     },
-    [mutateLeaderboardRecord, notify, recordReputationLog]
+    [emitWebsiteNotification, leaderboard, mutateLeaderboardRecord, notify, recordReputationLog]
   );
 
   // ---------------- Adventurer Guild System Actions ----------------
@@ -3036,6 +3211,17 @@ export function AmphoreusProvider({ children }) {
       const nextRankMeta = getGuildRankMeta(finalRank);
       const prevRankIdx = GUILD_RANK_LADDER.findIndex((r) => r.id === prevRankMeta.id);
       const nextRankIdx = GUILD_RANK_LADDER.findIndex((r) => r.id === nextRankMeta.id);
+      if (nextRankIdx > prevRankIdx) {
+        emitWebsiteNotification({
+          category: 'rank',
+          scope: 'user',
+          targetDiscordId: discordId,
+          title: `Rank Guild Naik · ${nextRankMeta.label}`,
+          message: `Selamat! Rank Adventurer Anda resmi naik dari ${prevRankMeta.label} menjadi ${nextRankMeta.label} (${nextRankMeta.tierName}).${approvedReq.reviewNote ? ` Catatan GOD: "${approvedReq.reviewNote}"` : ''}`,
+          badgeText: nextRankMeta.label,
+          linkPage: 'guild',
+        });
+      }
       if (databaseEnabled && /^\d{17,22}$/.test(String(discordId || ''))) {
         queueBotOutbox('SYNC_RANK_ROLE', {
           discordId,
@@ -3071,7 +3257,7 @@ export function AmphoreusProvider({ children }) {
       notify(`${adv.displayName} resmi diverifikasi naik ke Rank ${finalRank} (+15 Rep)!`, 'success');
       return true;
     },
-    [adventurers, databaseEnabled, leaderboard, mutateLeaderboardRecord, notify, persistAndBroadcast, resolvedUser]
+    [adventurers, databaseEnabled, emitWebsiteNotification, leaderboard, mutateLeaderboardRecord, notify, persistAndBroadcast, resolvedUser]
   );
 
   const buildNormalizedQuest = useCallback((input, id, existing = null) => {
@@ -3368,9 +3554,18 @@ export function AmphoreusProvider({ children }) {
         `${isAuto ? 'Auto-Claim ' : ''}Quest selesai! +${totalXpBonus} XP, +${totalCoinsBonus} Coins, ${totalRepBonus >= 0 ? '+' : ''}${totalRepBonus} Reputasi.${rankSuffix}`,
         'success'
       );
+      emitWebsiteNotification({
+        category: 'quest',
+        scope: 'user',
+        targetDiscordId: resolvedUser.discordId,
+        title: `${isAuto ? 'Auto-Claim ' : ''}Quest Selesai · ${summaryLabel}`,
+        message: `Hadiah masuk: +${totalXpBonus} XP, +${totalCoinsBonus} Coins, dan ${totalRepBonus >= 0 ? `+${totalRepBonus}` : totalRepBonus} Reputasi.${rankSuffix}`,
+        badgeText: `+${totalCoinsBonus} Coins`,
+        linkPage: 'guild',
+      });
       return { claimedCount: eligible.length, totalXpBonus, totalCoinsBonus, totalRepBonus, rankEval };
     },
-    [adventurers, databaseEnabled, leaderboard, mutateLeaderboardRecord, notify, persistAndBroadcast, resolvedUser]
+    [adventurers, databaseEnabled, emitWebsiteNotification, leaderboard, mutateLeaderboardRecord, notify, persistAndBroadcast, resolvedUser]
   );
 
   const claimQuestReward = useCallback(
@@ -3682,13 +3877,21 @@ export function AmphoreusProvider({ children }) {
           (cur) => {
             const curCooldowns =
               cur.shopCooldowns && typeof cur.shopCooldowns === 'object' ? cur.shopCooldowns : {};
+            const liveStreak = streakGain > 0 ? getLiveStreakSummary(cur) : null;
+            const nextStreakDays = streakGain > 0 ? (liveStreak?.totalDays || 0) + streakGain : undefined;
             return {
               coins: Math.max(0, (cur.coins ?? 250) - effectiveItemCost),
               ...(chatGain > 0 ? { chatXp: (cur.chatXp ?? 0) + chatGain } : {}),
               ...(voiceGain > 0 ? { voiceXp: (cur.voiceXp ?? 0) + voiceGain } : {}),
               ...(totalXpGain > 0 ? { xp: (cur.xp ?? 0) + totalXpGain } : {}),
               ...(repGain > 0 ? { reputation: clampReputation((cur.reputation ?? 0) + repGain) } : {}),
-              ...(streakGain > 0 ? { streakDays: (cur.streakDays || 1) + streakGain } : {}),
+              ...(streakGain > 0
+                ? {
+                    streakDays: nextStreakDays,
+                    bestStreakDays: Math.max(Number(cur.bestStreakDays) || 0, nextStreakDays),
+                    lastStreakBonusDayKey: getJakartaDayKey(),
+                  }
+                : {}),
               ...(item.cooldownMs > 0
                 ? { shopCooldowns: { ...curCooldowns, [item.id]: nowIso } }
                 : {}),
@@ -3924,10 +4127,20 @@ export function AmphoreusProvider({ children }) {
           },
         })
       );
+      emitWebsiteNotification({
+        category: 'title',
+        scope: 'user',
+        targetDiscordId: resolvedUser.discordId,
+        title: `Title Baru Dibuka · ${titleObj.name}`,
+        message: `Title "${titleObj.name}" (${titleObj.rarity}) berhasil dibeli seharga ${price.toLocaleString()} Coins dan dipasang di profil Anda.`,
+        badgeText: titleObj.rarity || 'Title',
+        linkPage: 'profile',
+        linkTargetId: resolvedUser.discordId,
+      });
       notify(`Title "${titleObj.name}" berhasil dibeli dan dipasang di Profile!`, 'success');
       return true;
     },
-    [equipMemberTitle, leaderboard, mutateLeaderboardRecord, notify, resolvedUser, titles]
+    [emitWebsiteNotification, equipMemberTitle, leaderboard, mutateLeaderboardRecord, notify, resolvedUser, titles]
   );
 
   const transferCoins = useCallback(
@@ -3988,10 +4201,109 @@ export function AmphoreusProvider({ children }) {
           },
         })
       );
+      emitWebsiteNotification({
+        category: 'coins',
+        scope: 'user',
+        targetDiscordId: tid,
+        title: `Transfer Coins Diterima · +${amount.toLocaleString()} Coins`,
+        message: `${resolvedUser.displayName} mengirimkan ${amount.toLocaleString()} Coins kepada Anda${note ? ` dengan pesan: "${String(note).trim()}"` : ''}. Saldo kini: ${updatedTarget.coins.toLocaleString()} Coins.`,
+        badgeText: `+${amount.toLocaleString()} Coins`,
+        linkPage: 'transfer',
+      });
       notify(`Berhasil mengirim ${amount.toLocaleString()} Coins kepada ${updatedTarget.displayName}!`, 'success');
       return true;
     },
-    [adventurers, leaderboard, mutateLeaderboardRecord, notify, resolvedUser, staff]
+    [adventurers, emitWebsiteNotification, leaderboard, mutateLeaderboardRecord, notify, resolvedUser, staff]
+  );
+
+  const grantMemberCoins = useCallback(
+    async (targetDiscordId, rawAmount, note = '') => {
+      if (!canAccessAdmin) {
+        notify('Hanya Dewan GOD yang dapat memberikan atau mengatur Gold / Coins member.', 'error');
+        return false;
+      }
+      const tid = String(targetDiscordId || '').trim();
+      const amount = Math.round(Number(rawAmount) || 0);
+      if (!tid) {
+        notify('Pilih member tujuan yang valid.', 'error');
+        return false;
+      }
+      if (!amount) {
+        notify('Nominal Gold / Coins tidak boleh 0.', 'error');
+        return false;
+      }
+
+      const targetRec =
+        leaderboard.find((m) => m.discordId === tid || m.id === tid) ||
+        adventurers.find((a) => a.discordId === tid) ||
+        staff.find((s) => s.discordId === tid);
+
+      if (targetRec?.isBot) {
+        notify('Akun Bot tidak dapat menerima Gold / Coins.', 'error');
+        return false;
+      }
+
+      const targetFallback = targetRec
+        ? {
+            discordId: tid,
+            username:
+              targetRec.username ||
+              String(targetRec.handle || '').replace(/^@/, '') ||
+              `citizen_${tid.slice(-4)}`,
+            displayName: targetRec.displayName || targetRec.name || 'Member',
+            avatar: targetRec.avatar || '',
+            tier: targetRec.tier || 'Mortal',
+          }
+        : null;
+
+      try {
+        const cleanNote = String(note || '').trim();
+        const updatedTarget = await mutateLeaderboardRecord(
+          tid,
+          (cur) => ({ coins: Math.max(0, Math.round((cur.coins ?? 250) + amount)) }),
+          targetFallback
+        );
+        if (!updatedTarget) return false;
+
+        setActivityStats((prev) =>
+          applyRealtimeActivityPulse(prev, {
+            pulse: {
+              type: 'boost',
+              actor: resolvedUser?.displayName || 'Dewan GOD',
+              tier: resolvedUser?.tier || 'GOD',
+              detail: `${amount >= 0 ? 'Memberikan' : 'Menyesuaikan'} ${amount >= 0 ? `+${amount.toLocaleString()}` : amount.toLocaleString()} Coins untuk ${updatedTarget.displayName}${cleanNote ? ` (${cleanNote})` : ''}`,
+              metric: `${updatedTarget.coins.toLocaleString()} Coins`,
+            },
+          })
+        );
+
+        emitWebsiteNotification({
+          category: 'coins',
+          scope: 'user',
+          targetDiscordId: tid,
+          title:
+            amount >= 0
+              ? `Gold / Coins dari Dewan GOD · +${amount.toLocaleString()} Coins`
+              : `Penyesuaian Coins Dewan GOD · ${amount.toLocaleString()} Coins`,
+          message: cleanNote
+            ? `${resolvedUser?.displayName || 'Dewan GOD'} menyertakan pesan: "${cleanNote}". Saldo Anda sekarang ${updatedTarget.coins.toLocaleString()} Coins.`
+            : `${resolvedUser?.displayName || 'Dewan GOD'} memperbarui saldo Gold / Coins Anda menjadi ${updatedTarget.coins.toLocaleString()} Coins.`,
+          badgeText: `${amount >= 0 ? `+${amount.toLocaleString()}` : amount.toLocaleString()} Coins`,
+          linkPage: 'guild',
+        });
+
+        notify(
+          amount >= 0
+            ? `Berhasil memberikan +${amount.toLocaleString()} Coins ke ${updatedTarget.displayName} (Saldo: ${updatedTarget.coins.toLocaleString()} Coins).`
+            : `Saldo ${updatedTarget.displayName} dikurangi ${Math.abs(amount).toLocaleString()} Coins (Saldo: ${updatedTarget.coins.toLocaleString()} Coins).`,
+          'success'
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [adventurers, canAccessAdmin, emitWebsiteNotification, leaderboard, mutateLeaderboardRecord, notify, resolvedUser, staff]
   );
 
   // ---------------- Citizen Search Directory & Friendlist System ----------------
@@ -5153,11 +5465,179 @@ export function AmphoreusProvider({ children }) {
           return false;
         }
       }
+      if (patch.shopDiscounts) {
+        const discountSummary = buildDiscountNotificationSummary(latest.shopDiscounts, nextConfig.shopDiscounts);
+        if (discountSummary) {
+          emitWebsiteNotification({
+            category: 'discount',
+            scope: 'global',
+            title: discountSummary.title,
+            message: discountSummary.message,
+            badgeText: discountSummary.badgeText,
+            linkPage: 'shop',
+          });
+        }
+      }
       notify('Bot settings saved & synchronized.', 'success');
       return true;
     },
-    [databaseEnabled, notify, persistAndBroadcast, resolvedUser]
+    [databaseEnabled, emitWebsiteNotification, notify, persistAndBroadcast, resolvedUser]
   );
+
+  const userNotifications = useMemo(() => {
+    const uid = resolvedUser?.discordId || '';
+    return [...(notifications || [])]
+      .filter((n) => isNotificationVisibleToUser(n, uid))
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0))
+      .slice(0, 80)
+      .map((n) => ({
+        ...n,
+        isRead: isNotificationReadByUser(n, uid, localReadNotifIds),
+      }));
+  }, [notifications, resolvedUser?.discordId, localReadNotifIds]);
+
+  const unreadNotificationsCount = useMemo(
+    () => userNotifications.filter((n) => !n.isRead).length,
+    [userNotifications]
+  );
+
+  const persistLocalReadNotifSet = useCallback((nextSet) => {
+    try {
+      localStorage.setItem('amphoreus_notif_read_v1', JSON.stringify([...nextSet].slice(-200)));
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  const markNotificationRead = useCallback(
+    async (notifId) => {
+      if (!notifId) return;
+      const uid = resolvedUser?.discordId || '';
+      setLocalReadNotifIds((prev) => {
+        const next = new Set(prev);
+        next.add(notifId);
+        persistLocalReadNotifSet(next);
+        return next;
+      });
+      if (!uid) return;
+      const targetNotif = notifications.find((n) => n.id === notifId);
+      const prevReadBy = Array.isArray(targetNotif?.readBy) ? targetNotif.readBy : [];
+      if (prevReadBy.includes(uid)) return;
+      const nextReadBy = [...prevReadBy, uid].slice(-180);
+      setNotifications((prev) => {
+        const next = prev.map((n) => (n.id === notifId ? { ...n, readBy: nextReadBy } : n));
+        persistAndBroadcast({ notifications: next });
+        return next;
+      });
+      if (databaseEnabled && targetNotif) {
+        dbUpdateDoc('notifications', notifId, { readBy: nextReadBy }).catch(() => {});
+      }
+    },
+    [databaseEnabled, notifications, persistAndBroadcast, persistLocalReadNotifSet, resolvedUser?.discordId]
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    const uid = resolvedUser?.discordId || '';
+    const unreadItems = userNotifications.filter((n) => !n.isRead);
+    if (unreadItems.length === 0) return;
+
+    const unreadIds = new Set(unreadItems.map((n) => n.id));
+    setLocalReadNotifIds((prev) => {
+      const next = new Set(prev);
+      unreadIds.forEach((id) => next.add(id));
+      persistLocalReadNotifSet(next);
+      return next;
+    });
+
+    if (!uid) return;
+    setNotifications((prev) => {
+      const next = prev.map((n) => {
+        if (!unreadIds.has(n.id)) return n;
+        const cur = Array.isArray(n.readBy) ? n.readBy : [];
+        return cur.includes(uid) ? n : { ...n, readBy: [...cur, uid].slice(-180) };
+      });
+      persistAndBroadcast({ notifications: next });
+      return next;
+    });
+
+    if (databaseEnabled) {
+      await Promise.all(
+        unreadItems.slice(0, 40).map((item) => {
+          const cur = Array.isArray(item.readBy) ? item.readBy : [];
+          if (cur.includes(uid)) return Promise.resolve();
+          return dbUpdateDoc('notifications', item.id, { readBy: [...cur, uid].slice(-180) }).catch(() => {});
+        })
+      );
+    }
+    notify('Semua notifikasi ditandai sudah dibaca.', 'info');
+  }, [databaseEnabled, notify, persistAndBroadcast, persistLocalReadNotifSet, resolvedUser?.discordId, userNotifications]);
+
+  const dismissNotification = useCallback(
+    async (notifId) => {
+      if (!notifId) return;
+      const uid = resolvedUser?.discordId || '';
+      const targetNotif = notifications.find((n) => n.id === notifId);
+      if (targetNotif && targetNotif.scope === 'user' && databaseEnabled) {
+        setNotifications((prev) => {
+          const next = prev.filter((n) => n.id !== notifId);
+          persistAndBroadcast({ notifications: next });
+          return next;
+        });
+        dbDeleteDoc('notifications', notifId).catch(() => {});
+        return;
+      }
+      if (!uid) return;
+      const prevDismissed = Array.isArray(targetNotif?.dismissedBy) ? targetNotif.dismissedBy : [];
+      const nextDismissed = prevDismissed.includes(uid) ? prevDismissed : [...prevDismissed, uid].slice(-180);
+      setNotifications((prev) => {
+        const next = prev.map((n) =>
+          n.id === notifId ? { ...n, dismissedBy: nextDismissed } : n
+        );
+        persistAndBroadcast({ notifications: next });
+        return next;
+      });
+      if (databaseEnabled && targetNotif) {
+        dbUpdateDoc('notifications', notifId, { dismissedBy: nextDismissed }).catch(() => {});
+      }
+    },
+    [databaseEnabled, notifications, persistAndBroadcast, resolvedUser?.discordId]
+  );
+
+  const clearReadNotifications = useCallback(async () => {
+    const uid = resolvedUser?.discordId || '';
+    if (!uid) return;
+    const readItems = userNotifications.filter((n) => n.isRead);
+    if (readItems.length === 0) return;
+    const readIds = new Set(readItems.map((n) => n.id));
+
+    setNotifications((prev) => {
+      const next = prev
+        .filter((n) => !(readIds.has(n.id) && n.scope === 'user'))
+        .map((n) => {
+          if (!readIds.has(n.id) || n.scope === 'user') return n;
+          const prevDismissed = Array.isArray(n.dismissedBy) ? n.dismissedBy : [];
+          return prevDismissed.includes(uid) ? n : { ...n, dismissedBy: [...prevDismissed, uid].slice(-180) };
+        });
+      persistAndBroadcast({ notifications: next });
+      return next;
+    });
+
+    if (databaseEnabled) {
+      await Promise.all(
+        readItems.slice(0, 40).map((item) => {
+          if (item.scope === 'user') {
+            return dbDeleteDoc('notifications', item.id).catch(() => {});
+          }
+          const prevDismissed = Array.isArray(item.dismissedBy) ? item.dismissedBy : [];
+          if (prevDismissed.includes(uid)) return Promise.resolve();
+          return dbUpdateDoc('notifications', item.id, {
+            dismissedBy: [...prevDismissed, uid].slice(-180),
+          }).catch(() => {});
+        })
+      );
+    }
+    notify('Notifikasi yang sudah dibaca dibersihkan.', 'info');
+  }, [databaseEnabled, notify, persistAndBroadcast, resolvedUser?.discordId, userNotifications]);
 
   const triggerBotAction = useCallback(
     async (actionType, payload = {}) => {
@@ -5182,9 +5662,15 @@ export function AmphoreusProvider({ children }) {
         });
         setDatabaseError(null);
         if (
-          ['SYNC_GUILD', 'DEPLOY_GUILD_REGISTER_MESSAGE', 'CONNECT_GUILD', 'DISCONNECT_GUILD', 'SYNC_ALL_RANK_ROLES'].includes(
-            actionType
-          )
+          [
+            'SYNC_GUILD',
+            'SYNC_EMOJIS',
+            'REGISTER_STAFF_EMOJI',
+            'DEPLOY_GUILD_REGISTER_MESSAGE',
+            'CONNECT_GUILD',
+            'DISCONNECT_GUILD',
+            'SYNC_ALL_RANK_ROLES',
+          ].includes(actionType)
         ) {
           setTimeout(() => triggerImmediateSync('system'), 2000);
           setTimeout(() => triggerImmediateSync('system'), 4500);
@@ -5449,6 +5935,14 @@ export function AmphoreusProvider({ children }) {
     setTelemetryOpen,
     settingsOpen,
     setSettingsOpen,
+    userNotifications,
+    unreadNotificationsCount,
+    notificationsDrawerOpen,
+    setNotificationsDrawerOpen,
+    markNotificationRead,
+    markAllNotificationsRead,
+    dismissNotification,
+    clearReadNotifications,
     toast,
     notify,
 
@@ -5501,10 +5995,12 @@ export function AmphoreusProvider({ children }) {
     deleteAnnouncement,
     createGalleryItem,
     updateGalleryItem,
+    canEditGalleryItem,
     deleteGalleryItem,
     upsertStaffMember,
     deleteStaffMember,
     grantLeaderboardXp,
+    grantMemberCoins,
     createTitle,
     updateTitle,
     deleteTitle,

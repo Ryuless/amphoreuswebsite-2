@@ -242,6 +242,8 @@ export const INITIAL_BOT_CONFIG = {
   availableVoiceChannels: [],
   availableCategories: [],
   availableRoles: [],
+  availableEmojis: [],
+  staffEmojis: [],
   updatedBy: 'System',
   updatedAt: null,
 };

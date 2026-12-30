@@ -11,10 +11,13 @@ import {
   getDayKey,
   getIsoWeekKey,
   markDiscordMemberActive,
+  pushActivityPulse,
   syncLiveVoiceSnapshot,
   trackChatActivity,
   trackVoiceActivity,
 } from './activityTracker.js';
+import { computeNextChatStreak } from './streakHelpers.js';
+import { pushWebsiteNotification } from './notificationsBridge.js';
 import {
   evaluateReputationTierUpgrade,
   notifyLevelUp,
@@ -122,6 +125,7 @@ async function awardMemberStats(
   let hasPriorRecord = false;
   let boostActiveNow = false;
   let boostPctApplied = 20;
+  let streakUpdate = null;
 
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(userRef);
@@ -150,6 +154,7 @@ async function awardMemberStats(
 
     prevRep = clampRep(existing.reputation ?? 0);
     nextRep = clampRep(prevRep + repDelta);
+    streakUpdate = messagesDelta > 0 ? computeNextChatStreak(existing, new Date()) : null;
 
     tx.set(
       userRef,
@@ -169,7 +174,9 @@ async function awardMemberStats(
         equippedTitleId: existing.equippedTitleId || '',
         messages: (existing.messages || 0) + messagesDelta,
         voiceMinutes: (existing.voiceMinutes || 0) + voiceMinutesDelta,
-        streakDays: existing.streakDays || 1,
+        ...(streakUpdate
+          ? streakUpdate.patch
+          : { streakDays: Number(existing.streakDays) || 0 }),
         favoriteGame: existing.favoriteGame || 'Amphoreus',
         updatedAt: new Date().toISOString(),
         _serverSyncedAt: FieldValue.serverTimestamp(),
@@ -224,6 +231,31 @@ async function awardMemberStats(
         note: `Peningkatan reputasi aktif (${nextRep >= 0 ? `+${nextRep}` : nextRep} Rep)`,
         sourceChannel,
         userStats,
+      }).catch(() => {});
+    }
+  }
+
+  const STREAK_MILESTONES = [3, 7, 14, 30, 60, 90, 180, 365];
+  if (streakUpdate?.incrementedDay) {
+    pushActivityPulse({
+      type: 'boost',
+      actor,
+      tier,
+      detail: `Daily Streak ${streakUpdate.longLabel}`,
+      metric: `${streakUpdate.compactLabel} Streak`,
+    });
+    if (STREAK_MILESTONES.includes(streakUpdate.streakDays)) {
+      pushWebsiteNotification({
+        category: 'progression',
+        scope: 'user',
+        targetDiscordId: member.id,
+        title: `Daily Streak: ${streakUpdate.longLabel}`,
+        message: `Konsistensi chat harian tercatat (${streakUpdate.longLabel} berturut-turut).`,
+        badgeText: streakUpdate.compactLabel,
+        actorName: actor,
+        actorAvatar: avatar || '',
+        linkPage: 'profile',
+        linkTargetId: member.id,
       }).catch(() => {});
     }
   }
@@ -460,7 +492,9 @@ export function registerXpEngine(client) {
     const dailyRepDelta = canGainXp ? 1 : 0;
 
     try {
-      const awarded = await awardMemberStats(client, message.member, {
+      const chatMember =
+        message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
+      const awarded = await awardMemberStats(client, chatMember, {
         chatXpDelta: chatXpGain,
         messagesDelta: 1,
         repDelta: dailyRepDelta,
@@ -470,7 +504,7 @@ export function registerXpEngine(client) {
       trackChatActivity({
         channelId: message.channel?.id,
         channelName: message.channel?.name || 'general',
-        actor: awarded?.actor || message.member?.displayName || message.author.username,
+        actor: awarded?.actor || chatMember?.displayName || message.author.username,
         tier: awarded?.tier || 'Mortal',
         xpGain: chatXpGain,
       });

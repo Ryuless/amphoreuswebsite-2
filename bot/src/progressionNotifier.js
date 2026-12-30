@@ -1,6 +1,7 @@
 import { TIER_ORDER } from './db.js';
 import { getActiveGuild, getBotConfig, getChannelId, isGuildAuthorized } from './botConfigStore.js';
 import { pushActivityPulse } from './activityTracker.js';
+import { pushWebsiteNotification } from './notificationsBridge.js';
 import { renderDiscordTemplate } from './templateEngine.js';
 import {
   EMBED_COLORS,
@@ -130,6 +131,20 @@ export async function notifyLevelUp(
     if (!isTest && nextLvl <= prevLvl) return false;
     if (shouldSkipDuplicate(`lvl:${uid}:${nextLvl}`, isTest)) return false;
 
+    if (!isTest && uid) {
+      pushWebsiteNotification({
+        category: 'level',
+        scope: 'user',
+        targetDiscordId: uid,
+        title: `Naik Level · LV.${nextLvl}`,
+        message: `Selamat! Level Anda naik dari LV.${prevLvl} menjadi LV.${nextLvl} (${Number(totalXp || 0).toLocaleString()} XP) melalui ${source}.`,
+        badgeText: `LV.${nextLvl}`,
+        actorName: 'Amphoreus Oracle',
+        linkPage: 'profile',
+        linkTargetId: uid,
+      }).catch(() => {});
+    }
+
     const resolved = await resolveTargetChannel(client, 'levelUp', explicitChannelId);
     if (!resolved) return false;
     const { channel, guild } = resolved;
@@ -258,6 +273,31 @@ export async function notifyTierUp(
     const uid = String(discordId || member?.id || '').trim();
     if (!isTest && String(oldTier) === String(newTier)) return false;
     if (shouldSkipDuplicate(`tier:${uid}:${tierKind}:${newTier}`, isTest)) return false;
+
+    if (!isTest && uid) {
+      const notifCategory =
+        tierKind === 'Adventurer Guild Rank'
+          ? 'rank'
+          : tierKind === 'Reputation Tier'
+            ? 'reputation'
+            : 'level';
+      const notifPage = tierKind === 'GOD Hierarchy Tier' ? 'staff' : 'guild';
+      pushWebsiteNotification({
+        category: notifCategory,
+        scope: 'user',
+        targetDiscordId: uid,
+        title:
+          notifCategory === 'rank'
+            ? `Rank Guild Naik · ${newTier}`
+            : notifCategory === 'reputation'
+              ? `Tingkatan Reputasi Naik · ${newTier}`
+              : `Kenaikan Tier · ${newTier}`,
+        message: `${tierKind} Anda meningkat dari ${oldTier} menjadi ${newTier}.${note ? ` ${String(note).slice(0, 180)}` : ''}`,
+        badgeText: String(newTier || '').slice(0, 48),
+        actorName: 'Amphoreus Oracle',
+        linkPage: notifPage,
+      }).catch(() => {});
+    }
 
     const resolved = await resolveTargetChannel(client, 'tierUp', explicitChannelId);
     if (!resolved) return false;

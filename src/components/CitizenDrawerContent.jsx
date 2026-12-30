@@ -8,6 +8,7 @@ import {
   handleInteractiveBannerPointerMove,
 } from '../utils/coinShopHelpers';
 import { getLevelProgress } from '../utils/levelHelpers';
+import { getLiveStreakSummary } from '../utils/streakHelpers';
 import BannerEffectLayer from './BannerEffectLayer';
 import CosmeticAvatar from './CosmeticAvatar';
 import { RadialProgress } from './MotionPrimitives';
@@ -59,6 +60,7 @@ export default function CitizenDrawerContent({
   const levelProg = getLevelProgress(member.xp || 0, member.level || 1);
   const voiceHours = Math.floor((member.voiceMinutes || 0) / 60);
   const voiceMins = (member.voiceMinutes || 0) % 60;
+  const streakSummary = getLiveStreakSummary(member);
   const guildLabel = adventurer
     ? `${adventurer.guildRace || 'Human'} · ${adventurer.guildClass}`
     : 'Belum Terdaftar';
@@ -230,7 +232,7 @@ export default function CitizenDrawerContent({
                 ['Voice Lounge Time', `${voiceHours}h ${voiceMins}m`],
                 ['Amphoreus Coins', `${(member.coins ?? 250).toLocaleString()} Coins`],
                 ['Adventurer Guild', guildLabel],
-                ['Daily Streak', `${member.streakDays || 1} Days`],
+                ['Daily Streak', streakSummary.longLabel],
                 ['Primary Realm Game', member.favoriteGame || 'Amphoreus'],
               ].map(([k, v]) => (
                 <div key={k} className="stream-row" style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', padding: '12px 0' }}>

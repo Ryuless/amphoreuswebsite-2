@@ -13,6 +13,7 @@ import CommandPalette from './components/CommandPalette';
 import TelemetryDrawer from './components/TelemetryDrawer';
 import SettingsDrawer from './components/SettingsDrawer';
 import LiveChatDrawer from './components/LiveChatDrawer';
+import NotificationsDrawer from './components/NotificationsDrawer';
 import NetworkLoadingScene from './components/NetworkLoadingScene';
 import HomePage from './pages/HomePage';
 import GaleryPage from './pages/GaleryPage';
@@ -109,6 +110,7 @@ function AmphoreusShell() {
       <TelemetryDrawer />
       <SettingsDrawer />
       <LiveChatDrawer />
+      <NotificationsDrawer />
       {toast && (
         <div className={`toast-notice ${toast.tone || 'info'}`} role="status" aria-live="polite">
           {toast.message}

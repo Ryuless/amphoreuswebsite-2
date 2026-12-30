@@ -500,7 +500,8 @@ function recordBotDbOp({ kind = 'read', collectionName = '', opName = 'read', co
 }
 
 export const UPLOAD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const EXPIRING_COLLECTIONS = new Set(['announcements', 'events', 'agenda', 'gallery']);
+const EXPIRING_COLLECTIONS = new Set(['announcements']);
+const PERMANENT_MANUAL_COLLECTIONS = ['events', 'agenda', 'gallery'];
 let expiringIndexesReady = false;
 
 function resolveExpiringMs(doc) {
@@ -552,11 +553,27 @@ export async function connectMongoDb() {
         const database = activeClient.db(MONGO_DB_NAME);
         if (!expiringIndexesReady) {
           expiringIndexesReady = true;
-          Promise.allSettled(
-            Array.from(EXPIRING_COLLECTIONS).map((colName) =>
+          Promise.allSettled([
+            ...Array.from(EXPIRING_COLLECTIONS).map((colName) =>
               database.collection(colName).createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 })
-            )
-          ).catch(() => {});
+            ),
+            ...PERMANENT_MANUAL_COLLECTIONS.flatMap((colName) => [
+              database.collection(colName).dropIndex('expireAt_1').catch(() => {}),
+              database
+                .collection(colName)
+                .updateMany(
+                  {
+                    $or: [
+                      { expireAt: { $exists: true } },
+                      { expiresAt: { $exists: true } },
+                      { expiresAtMs: { $exists: true } },
+                    ],
+                  },
+                  { $unset: { expireAt: '', expiresAt: '', expiresAtMs: '' } }
+                )
+                .catch(() => {}),
+            ]),
+          ]).catch(() => {});
         }
         return database;
       })

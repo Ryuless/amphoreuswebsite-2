@@ -16,11 +16,13 @@ const ALLOWED_COLLECTIONS = new Set([
   'friendships',
   'chatThreads',
   'chatMessages',
+  'notifications',
   'botOutbox',
   'system',
 ]);
 
-const EXPIRING_COLLECTIONS = new Set(['announcements', 'events', 'agenda', 'gallery']);
+const EXPIRING_COLLECTIONS = new Set(['announcements']);
+const PERMANENT_MANUAL_COLLECTIONS = ['events', 'agenda', 'gallery'];
 const UPLOAD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 function resolveUploadedDocExpiryMs(doc) {
@@ -537,6 +539,22 @@ async function getDatabase(forceReconnect = false) {
             ...Array.from(EXPIRING_COLLECTIONS).map((col) =>
               database.collection(col).createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 })
             ),
+            ...PERMANENT_MANUAL_COLLECTIONS.flatMap((col) => [
+              database.collection(col).dropIndex('expireAt_1').catch(() => {}),
+              database
+                .collection(col)
+                .updateMany(
+                  {
+                    $or: [
+                      { expireAt: { $exists: true } },
+                      { expiresAt: { $exists: true } },
+                      { expiresAtMs: { $exists: true } },
+                    ],
+                  },
+                  { $unset: { expireAt: '', expiresAt: '', expiresAtMs: '' } }
+                )
+                .catch(() => {}),
+            ]),
           ]).catch(() => {});
         }
         return database;

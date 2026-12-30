@@ -384,3 +384,30 @@ export function subscribeCountdownTick(cb) {
     }
   };
 }
+
+/**
+ * Checks whether the given user is the original creator of a Galery post.
+ * Prefers immutable Discord ID matching and falls back to Discord handle for older posts.
+ */
+export function isGalleryItemPoster(plate, user) {
+  if (!plate || !user) return false;
+  const ownerId = String(plate.artistDiscordId || plate.createdByDiscordId || '').trim();
+  const userId = String(user.discordId || user.id || '').trim();
+  if (ownerId) {
+    return Boolean(userId && ownerId === userId);
+  }
+  const cleanHandle = String(plate.artistHandle || '')
+    .trim()
+    .replace(/^@+/, '')
+    .toLowerCase();
+  const userHandle = String(user.username || '')
+    .trim()
+    .replace(/^@+/, '')
+    .toLowerCase();
+  if (cleanHandle && userHandle) {
+    return cleanHandle === userHandle;
+  }
+  const cleanArtistName = String(plate.artistName || '').trim().toLowerCase();
+  const userDisplay = String(user.displayName || '').trim().toLowerCase();
+  return Boolean(!cleanHandle && cleanArtistName && userDisplay && cleanArtistName === userDisplay);
+}

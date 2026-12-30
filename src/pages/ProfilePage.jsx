@@ -15,6 +15,7 @@ import BannerEffectLayer from '../components/BannerEffectLayer';
 import CosmeticAvatar from '../components/CosmeticAvatar';
 import EditProfileModal from '../components/EditProfileModal';
 import { computeGuildRank, evaluateReputationAccess } from '../utils/reputationHelpers';
+import { getLiveStreakSummary } from '../utils/streakHelpers';
 import { AnimatedNumber, FilmstripTrack, RadialProgress, Reveal } from '../components/MotionPrimitives';
 import PaginationBar from '../components/PaginationBar';
 import ReputationBadge from '../components/ReputationBadge';
@@ -109,7 +110,7 @@ export default function ProfilePage() {
         level: Number(source?.level) || 1,
         messages: Number(source?.messages) || 0,
         voiceMinutes: Number(source?.voiceMinutes) || 0,
-        streakDays: 1,
+        streakDays: Number(source?.streakDays) || 0,
         reputation: Number(source?.reputation) || 0,
         coins: 250,
         unlockedTitles: [],
@@ -133,7 +134,7 @@ export default function ProfilePage() {
         level: 1,
         messages: 0,
         voiceMinutes: 0,
-        streakDays: 1,
+        streakDays: 0,
         favoriteGame: 'Honkai: Star Rail',
         bio: 'Member aktif di komunitas Discord Amphoreus Universe.',
         updatedAt: new Date().toISOString(),
@@ -169,6 +170,7 @@ export default function ProfilePage() {
   const friendsHubRef = useRef(null);
 
   const memberBoostStatus = getActiveXpBoostStatus(member?.xpBoostExpiresAt, boostNowMs, member?.xpBoostRate);
+  const streakSummary = getLiveStreakSummary(member || {});
 
   useEffect(() => {
     if (!memberBoostStatus.active) return undefined;
@@ -809,11 +811,31 @@ export default function ProfilePage() {
 
             <div>
               <span className="field-label">Daily Streak</span>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.9rem', lineHeight: 1.05, color: 'var(--ink-primary)', marginTop: '6px' }}>
-                <AnimatedNumber value={member.streakDays || 1} suffix="d" />
+              <div
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontSize: streakSummary.totalDays > 28 ? '2.15rem' : '2.9rem',
+                  lineHeight: 1.05,
+                  color: 'var(--ink-primary)',
+                  marginTop: '6px',
+                }}
+              >
+                {streakSummary.compactLabel}
               </div>
-              <div className="mono" style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
-                Active Participation
+              <div
+                className="mono"
+                style={{
+                  fontSize: '0.78rem',
+                  color: streakSummary.checkedInToday ? 'var(--accent-laurel)' : 'var(--ink-secondary)',
+                  marginTop: '4px',
+                }}
+              >
+                {streakSummary.checkedInToday
+                  ? 'Aktif Hari Ini'
+                  : streakSummary.totalDays > 0
+                    ? 'Chat hari ini untuk lanjut'
+                    : 'Belum chat hari ini'}
+                {streakSummary.bestTotalDays > 0 ? ` · Best ${streakSummary.bestCompactLabel}` : ''}
               </div>
             </div>
           </div>
